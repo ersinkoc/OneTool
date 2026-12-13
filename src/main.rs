@@ -1,6 +1,10 @@
+#[cfg(test)]
+mod acceptance;
 mod agent;
 mod api;
 mod auth;
+mod doctor;
+mod progress;
 mod project;
 mod session;
 mod shell;
@@ -34,6 +38,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Check Docker, cached images, local login and this workspace without making changes
+    Doctor,
     /// Continue with ChatGPT in your browser
     Login,
     /// Revoke the session and remove local tokens
@@ -69,9 +75,15 @@ Limits: 24 turns, 15 minutes per task, 30 seconds per Bash call. Ctrl+C cancels.
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
-    let Cli { action, quick } = Cli::parse();
+    launch(Cli::parse()).await
+}
+
+async fn launch(Cli { action, quick }: Cli) -> Result<()> {
     let action = action.unwrap_or_else(|| Action::Session(quick.into()));
-    let http = reqwest::Client::builder()
+    let builder = reqwest::Client::builder();
+    #[cfg(test)]
+    let builder = builder.no_proxy();
+    let http = builder
         .user_agent(concat!("OneTool/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
@@ -130,13 +142,15 @@ fn cleanup_preserves_task_failure() {
 }
 
 async fn execute(action: Action, http: &reqwest::Client, shell: &mut shell::Shell) -> Result<()> {
-    let mut login = auth::Login::open()?;
     match action {
-        Action::Session(options) => session::run(options, http, &mut login, shell).await,
-        Action::Login => login.sign_in(http).await,
-        Action::Logout => login.logout(http).await,
+        Action::Doctor => doctor::run().await,
+        Action::Session(options) => {
+            session::run(options, http, &mut auth::Login::open()?, shell).await
+        }
+        Action::Login => auth::Login::open()?.sign_in(http).await,
+        Action::Logout => auth::Login::open()?.logout(http).await,
         Action::Models => {
-            for model in api::models(http, login.access(http).await?).await? {
+            for model in api::models(http, auth::Login::open()?.access(http).await?).await? {
                 println!("{}", model.describe());
             }
             Ok(())
@@ -151,6 +165,7 @@ async fn execute(action: Action, http: &reqwest::Client, shell: &mut shell::Shel
                 !prompt.trim().is_empty() && prompt.len() <= 16384,
                 "expected a prompt of 1–16384 bytes"
             );
+            let mut login = auth::Login::open()?;
             let bearer = login.access(http).await?;
             let model = api::select_model(http, bearer, model.as_deref()).await?;
             shell.source = source;
@@ -175,7 +190,7 @@ async fn run_task(
     mut respond: impl AsyncFnMut(&serde_json::Value) -> Result<Vec<serde_json::Value>>,
 ) -> Result<String> {
     for _ in 0..24 {
-        let response = respond(&agent.request()?).await?;
+        let response = progress::watch("Model", respond(&agent.request()?)).await?;
         match agent.accept(response)? {
             agent::Step::Answer(text) => return Ok(text),
             agent::Step::Bash { id, command } => {

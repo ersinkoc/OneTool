@@ -27,10 +27,14 @@ impl Workspace {
     pub fn bind(cwd: &Path, account: &Path) -> Result<Self> {
         let root = cwd.canonicalize()?;
         let account = account.canonicalize()?;
+        Self::bind_root(root, &account)
+    }
+
+    fn bind_root(root: PathBuf, account: &Path) -> Result<Self> {
         ensure!(
             root.is_dir()
                 && root.parent().is_some()
-                && !root.starts_with(&account)
+                && !root.starts_with(account)
                 && !account.starts_with(&root)
                 && !root.components().any(|c| {
                     matches!(
@@ -58,11 +62,33 @@ impl Workspace {
         Ok(())
     }
 
+    // A first-time user's account directory may not exist yet. Resolve its
+    // parent without creating storage or changing the normal binding rules.
+    pub fn preview(cwd: &Path, account: &Path) -> Result<(usize, usize)> {
+        let account = if metadata(account)?.is_some() {
+            account.canonicalize()?
+        } else {
+            account
+                .parent()
+                .context("missing home directory")?
+                .canonicalize()?
+                .join(".onetool")
+        };
+        let workspace = Self::bind_root(cwd.canonicalize()?, &account)?;
+        let scan = workspace.scan()?;
+        Ok((scan.files.0.len(), scan.bytes))
+    }
+
+    fn scan(&self) -> Result<Scan> {
+        let mut scan = Scan::default();
+        scan.walk(&self.root, "")?;
+        scan.files.validate()?;
+        Ok(scan)
+    }
+
     pub fn begin(&mut self, project: &mut Project) -> Result<()> {
         if self.before.is_none() {
-            let mut scan = Scan::default();
-            scan.walk(&self.root, "")?;
-            scan.files.validate()?;
+            let scan = self.scan()?;
             eprintln!("Sync: {:?} ({} files)", self.root, scan.files.0.len());
             self.before = Some(scan.files.clone());
             *project = scan.files;

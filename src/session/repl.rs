@@ -12,11 +12,63 @@ const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /sessions      List saved session names
   /resume NAME   Switch to a checkpoint and continue unfinished tasks
   /last          Print the last completed answer again
-  /status        Show this session's progress
+  /status        Show model, sync mode, context and task counts
+  /output list   List recent Bash exit codes, newest first
+  /output [N]    Preview result N (default 1, newest; may be private)
   /tasks FILE    Run a UTF-8 prompt list (separate tasks with --- lines)
   /export DIR    Copy project files to a new directory
   /exit          Leave the session (also EOF)
 Use // to send a prompt starting with /. Paths may contain spaces; omit quotes.";
+
+fn context(session: &Session) -> Result<String> {
+    let used = serde_json::to_vec(&session.agent.assembled()?)?.len();
+    Ok(crate::progress::context(used, session.agent.budget))
+}
+
+fn show_output(session: Option<&Session>, arg: &str, out: &mut impl Write) -> Result<()> {
+    let results: Vec<_> = session
+        .into_iter()
+        .flat_map(|s| s.agent.turns.iter().flatten().rev())
+        .filter(|item| item["type"] == "function_call_output")
+        .filter_map(|item| item["output"].as_str())
+        .collect();
+    let count = results.len();
+    if results.is_empty() {
+        writeln!(out, "No Bash result in retained history.")?;
+    } else if arg == "list" {
+        writeln!(out, "BASH HISTORY  |  {count} retained, newest first")?;
+        for (i, result) in results.iter().take(10).enumerate() {
+            // ExitStatus uses different labels on Windows and Unix. Never echo an arbitrary line.
+            let code = result
+                .lines()
+                .next()
+                .and_then(|line| {
+                    line.strip_prefix("exit code: ")
+                        .or_else(|| line.strip_prefix("exit status: "))
+                })
+                .and_then(|code| code.parse::<i32>().ok());
+            let label = code.map_or_else(|| "status unknown".to_owned(), |n| format!("exit {n}"));
+            writeln!(out, "  /output {}  |  {label}", i + 1)?;
+        }
+        if count > 10 {
+            writeln!(out, "  Older results: /output 11 through /output {count}")?;
+        }
+    } else {
+        let n = if arg.is_empty() {
+            1
+        } else {
+            arg.parse::<std::num::NonZeroUsize>()
+                .ok()
+                .context("usage: /output [list | positive number]")?
+                .get()
+        };
+        let result = results
+            .get(n - 1)
+            .with_context(|| format!("Only {count} Bash results retained. Use /output list."))?;
+        write!(out, "{}", crate::progress::preview(result, n))?;
+    }
+    Ok(())
+}
 
 pub(super) enum Event {
     Tasks(VecDeque<String>),
@@ -37,9 +89,28 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
             .context("no completed answer yet")?
             .print_last(&mut io::stdout())?,
         ("/status", "") => match session {
-            Some(s) => eprintln!("Answered: {}  Compactions: {}", s.completed, s.compactions),
+            Some(s) => {
+                let model = s.agent.base["model"]
+                    .as_str()
+                    .filter(|id| crate::api::valid_slug(id))
+                    .unwrap_or("unknown");
+                let mode = if s.workspace.is_some() {
+                    "sync"
+                } else {
+                    "isolated"
+                };
+                eprintln!("SESSION  {model}  |  {mode}  |  Bash in offline Docker");
+                eprintln!(
+                    "TASKS    Answered: {}  |  Queued: {}  |  Compactions: {}",
+                    s.completed,
+                    s.pending.len(),
+                    s.compactions
+                );
+                eprintln!("{}", context(s)?);
+            }
             None => eprintln!("New session. Send a task to create its first checkpoint."),
         },
+        ("/output", arg) => show_output(session, arg, &mut io::stderr())?,
         ("/sessions", "") => {
             let mut names = Vec::new();
             if root.try_exists()? {
@@ -88,6 +159,9 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
 }
 
 pub(super) async fn read(name: &str, root: &Path, session: Option<&Session>) -> Result<Event> {
+    if let Some(s) = session {
+        eprintln!("\n{}", context(s)?);
+    }
     loop {
         eprint!("onetool[{name}]> ");
         io::stderr().flush()?;

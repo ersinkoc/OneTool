@@ -93,13 +93,66 @@ pub struct Login {
     state: State,
 }
 
+#[cfg(test)]
+pub fn account_dir() -> Result<PathBuf> {
+    Ok(PathBuf::from(
+        std::env::var_os("ONETOOL_TEST_ACCOUNT").context("missing isolated test directory")?,
+    ))
+}
+
+#[cfg(not(test))]
+pub fn account_dir() -> Result<PathBuf> {
+    Ok(std::env::home_dir()
+        .context("missing home directory")?
+        .join(".onetool"))
+}
+
+// Diagnostics must not create storage, refresh a grant, or print account data.
+pub fn readiness(dir: &std::path::Path) -> Result<&'static str> {
+    use std::io::Read;
+    let lock = dir.join("lock");
+    let _guard = if lock.try_exists()? {
+        let file = File::open(lock).context("check account lock permissions")?;
+        file.try_lock_shared()
+            .context("close the other OneTool process and retry")?;
+        Some(file)
+    } else {
+        None
+    };
+    let record = dir.join("session.json");
+    ensure!(record.try_exists()?, "not signed in; run onetool login");
+    let meta = fs::symlink_metadata(&record)?;
+    ensure!(
+        meta.is_file() && meta.len() <= 1024 * 1024,
+        "check the local account file and run onetool login"
+    );
+    let state: State =
+        serde_json::from_reader(File::open(record)?.take(1024 * 1024)).map_err(|_| {
+            anyhow::anyhow!(
+                "invalid account record; back up session.json, move it aside and run onetool login"
+            )
+        })?;
+    let grant = state.grant.context("not signed in; run onetool login")?;
+    ensure!(
+        state.client.is_some_and(|s| !s.trim().is_empty())
+            && !grant.access.trim().is_empty()
+            && !grant.refresh.trim().is_empty()
+            && grant
+                .scope
+                .split_whitespace()
+                .any(|s| s == "chatgpt.tokens.use.direct"),
+        "incomplete account; run onetool login"
+    );
+    Ok(if grant.expires <= now()?.saturating_add(60) {
+        "refresh required on next use; verify with onetool models or run onetool login"
+    } else {
+        "signed in locally (not checked online)"
+    })
+}
+
 impl Login {
     pub fn open() -> Result<Self> {
-        Self::at(
-            std::env::home_dir()
-                .context("missing home directory")?
-                .join(".onetool"),
-        )
+        Self::at(account_dir()?)
     }
 
     fn at(dir: PathBuf) -> Result<Self> {

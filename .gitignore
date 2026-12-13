@@ -8,3 +8,4 @@ acp-sessions/
 !/.wrongstack/project.json
 
 work/
+*.zip

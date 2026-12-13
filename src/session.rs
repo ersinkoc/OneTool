@@ -3,6 +3,7 @@ use crate::{
     agent::{Agent, Step},
     api,
     auth::Login,
+    progress,
     project::{Project, sync::Workspace},
     shell::Shell,
 };
@@ -289,10 +290,13 @@ impl Session {
     ) -> Result<String> {
         let mut last = None;
         let mut repeated = 0;
-        for _ in 0..limits.turns {
+        for turn in 1..=limits.turns {
             let budget = limits.budget(self.agent.budget);
-            let request = self.request(dir, budget, &mut respond).await?;
-            let items = respond(&request).await?;
+            let items = progress::watch(&format!("Turn {turn}/{} | model", limits.turns), async {
+                let request = self.request(dir, budget, &mut respond).await?;
+                respond(&request).await
+            })
+            .await?;
             match self.agent.accept(items)? {
                 Step::Answer(text) => {
                     self.agent
@@ -311,11 +315,17 @@ impl Session {
                         repeated = 0;
                     }
                     ensure!(repeated < 3, "repeated identical command; session paused");
-                    let output = shell
-                        .code(&command, &mut self.project, limits.command_seconds)
-                        .await?;
+                    let output = progress::watch(
+                        &format!("Turn {turn} | Bash + snapshot"),
+                        shell.code(&command, &mut self.project, limits.command_seconds),
+                    )
+                    .await
+                    .context(
+                        "sandbox failed; check onetool doctor and the --command-seconds limit",
+                    )?;
                     self.agent.result(id, output);
                     self.save(dir)?;
+                    eprintln!("Checkpoint saved");
                     last = Some(command);
                 }
             }
@@ -367,9 +377,10 @@ impl Session {
         if let Some(workspace) = &mut self.workspace
             && workspace.pending()
         {
+            eprintln!("Sync: checking workspace changes");
             let filename = format!("before-{}.json", self.completed);
             workspace.publish(&self.project, |before| write_json(dir, &filename, before))
-                .context("sync paused; checkpoint retained. Use --resume NAME --export NEW_DIR for a separate copy")?;
+                .context("sync paused; checkpoint retained. Preserve conflicting local files and merge an exported copy separately")?;
         }
         self.print_last(out)?;
         self.answer_pending = false;
@@ -387,8 +398,9 @@ impl Session {
     ) -> Result<()> {
         self.publish(dir, out)?;
         while self.next(dir)? {
+            let progress = progress::Prompt::start(name);
             eprintln!(
-                "session={name} prompt={} queued={}",
+                "\nPROMPT   {}  |  {name}  |  {} queued",
                 self.completed + 1,
                 self.pending.len()
             );
@@ -399,10 +411,17 @@ impl Session {
             .await
             .context("prompt deadline reached; resume to continue")??;
             shell.close().await?;
-            self.publish(dir, out)?;
+            self.publish(dir, out).with_context(|| recovery(name))?;
+            progress.finish();
         }
         Ok(())
     }
+}
+
+fn recovery(name: &str) -> String {
+    format!(
+        "Answer saved. Retry with onetool --resume {name} or recover files with onetool --resume {name} --export NEW_DIR"
+    )
 }
 
 pub async fn run(
@@ -458,11 +477,13 @@ pub async fn run(
     // Preserve unattended resume: a paused chain exits after draining unless -i was given.
     let chat = interactive
         || (queue.is_empty()
-            && session.as_ref().is_none_or(|s| {
-                !s.answer_pending && s.active.is_none() && s.pending.is_empty()
-            }));
+            && session
+                .as_ref()
+                .is_none_or(|s| !s.answer_pending && s.active.is_none() && s.pending.is_empty()));
     if chat {
-        eprintln!("OneTool | Bash in offline Docker | /help for commands | /exit to quit");
+        eprintln!(
+            "\nOneTool  |  Bash in offline Docker\n         /status   /output   /help   /exit\n"
+        );
         if !isolated && !resume {
             eprintln!(
                 "New tasks sync eligible files in {cwd:?}. For no host changes, restart with --isolated."
@@ -492,9 +513,12 @@ pub async fn run(
         } else {
             Some(Workspace::bind(&cwd, account)?)
         };
-        let selected = api::select_model(http, login.access(http).await?, model.as_deref()).await?;
+        let selected = progress::watch("Selecting model", async {
+            api::select_model(http, login.access(http).await?, model.as_deref()).await
+        })
+        .await?;
         let mut state = Session::new(selected.slug, effort, queue)?;
-        state.agent.budget = selected.budget.or(Some(limits.budget(None)));
+        state.agent.budget = Some(limits.budget(selected.budget));
         state.workspace = workspace;
         if let Some(workspace) = &mut state.workspace {
             workspace.begin(&mut state.project)?;
@@ -512,18 +536,23 @@ pub async fn run(
             ensure!(!isolated, "--isolated cannot open a synchronized session");
             workspace.check(&cwd, account)?;
         }
+        eprintln!("Continue later: onetool --resume {name}");
         // Recover the previous answer even if the next model lookup is unavailable.
-        session.publish(&dir, &mut out)?;
+        session
+            .publish(&dir, &mut out)
+            .with_context(|| recovery(&name))?;
         if session.agent.budget.is_none()
             && (session.active.is_some() || !session.pending.is_empty())
         {
             let slug = session.agent.base["model"]
                 .as_str()
                 .context("missing session model")?;
-            let selected = api::select_model(http, login.access(http).await?, Some(slug)).await?;
+            let selected = progress::watch("Selecting model", async {
+                api::select_model(http, login.access(http).await?, Some(slug)).await
+            })
+            .await?;
             session.agent.budget = Some(limits.budget(selected.budget));
         }
-        eprintln!("Continue later: onetool --resume {name}");
         session
             .drain(&name, &mut out, &dir, shell, &limits, async |request| {
                 api::respond(http, login.access(http).await?, request).await

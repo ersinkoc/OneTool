@@ -51,6 +51,12 @@ onetool_bin="$PWD/target/release/onetool"
 onetool() { "$onetool_bin" "$@"; }
 ```
 
+### Check local readiness (source build)
+
+From a trusted project directory, run `onetool doctor`. It checks the Linux Docker engine, both pinned images (coding sessions and disposable `run`), the local account record and the same workspace filters and limits used for sync. Missing images include a `docker pull` command. It exits nonzero if any check fails. A missing login does not prevent other checks.
+
+Doctor does not start containers, pull images, contact OpenAI, refresh login, create account storage or write project files. A successful scan does not guarantee write permissions or online account access. Use `onetool models` to verify access online.
+
 ### Start a project
 
 **New coding sessions read and update the current directory.** Change into a trusted project first, or create an empty one as below. No export step is required. To keep your directory untouched, use `onetool --isolated`.
@@ -70,6 +76,8 @@ onetool[work-42af1991]> Create a Rust calculator library with no dependencies. R
 onetool[work-42af1991]> Add division. Return an error for zero and test both cases.
 onetool[work-42af1991]> /exit
 ```
+
+**Rust projects built with this checkout:** Inside the coding sandbox, `cargo init` and `cargo new` default to `--vcs none`. This keeps Cargo from generating a `.gitignore` that would block synchronization. Manage Git in your local project. With the v0.0.3 release, ask the agent to pass `--vcs none` explicitly.
 
 ### Automatic synchronization
 
@@ -93,6 +101,14 @@ OneTool skips dotfiles and hidden directories (including `.git` and `.env`), sym
 
 Resume from the original directory with `onetool --resume NAME`. After a publication failure it retries the saved changes without repeating the completed prompt. After sync succeeds, the pending answer is printed before the next task. A crash between printing and saving the delivery marker may print that answer again on resume. To keep a conflicting local version, recover the sandbox copy with `onetool --resume NAME --export ../recovered` and merge manually instead. Export always requires a new directory. Older saved sessions and new `--isolated` sessions never acquire a project binding.
 
+### Following a task (source build)
+
+Progress goes to stderr, leaving stdout for answers. Each model and Bash step shows its turn and elapsed time, with an update every five seconds while waiting. The Bash exit code comes from Docker. A failed command goes back to the model for repair; it does not by itself end the prompt. The Bash summary gives stdout and stderr byte counts and marks truncated streams. It does not echo scripts or command output. Use `/output` locally for the first 6 and last 14 lines of longer retained results, limited to 96 characters per line. Compaction may remove older results.
+
+`CONTEXT` measures the assembled request in KiB against the local byte budget. The meter flags the 80% compaction threshold; a reopened session shows its size without a percentage until model selection. `TOKENS` shows only the counts reported for each response; cached input and reasoning output are subsets, not extra tokens.
+
+If a prompt pauses, fix the reported issue and run the printed `onetool --resume NAME` command from the same directory. With a sync conflict, preserve your local edits and use `onetool --resume NAME --export ../recovered` to compare a separate copy before merging.
+
 ### Prompt commands
 
 | Type | Action |
@@ -101,7 +117,9 @@ Resume from the original directory with `onetool --resume NAME`. After a publica
 | `/sessions` | List saved project names. |
 | `/resume NAME` | Switch to a project and continue any unfinished tasks. |
 | `/last` | Print the latest completed answer locally without calling the model. |
-| `/status` | Show answered prompts and compactions. |
+| `/status` | Show model, sync mode, task counts, compactions and the local context meter. |
+| `/output list` | List the 10 most recent retained Bash results by exit code, without printing scripts or output. |
+| `/output [N]` | Preview a retained Bash result on stderr. `/output` shows the newest; `/output 2` shows the previous one. Numbers shift as commands run. Previews may show private project data. |
 | `/tasks FILE` | Run an ordered task list, then return to the prompt. |
 | `/export DIR` | Copy saved project files without overwriting an existing directory. |
 | `/exit` or EOF | Leave the prompt. Saved work remains available. |
@@ -278,6 +296,8 @@ Installers check `SHA256SUMS` and `--version` before replacement. Checksums dete
 To uninstall, run `logout` with the executable you used, then remove that executable. Logout revokes the refresh grant and clears local tokens. It retains the client registration and saved projects.
 
 ## Development checks
+
+Run `cargo test --locked -j 1 acceptance::coding_workflow -- --test-threads=1` for the coding workflow alone. This runs the CLI in fresh test processes with temporary account and project directories, a loopback model catalog and Responses stream, and real offline Linux Docker containers. The fixture deliberately interrupts the stream after a failing Rust test, resumes, repairs and retests the project, and checks synchronization and conflict recovery. No ChatGPT login is needed. The fixture transport is compiled only for tests. The full suite also runs the normal executable's `doctor` command.
 
 ```sh
 cargo fmt --all -- --check

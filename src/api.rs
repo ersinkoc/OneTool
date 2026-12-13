@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::{Client, Response};
 use serde_json::Value;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 use uuid::Uuid;
 
 pub fn valid_slug(s: &str) -> bool {
@@ -53,10 +53,31 @@ impl Model {
     }
 }
 
+#[cfg(not(test))]
+fn request(
+    http: &Client,
+    method: reqwest::Method,
+    path: &str,
+    bearer: &str,
+) -> Result<reqwest::RequestBuilder> {
+    Ok(http
+        .request(method, format!("https://api.openai.com/v1/{path}"))
+        .bearer_auth(bearer))
+}
+
+#[cfg(test)]
+fn request(
+    http: &Client,
+    method: reqwest::Method,
+    path: &str,
+    _: &str,
+) -> Result<reqwest::RequestBuilder> {
+    let port: u16 = std::env::var("ONETOOL_TEST_PORT")?.parse()?;
+    Ok(http.request(method, format!("http://127.0.0.1:{port}/v1/{path}")))
+}
+
 pub async fn models(http: &Client, bearer: &str) -> Result<Vec<Model>> {
-    let body: Value = http
-        .get("https://api.openai.com/v1/models")
-        .bearer_auth(bearer)
+    let body: Value = request(http, reqwest::Method::GET, "models", bearer)?
         .send()
         .await?
         .error_for_status()?
@@ -102,7 +123,10 @@ pub async fn select_model(http: &Client, bearer: &str, requested: Option<&str>) 
             .next()
             .context("no available ChatGPT models")?
     };
-    eprintln!("{}", model.describe());
+    match model.window {
+        Some(tokens) => eprintln!("MODEL    {}  |  {tokens} token window", model.slug),
+        None => eprintln!("MODEL    {}  |  window not reported", model.slug),
+    }
     Ok(model)
 }
 
@@ -158,25 +182,12 @@ fn retry_after(r: &Response) -> Option<Duration> {
 }
 
 pub async fn respond(http: &Client, bearer: &str, request: &Value) -> Result<Vec<Value>> {
-    let start = Instant::now();
-    let result = tokio::time::timeout(
+    tokio::time::timeout(
         Duration::from_secs(180),
-        send(
-            http.post("https://api.openai.com/v1/responses")
-                .bearer_auth(bearer)
-                .json(request),
-        ),
+        send(self::request(http, reqwest::Method::POST, "responses", bearer)?.json(request)),
     )
     .await
-    .context("model deadline reached");
-    let done = result.and_then(|v| v);
-    eprintln!(
-        "model={} ms={} stop={}",
-        request["model"],
-        start.elapsed().as_millis(),
-        if done.is_ok() { "completed" } else { "failed" }
-    );
-    done
+    .context("model deadline reached")?
 }
 
 async fn send(req: reqwest::RequestBuilder) -> Result<Vec<Value>> {
@@ -233,15 +244,9 @@ async fn stream(mut response: Response) -> Result<Vec<Value>> {
                             body["status"] == "completed" && body["error"].is_null(),
                             "inconsistent completion"
                         );
-                        let u = &body["usage"];
-                        eprintln!(
-                            "input={} cached={} output={}",
-                            u["input_tokens"].as_u64().unwrap_or_default(),
-                            u["input_tokens_details"]["cached_tokens"]
-                                .as_u64()
-                                .unwrap_or_default(),
-                            u["output_tokens"].as_u64().unwrap_or_default()
-                        );
+                        if let Some(line) = crate::progress::usage(&body["usage"]) {
+                            eprintln!("{line}");
+                        }
                         return serde_json::from_value(body["output"].take())
                             .context("missing output");
                     }

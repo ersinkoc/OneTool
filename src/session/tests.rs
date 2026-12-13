@@ -313,6 +313,56 @@ fn rejects_empty_steps_and_malformed_checkpoint() -> Result<()> {
 }
 
 #[tokio::test]
+async fn cargo_init_publishes_a_tested_library_without_touching_host_git_files() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let host = tmp.path().join("calculator");
+    let dir = tmp.path().join("checkpoints");
+    fs::create_dir(&host)?;
+    fs::create_dir(&dir)?;
+    fs::write(host.join(".gitignore"), "local-only/\n")?;
+    let mut state = Session::new("demo".into(), None, ["Create a Rust library".into()].into())?;
+    let mut workspace = super::Workspace::bind(&host, &dir)?;
+    workspace.begin(&mut state.project)?;
+    state.workspace = Some(workspace);
+    let limits = Limits {
+        turns: 2,
+        command_seconds: 30,
+        context_kib: None,
+    };
+    let mut shell = Shell::default();
+    let mut out = Vec::new();
+    let result = state
+        .drain("calc", &mut out, &dir, &mut shell, &limits, async |req| {
+            let last = req["input"]
+                .as_array()
+                .and_then(|a| a.last())
+                .context("no input")?;
+            if last["role"] == "user" {
+                return Ok(bash(
+                    "init",
+                    "cargo init --lib --name calc && cargo test && echo VERIFIED",
+                ));
+            }
+            let output = last["output"].as_str().context("missing cargo output")?;
+            ensure!(output.contains("VERIFIED"), "cargo failed: {output}");
+            Ok(answer("tested"))
+        })
+        .await;
+    shell.close().await?;
+    result?;
+    assert_eq!(String::from_utf8(out)?.trim(), "tested");
+    assert!(fs::read_to_string(host.join("Cargo.toml"))?.contains("calc"));
+    assert!(host.join("src/lib.rs").is_file());
+    assert_eq!(
+        fs::read_to_string(host.join(".gitignore"))?,
+        "local-only/\n"
+    );
+    assert!(!host.join(".git").exists());
+    assert!(!host.join("target").exists());
+    Ok(())
+}
+
+#[tokio::test]
 async fn synced_docker_task_survives_interruption_then_publishes_and_refreshes() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let host = tmp.path().join("project Ω");

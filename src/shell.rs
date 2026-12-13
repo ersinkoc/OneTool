@@ -12,9 +12,9 @@ use tokio::{
 };
 use uuid::Uuid;
 
-const IMAGE: &str =
+pub(crate) const IMAGE: &str =
     "debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e";
-const DEV_IMAGE: &str =
+pub(crate) const DEV_IMAGE: &str =
     "rust@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c";
 const LIMIT: usize = 8192;
 
@@ -59,7 +59,7 @@ fn copy_inputs(from: &Path, to: &Path, left: &mut u64, entries: &mut usize) -> R
     Ok(())
 }
 
-fn docker() -> Command {
+pub(crate) fn docker() -> Command {
     let mut cmd = Command::new("docker");
     cmd.kill_on_drop(true).stdin(Stdio::null());
     cmd
@@ -95,6 +95,8 @@ impl Shell {
                 "--env=CARGO_HOME=/tmp/cargo",
                 "--env=CARGO_NET_OFFLINE=true",
                 "--env=CARGO_BUILD_JOBS=1",
+                // Cargo's default Git setup creates a .gitignore that blocks publication.
+                "--env=CARGO_CARGO_NEW_VCS=none",
             ]);
         } else {
             cmd.args([
@@ -244,8 +246,17 @@ impl Shell {
                 drop(stdin);
                 Ok::<_, std::io::Error>(())
             };
-            let ((), out, err, status) =
+            let ((), (out, stdout_bytes), (err, stderr_bytes), status) =
                 tokio::try_join!(send, capture(stdout), capture(stderr), child.wait())?;
+            let outcome = if status.success() { "passed" } else { "failed" };
+            let code = status
+                .code()
+                .map_or_else(|| "signal".to_owned(), |v| v.to_string());
+            eprintln!(
+                "  Bash: {outcome} (exit {code})\n  | stdout: {}  |  stderr: {}",
+                stream_size(stdout_bytes),
+                stream_size(stderr_bytes)
+            );
             Ok(format!("{status}\nstdout:\n{out}\nstderr:\n{err}"))
         })
         .await
@@ -268,16 +279,44 @@ impl Shell {
     }
 }
 
-async fn capture(mut pipe: impl AsyncRead + Unpin) -> std::io::Result<String> {
+fn stream_size(bytes: u64) -> String {
+    if bytes > LIMIT as u64 {
+        format!("{bytes} B (truncated)")
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+async fn capture(mut pipe: impl AsyncRead + Unpin) -> std::io::Result<(String, u64)> {
     let mut data = Vec::new();
-    (&mut pipe).take(8193).read_to_end(&mut data).await?;
+    (&mut pipe)
+        .take(LIMIT as u64 + 1)
+        .read_to_end(&mut data)
+        .await?;
+    let mut bytes = data.len() as u64;
     let clipped = data.len() > LIMIT;
     data.truncate(LIMIT);
     if clipped {
-        tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
+        bytes += tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
         data.extend_from_slice(b"\n[truncated]");
     }
-    Ok(String::from_utf8_lossy(&data).into_owned())
+    Ok((String::from_utf8_lossy(&data).into_owned(), bytes))
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn stream_summary_counts_drained_bytes_without_growing_output() -> anyhow::Result<()> {
+    for size in [0, LIMIT, LIMIT + 1, 3 * LIMIT] {
+        let data = vec![b'x'; size];
+        let (output, bytes) = capture(data.as_slice()).await?;
+        assert_eq!(bytes, size as u64);
+        assert_eq!(stream_size(bytes).contains("truncated"), size > LIMIT);
+        assert_eq!(
+            output.trim_end_matches("\n[truncated]").len(),
+            size.min(LIMIT)
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]
