@@ -18,6 +18,12 @@ pub(crate) const DEV_IMAGE: &str =
     "rust@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c";
 const LIMIT: usize = 8192;
 
+pub struct ToolResult {
+    pub output: String,
+    pub success: bool,
+    pub changed: bool,
+}
+
 #[derive(Default)]
 pub struct Shell {
     pub source: Option<PathBuf>,
@@ -164,7 +170,7 @@ impl Shell {
         Ok(())
     }
 
-    pub async fn run(&mut self, script: &str) -> Result<String> {
+    pub async fn run(&mut self, script: &str) -> Result<ToolResult> {
         if self.container.is_none() {
             self.start(false).await?;
         }
@@ -176,8 +182,15 @@ impl Shell {
         script: &str,
         project: &mut crate::project::Project,
         seconds: u64,
-    ) -> Result<String> {
-        use crate::project::{LOAD, Project, SAVE};
+        workspace: Option<&crate::project::sync::Workspace>,
+    ) -> Result<ToolResult> {
+        self.restore(project).await?;
+        let result = self.execute(script, seconds).await?;
+        self.snapshot(result, project, workspace).await
+    }
+
+    async fn restore(&mut self, project: &crate::project::Project) -> Result<()> {
+        use crate::project::LOAD;
         if self.container.is_none() {
             project.validate()?;
             self.start(true).await?;
@@ -185,15 +198,100 @@ impl Shell {
                 .await
                 .context("restore workspace")?;
         }
-        let output = self.execute(script, seconds).await?;
-        let data = self
-            .transfer(SAVE, Vec::new())
+        Ok(())
+    }
+
+    pub async fn file(
+        &mut self,
+        action: &crate::tools::FileCall,
+        project: &mut crate::project::Project,
+        workspace: Option<&crate::project::sync::Workspace>,
+    ) -> Result<ToolResult> {
+        self.restore(project).await?;
+        let input = match action.path() {
+            Some(path) => {
+                let Some(digest) = project.file_digest(path)? else {
+                    return Ok(ToolResult {
+                        output: "File missing or excluded from the project".into(),
+                        success: false,
+                        changed: false,
+                    });
+                };
+                serde_json::to_vec(&(action, digest))?
+            }
+            None => serde_json::to_vec(&(action, project.tool_paths()))?,
+        };
+        #[derive(serde::Deserialize)]
+        struct Reply {
+            output: String,
+            success: bool,
+        }
+        let wire = self
+            .transfer(include_str!("file_tools.py"), input)
             .await
-            .context("snapshot failed (8 MiB / 4096 files); last checkpoint retained")?;
+            .context("Docker file tool failed")?;
+        let Reply { output, success } =
+            serde_json::from_slice(&wire).context("invalid file tool reply")?;
+        ensure!(output.len() <= LIMIT, "oversized file tool reply");
+        let result = ToolResult {
+            output,
+            success,
+            changed: false,
+        };
+        if success && matches!(action, crate::tools::FileCall::ApplyPatch(_)) {
+            self.snapshot(result, project, workspace).await
+        } else {
+            Ok(result)
+        }
+    }
+
+    async fn snapshot(
+        &self,
+        mut result: ToolResult,
+        project: &mut crate::project::Project,
+        workspace: Option<&crate::project::sync::Workspace>,
+    ) -> Result<ToolResult> {
+        use crate::project::{Project, SAVE};
+        let selection = if let Some(workspace) = workspace {
+            let listing = self
+                .transfer(SAVE, serde_json::to_vec("list")?)
+                .await
+                .context("cannot list sandbox files; keep generated trees in target/")?;
+            let names: Vec<String> =
+                serde_json::from_slice(&listing).context("invalid sandbox listing")?;
+            let count = names.len();
+            let paths = workspace.select_paths(names)?;
+            let skipped = count - paths.len();
+            if skipped > 0 {
+                crate::progress::detail(format_args!(
+                    "FILTER   {skipped} file(s) excluded by workspace filters"
+                ));
+                result.output.push_str(&format!("\n[OneTool: {skipped} file(s) excluded from checkpoint and sync by workspace filters]"));
+            }
+            Some(paths)
+        } else {
+            None
+        };
+        let data = self.transfer(SAVE, serde_json::to_vec(&selection)?).await
+            .context("snapshot failed (8 MiB / 4096 files); keep artifacts in target/ or /tmp; last checkpoint retained")?;
         let next: Project = serde_json::from_slice(&data).context("invalid project snapshot")?;
         next.validate()?;
+        ensure!(
+            selection
+                .as_ref()
+                .is_none_or(|paths| next.matches_selection(paths)),
+            "sandbox files changed while taking the snapshot; avoid background writers"
+        );
+        let changes = next.changes_since(project);
+        result.changed = changes != Default::default();
+        if result.changed {
+            crate::progress::detail(format_args!(
+                "SANDBOX  {} added  |  {} modified  |  {} removed",
+                changes.added, changes.modified, changes.removed
+            ));
+        }
         *project = next;
-        Ok(output)
+        Ok(result)
     }
 
     async fn transfer(&self, program: &str, input: Vec<u8>) -> Result<Vec<u8>> {
@@ -220,6 +318,10 @@ impl Shell {
             let ((), _, status) =
                 tokio::try_join!(send, reader.read_to_end(&mut data), child.wait())?;
             ensure!(
+                status.code() != Some(5) || program != crate::project::SAVE,
+                "sandbox file has a hard link; use independent copies instead"
+            );
+            ensure!(
                 status.success() && data.len() as u64 <= crate::project::MAX_WIRE,
                 "invalid or oversized snapshot"
             );
@@ -229,7 +331,7 @@ impl Shell {
         .context("snapshot timeout")?
     }
 
-    async fn execute(&mut self, script: &str, seconds: u64) -> Result<String> {
+    async fn execute(&mut self, script: &str, seconds: u64) -> Result<ToolResult> {
         let name = self.container.as_deref().context("no sandbox")?;
         let mut child = docker()
             .args(["exec", "-i", name, "bash", "--noprofile", "--norc", "-s"])
@@ -252,15 +354,22 @@ impl Shell {
             let code = status
                 .code()
                 .map_or_else(|| "signal".to_owned(), |v| v.to_string());
-            eprintln!(
-                "  Bash: {outcome} (exit {code})\n  | stdout: {}  |  stderr: {}",
+            let mark = if status.success() { "OK" } else { "FAIL" };
+            crate::progress::detail(format_args!(
+                "{mark:<9}Bash: {outcome} (exit {code})\n         stdout: {}  |  stderr: {}",
                 stream_size(stdout_bytes),
                 stream_size(stderr_bytes)
-            );
-            Ok(format!("{status}\nstdout:\n{out}\nstderr:\n{err}"))
+            ));
+            Ok(ToolResult {
+                output: format!("{status}\nstdout:\n{out}\nstderr:\n{err}"),
+                success: status.success(),
+                changed: false,
+            })
         })
         .await
-        .context("Bash timeout")?
+        .with_context(|| {
+            format!("Bash exceeded {seconds}s; increase --command-seconds for coding sessions")
+        })?
     }
 
     pub async fn close(&mut self) -> Result<()> {
@@ -288,19 +397,39 @@ fn stream_size(bytes: u64) -> String {
 }
 
 async fn capture(mut pipe: impl AsyncRead + Unpin) -> std::io::Result<(String, u64)> {
-    let mut data = Vec::new();
+    let mut data = Vec::with_capacity(LIMIT);
     (&mut pipe)
-        .take(LIMIT as u64 + 1)
+        .take(LIMIT as u64)
         .read_to_end(&mut data)
         .await?;
     let mut bytes = data.len() as u64;
-    let clipped = data.len() > LIMIT;
-    data.truncate(LIMIT);
-    if clipped {
-        bytes += tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
-        data.extend_from_slice(b"\n[truncated]");
+    if data.len() < LIMIT {
+        return Ok((String::from_utf8_lossy(&data).into_owned(), bytes));
     }
-    Ok((String::from_utf8_lossy(&data).into_owned(), bytes))
+
+    // The second half is a ring so even noisy builds retain the final
+    // diagnostics without buffering the full log.
+    let (head, tail) = data.split_at_mut(LIMIT / 2);
+    let mut cursor = 0;
+    loop {
+        let n = pipe.read(&mut tail[cursor..]).await?;
+        if n == 0 {
+            break;
+        }
+        bytes += n as u64;
+        cursor = (cursor + n) % tail.len();
+    }
+    if bytes == LIMIT as u64 {
+        return Ok((String::from_utf8_lossy(&data).into_owned(), bytes));
+    }
+    tail.rotate_left(cursor);
+    let omitted = bytes - LIMIT as u64;
+    let text = format!(
+        "{}\n[truncated] {omitted} bytes omitted\n{}",
+        String::from_utf8_lossy(head),
+        String::from_utf8_lossy(tail)
+    );
+    Ok((text, bytes))
 }
 
 #[cfg(test)]
@@ -311,10 +440,16 @@ async fn stream_summary_counts_drained_bytes_without_growing_output() -> anyhow:
         let (output, bytes) = capture(data.as_slice()).await?;
         assert_eq!(bytes, size as u64);
         assert_eq!(stream_size(bytes).contains("truncated"), size > LIMIT);
-        assert_eq!(
-            output.trim_end_matches("\n[truncated]").len(),
-            size.min(LIMIT)
-        );
+        if size > LIMIT {
+            let half = "x".repeat(LIMIT / 2);
+            let omitted = size - LIMIT;
+            assert_eq!(
+                output,
+                format!("{half}\n[truncated] {omitted} bytes omitted\n{half}")
+            );
+        } else {
+            assert_eq!(output, "x".repeat(size));
+        }
     }
     Ok(())
 }
@@ -322,6 +457,20 @@ async fn stream_summary_counts_drained_bytes_without_growing_output() -> anyhow:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn long_output_keeps_first_and_last_diagnostics() -> Result<()> {
+        let data = format!(
+            "start\n{}private middle{}\nFAILED: final test",
+            "a".repeat(LIMIT),
+            "b".repeat(3 * LIMIT)
+        );
+        let (text, bytes) = capture(data.as_bytes()).await?;
+        assert_eq!(bytes, data.len() as u64);
+        assert!(text.starts_with("start\n") && text.ends_with("FAILED: final test"));
+        assert!(text.contains("[truncated]") && !text.contains("private middle"));
+        Ok(())
+    }
 
     #[tokio::test]
     async fn docker_roundtrip() -> Result<()> {
@@ -337,7 +486,7 @@ mod tests {
             let first=shell.run("printf 'cat /input/input; echo 42' > task.sh\ncat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max\nid -u").await?;
             let second=shell.run("bash task.sh; test ! -f /input/.private && echo filtered; echo changed >/input/input").await?;
             let large=shell.run("yes hi | head -c 9000").await?;
-            Ok::<_,anyhow::Error>((first,second,large))
+            Ok::<_,anyhow::Error>((first.output,second.output,large.output))
         }.await;
         shell.close().await?;
         let (first, second, large) = result?;

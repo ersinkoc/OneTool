@@ -4,16 +4,91 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::fs;
 
-fn answer(text: &str) -> Vec<Value> {
-    vec![
-        json!({"role":"assistant","type":"message","content":[{"type":"output_text","text":text}]}),
-    ]
+fn answer(text: &str) -> crate::api::Completion {
+    crate::api::Completion {
+        items: vec![
+            json!({"role":"assistant","type":"message","content":[{"type":"output_text","text":text}]}),
+        ],
+        usage: json!({"input_tokens": 30, "output_tokens": 5}),
+    }
 }
 
-fn bash(id: &str, command: &str) -> Vec<Value> {
-    vec![
-        json!({"type":"function_call","namespace":"shell","name":"bash","arguments":json!({"command":command}).to_string(),"call_id":id}),
-    ]
+fn bash(id: &str, command: &str) -> crate::api::Completion {
+    crate::api::Completion {
+        items: vec![
+            json!({"type":"function_call","namespace":"shell","name":"bash","arguments":json!({"command":command}).to_string(),"call_id":id}),
+        ],
+        usage: Value::Null,
+    }
+}
+
+#[test]
+fn strict_tool_calls_and_legacy_checkpoint() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut session = Session::new("demo".into(), None, ["task".into()].into())?;
+    let call = |name: &str, raw: &str| json!({"type":"function_call","namespace":"shell","name":name,"call_id":"id","arguments":raw});
+    let valid = call("search", r#"{"query":"hello"}"#);
+    let mut unfinished = valid.clone();
+    unfinished["status"] = json!("in_progress");
+    for items in [
+        vec![unfinished],
+        vec![valid.clone(), bash("another", "true").items.remove(0)],
+        vec![call("unknown", "{}")],
+        vec![call("search", r#"{"query":"a","query":"b"}"#)],
+        vec![call("search", r#"["hello"]"#)],
+        vec![call("search", r#"{"query":"x","extra":true}"#)],
+        vec![call(
+            "search",
+            &json!({"query":"a".repeat(513)}).to_string(),
+        )],
+        vec![call("read_file", r#"{"path":"a","start_line":1}"#)],
+        vec![call(
+            "read_file",
+            r#"{"path":"a","start_line":1,"end_line":201}"#,
+        )],
+        vec![call(
+            "apply_patch",
+            r#"{"path":"src/lib.rs","old_text":"","new_text":"x"}"#,
+        )],
+        vec![call(
+            "apply_patch",
+            r#"{"path":"src/lib.rs","old_text":"x","new_text":"y","all":true}"#,
+        )],
+    ] {
+        assert!(session.agent.accept(items).is_err());
+    }
+    for path in [
+        "../escape",
+        "src/./file",
+        "/etc/passwd",
+        "C:/file",
+        "src\\file",
+        ".env",
+        "key.pem",
+        "node_modules/a",
+    ] {
+        let raw = json!({"path":path,"start_line":1,"end_line":2}).to_string();
+        assert!(session.agent.accept(vec![call("read_file", &raw)]).is_err());
+    }
+    assert!(session.agent.turns.is_empty());
+    session.agent.accept(vec![valid.clone()])?;
+    session.agent.result("id".into(), "No matches".into());
+    session.save(tmp.path())?;
+    let mut restored = Session::load(tmp.path())?;
+    assert!(restored.agent.accept(vec![valid.clone()]).is_err());
+    assert!(restored.agent.accept(bash("id", "true").items).is_err());
+    // The v1 format stores the original tool definitions alongside the history.
+    let mut old = Session::new("demo".into(), None, ["task".into()].into())?;
+    old.agent = crate::agent::Agent::new("demo".into(), None, "task".into());
+    old.agent.accept(bash("legacy", "true").items)?;
+    old.agent.result("legacy".into(), "ok".into());
+    old.save(tmp.path())?;
+    let mut saved = Session::load(tmp.path())?;
+    assert_eq!(old.agent.assembled()?, saved.agent.assembled()?);
+    assert!(!saved.agent.coding_tools());
+    assert!(saved.agent.accept(vec![valid]).is_err());
+    saved.agent.accept(bash("id", "pwd").items)?;
+    Ok(())
 }
 
 #[test]
@@ -160,7 +235,7 @@ async fn compaction_is_bounded_and_preserves_task_and_pairs() -> Result<()> {
     for cycle in 0..3 {
         for n in 0..8 {
             let id = format!("{cycle}-{n}");
-            state.agent.accept(bash(&id, "echo demo"))?;
+            state.agent.accept(bash(&id, "echo demo").items)?;
             state.agent.result(id, "Ω".repeat(4000));
         }
         state.save(dir)?;
@@ -195,6 +270,12 @@ async fn compaction_is_bounded_and_preserves_task_and_pairs() -> Result<()> {
         }
         state = Session::load(dir)?;
         assert_eq!(state.agent.assembled()?, request);
+        assert!(
+            state
+                .usage
+                .summary()
+                .contains(&format!("{} tokens", (cycle + 1) * 35))
+        );
         assert!(dir.join(format!("history-{cycle}.json")).exists());
     }
     Ok(())
@@ -239,12 +320,19 @@ async fn repl_resumes_paused_queue_then_accepts_follow_ups() -> Result<()> {
         context_kib: Some(64),
     };
     let error = session
-        .drain("demo", &mut Vec::new(), &dir, &mut shell, &limits, async |req| {
-            if req["input"][0]["content"] == "first" && !req.to_string().contains("second") {
-                return Ok(answer("first done"));
-            }
-            anyhow::bail!("provider interrupted")
-        })
+        .drain(
+            "demo",
+            &mut Vec::new(),
+            &dir,
+            &mut shell,
+            &limits,
+            async |req| {
+                if req["input"][0]["content"] == "first" && !req.to_string().contains("second") {
+                    return Ok(answer("first done"));
+                }
+                anyhow::bail!("provider interrupted")
+            },
+        )
         .await
         .unwrap_err();
     assert!(error.to_string().contains("interrupted"));
@@ -256,28 +344,42 @@ async fn repl_resumes_paused_queue_then_accepts_follow_ups() -> Result<()> {
     assert_eq!(restored.active.as_deref(), Some("second"));
     assert!(restored.enqueue(["replace".into()].into()).is_err());
     restored
-        .drain(&name, &mut Vec::new(), &dir, &mut shell, &limits, async |req| {
-            ensure!(
-                req["input"][1]["content"] == "first done"
-                    && req["input"][2]["content"] == "second",
-                "lost history"
-            );
-            Ok(answer("second done"))
-        })
+        .drain(
+            &name,
+            &mut Vec::new(),
+            &dir,
+            &mut shell,
+            &limits,
+            async |req| {
+                ensure!(
+                    req["input"][1]["content"] == "first done"
+                        && req["input"][2]["content"] == "second",
+                    "lost history"
+                );
+                Ok(answer("second done"))
+            },
+        )
         .await?;
     let Some(Event::Tasks(next)) = command("follow up", root, Some(&restored))? else {
         anyhow::bail!("expected follow up")
     };
     restored.enqueue(next)?;
     restored
-        .drain(&name, &mut Vec::new(), &dir, &mut shell, &limits, async |req| {
-            ensure!(
-                req["input"][3]["content"] == "second done"
-                    && req["input"][4]["content"] == "follow up",
-                "wrong task order"
-            );
-            Ok(answer("done"))
-        })
+        .drain(
+            &name,
+            &mut Vec::new(),
+            &dir,
+            &mut shell,
+            &limits,
+            async |req| {
+                ensure!(
+                    req["input"][3]["content"] == "second done"
+                        && req["input"][4]["content"] == "follow up",
+                    "wrong task order"
+                );
+                Ok(answer("done"))
+            },
+        )
         .await?;
     assert_eq!(Session::load(&dir)?.completed, 3);
     Ok(())
@@ -291,7 +393,14 @@ fn repl_commands_stay_local() -> Result<()> {
     for input in ["", "/help", "/sessions", "/status"] {
         assert!(command(input, root, None)?.is_none());
     }
-    for input in ["/last", "/last arg", "/resume ../demo", "/tasks", "/typo", "/export somewhere"] {
+    for input in [
+        "/last",
+        "/last arg",
+        "/resume ../demo",
+        "/tasks",
+        "/typo",
+        "/export somewhere",
+    ] {
         assert!(command(input, root, None).is_err());
     }
     assert!(matches!(command("/exit", root, None)?, Some(Event::Exit)));
@@ -391,15 +500,22 @@ async fn synced_docker_task_survives_interruption_then_publishes_and_refreshes()
     assert!(!host.join("src").exists());
     let mut state = Session::load(&dir)?;
     state
-        .drain("demo", &mut Vec::new(), &dir, &mut shell, &limits, async |req| {
-            ensure!(
-                req["input"][2]["output"]
-                    .as_str()
-                    .is_some_and(|s| s.contains("READY")),
-                "missing tool result"
-            );
-            Ok(answer("edited"))
-        })
+        .drain(
+            "demo",
+            &mut Vec::new(),
+            &dir,
+            &mut shell,
+            &limits,
+            async |req| {
+                ensure!(
+                    req["input"][2]["output"]
+                        .as_str()
+                        .is_some_and(|s| s.contains("READY")),
+                    "missing tool result"
+                );
+                Ok(answer("edited"))
+            },
+        )
         .await?;
     assert_eq!(fs::read_to_string(host.join("source.txt"))?, "edited");
     assert_eq!(fs::read_to_string(host.join("src/new.txt"))?, "added");
@@ -414,12 +530,19 @@ async fn synced_docker_task_survives_interruption_then_publishes_and_refreshes()
     state.enqueue(["continue".into()].into())?;
     limits.turns = 2;
     let result = state
-        .drain("demo", &mut Vec::new(), &dir, &mut shell, &limits, async |req| {
-            if req.to_string().contains("refresh-id") {
-                return Ok(answer("done"));
-            }
-            Ok(bash("refresh-id", "cat source.txt > src/new.txt"))
-        })
+        .drain(
+            "demo",
+            &mut Vec::new(),
+            &dir,
+            &mut shell,
+            &limits,
+            async |req| {
+                if req.to_string().contains("refresh-id") {
+                    return Ok(answer("done"));
+                }
+                Ok(bash("refresh-id", "cat source.txt > src/new.txt"))
+            },
+        )
         .await;
     shell.close().await?;
     result?;
@@ -465,20 +588,30 @@ async fn sync_conflict_keeps_answer_and_queue_for_publish_only_retry() -> Result
     // Simulate resuming a v0.0.2 checkpoint without the delivery flag.
     let path = dir.join("state.json");
     let mut old: Value = serde_json::from_slice(&fs::read(&path)?)?;
-    old.as_object_mut().unwrap().remove("answer_pending");
+    let legacy = old.as_object_mut().context("missing checkpoint object")?;
+    for key in ["answer_pending", "usage", "task_stats"] {
+        legacy.remove(key);
+    }
     fs::write(&path, serde_json::to_vec(&old)?)?;
     let mut saved = Session::load(&dir)?;
     assert_eq!(saved.completed, 1);
     assert_eq!(saved.pending, ["second"]);
     fs::write(&file, "one")?;
     saved
-        .drain("demo", &mut output, &dir, &mut shell, &limits, async |req| {
-            ensure!(
-                req["input"][2]["content"] == "second" && fs::read_to_string(&file)? == "two",
-                "replayed first prompt or advanced before sync"
-            );
-            Ok(answer("ok"))
-        })
+        .drain(
+            "demo",
+            &mut output,
+            &dir,
+            &mut shell,
+            &limits,
+            async |req| {
+                ensure!(
+                    req["input"][2]["content"] == "second" && fs::read_to_string(&file)? == "two",
+                    "replayed first prompt or advanced before sync"
+                );
+                Ok(answer("ok"))
+            },
+        )
         .await?;
     assert_eq!(saved.completed, 2);
     assert_eq!(output, b"done\nok\n");
@@ -504,9 +637,9 @@ fn context_cap_never_enlarges_reported_model_budget() {
 async fn project_restores_after_container_replacement() -> Result<()> {
     let mut shell = Shell::default();
     let mut project = Project::default();
-    let first=shell.code("echo 'fn main(){println!(\"hello\")}' > main.rs; ln -s /etc/passwd not_a_file; cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max",&mut project,30).await;
+    let first=shell.code("echo 'fn main(){println!(\"hello\")}' > main.rs; ln -s /etc/passwd not_a_file; cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max",&mut project,30,None).await;
     shell.close().await?;
-    let output = first?;
+    let output = first?.output;
     assert!(
         output.contains("1073741824") && output.contains("100000 100000"),
         "{output}"
@@ -516,10 +649,11 @@ async fn project_restores_after_container_replacement() -> Result<()> {
             "test ! -e not_a_file && rustc main.rs -o hello && ./hello",
             &mut project,
             30,
+            None,
         )
         .await;
     shell.close().await?;
-    let output = second?;
+    let output = second?.output;
     assert!(output.contains("stdout:\nhello"), "{output}");
     Ok(())
 }

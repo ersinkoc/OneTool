@@ -1,0 +1,129 @@
+//! Local accounting, separate from model input and the context byte budget.
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Usage {
+    input: u64,
+    output: u64,
+    cached: Option<u64>,
+    reasoning: Option<u64>,
+    reported: u64,
+    missing: u64,
+}
+
+impl Usage {
+    // Cached and reasoning tokens are subsets of input and output, respectively.
+    pub fn record(&mut self, usage: &Value) {
+        let (Some(input), Some(output)) = (
+            usage["input_tokens"].as_u64(),
+            usage["output_tokens"].as_u64(),
+        ) else {
+            self.missing = self.missing.saturating_add(1);
+            return;
+        };
+        self.reported = self.reported.saturating_add(1);
+        self.input = self.input.saturating_add(input);
+        self.output = self.output.saturating_add(output);
+        for (sum, field) in [
+            (
+                &mut self.cached,
+                &usage["input_tokens_details"]["cached_tokens"],
+            ),
+            (
+                &mut self.reasoning,
+                &usage["output_tokens_details"]["reasoning_tokens"],
+            ),
+        ] {
+            if let Some(n) = field.as_u64() {
+                *sum = Some(sum.unwrap_or_default().saturating_add(n));
+            }
+        }
+    }
+
+    pub fn summary(&self) -> String {
+        if self.reported == 0 {
+            return "TOTAL    Token usage unavailable".into();
+        }
+        let mut line = format!(
+            "TOTAL    {} tokens  |  {} in  |  {} out",
+            self.input.saturating_add(self.output),
+            self.input,
+            self.output
+        );
+        for (count, label) in [(self.cached, "cached"), (self.reasoning, "reasoning")] {
+            if let Some(n) = count {
+                line.push_str(&format!("  |  {n} {label}"));
+            }
+        }
+        if self.missing > 0 {
+            line.push_str(&format!("  |  partial: {} unreported", self.missing));
+        }
+        line
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Task {
+    calls: u64,
+    failed: u64,
+    last_failed: bool,
+    #[serde(default)]
+    file_calls: u64,
+}
+
+impl Task {
+    pub fn record(&mut self, success: bool) {
+        self.record_tool(success, false);
+    }
+
+    pub fn record_tool(&mut self, success: bool, file_tool: bool) {
+        if file_tool {
+            self.file_calls = self.file_calls.saturating_add(1);
+        }
+        self.calls = self.calls.saturating_add(1);
+        self.last_failed = !success;
+        if !success {
+            self.failed = self.failed.saturating_add(1);
+        }
+    }
+
+    pub fn report(&self, status: &str, usage: &Usage) {
+        let label = if self.file_calls == 0 {
+            "Bash"
+        } else {
+            "Tools"
+        };
+        let last = if self.last_failed {
+            "  |  last tool failed"
+        } else {
+            ""
+        };
+        eprintln!(
+            "RESULT   {status}  |  {label}: {} calls, {} failed{last}",
+            self.calls, self.failed
+        );
+        eprintln!("{}", usage.summary());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn usage_survives_reload_without_counting_subsets_twice() -> anyhow::Result<()> {
+        let mut usage = Usage::default();
+        usage.record(&Value::Null);
+        assert!(usage.summary().contains("unavailable"));
+        usage.record(&json!({"input_tokens":20,"output_tokens":8,"input_tokens_details":{"cached_tokens":12},"output_tokens_details":{"reasoning_tokens":5}}));
+        let mut restored: Usage = serde_json::from_slice(&serde_json::to_vec(&usage)?)?;
+        restored.record(&json!({"input_tokens":3,"output_tokens":0}));
+        assert_eq!(
+            restored.summary(),
+            "TOTAL    31 tokens  |  23 in  |  8 out  |  12 cached  |  5 reasoning  |  partial: 1 unreported"
+        );
+        Ok(())
+    }
+}

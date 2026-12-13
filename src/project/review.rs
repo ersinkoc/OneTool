@@ -1,0 +1,354 @@
+//! Local, read-only review of the most recently answered task. Never open a path
+//! supplied to /diff; these are keys into validated snapshots, not host paths.
+use super::{Project, STANDARD, SnapshotChanges};
+use anyhow::{Result, ensure};
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeSet, fmt::Write};
+
+#[derive(Serialize, Deserialize)]
+pub enum Review {
+    // Isolated tasks have no Workspace to retain the baseline during execution.
+    Baseline(Project),
+    Changes {
+        originals: Project,
+        added: BTreeSet<String>,
+    },
+}
+
+impl Review {
+    pub fn finish(&mut self, current: &Project) {
+        let Self::Baseline(before) = self else { return };
+        let added = current
+            .0
+            .keys()
+            .filter(|p| !before.0.contains_key(*p))
+            .cloned()
+            .collect();
+        before.0.retain(|p, file| current.0.get(p) != Some(file));
+        *self = Self::Changes {
+            originals: std::mem::take(before),
+            added,
+        };
+    }
+
+    pub fn validate(&self, current: &Project) -> Result<()> {
+        match self {
+            Self::Baseline(start) => start.validate(),
+            Self::Changes { originals, added } => {
+                originals.validate()?;
+                ensure!(
+                    added
+                        .iter()
+                        .all(|p| current.0.contains_key(p) && !originals.0.contains_key(p)),
+                    "invalid review paths"
+                );
+                Ok(())
+            }
+        }
+    }
+
+    // None lists paths only. Some("") previews all changes; a nonempty string
+    // selects a single file, even if its name contains spaces.
+    pub fn render(&self, current: &Project, preview: Option<&str>) -> Result<String> {
+        let Self::Changes { originals, added } = self else {
+            anyhow::bail!("Finish the task before reviewing changes")
+        };
+        let filter = preview.filter(|p| !p.is_empty());
+        let paths: BTreeSet<_> = originals
+            .0
+            .keys()
+            .chain(added)
+            .filter(|p| filter.is_none_or(|f| f == p.as_str()))
+            .collect();
+        if paths.is_empty() {
+            return Ok(if filter.is_some() {
+                "No change for that path. Use /changes.\n"
+            } else {
+                "No file changes.\n"
+            }
+            .into());
+        }
+        let mut counts = SnapshotChanges::default();
+        for path in &paths {
+            if added.contains(*path) {
+                counts.added += 1;
+            } else if current.0.contains_key(*path) {
+                counts.modified += 1;
+            } else {
+                counts.removed += 1;
+            }
+        }
+        let mut out = format!(
+            "SANDBOX  Last task  |  {} added  |  {} modified  |  {} removed\n",
+            counts.added, counts.modified, counts.removed
+        );
+        for path in paths {
+            let old = originals.0.get(path);
+            let new = current.0.get(path);
+            let status = match (old, new) {
+                (None, _) => 'A',
+                (_, None) => 'D',
+                _ => 'M',
+            };
+            writeln!(out, "  {status}  {}", clean(path))?;
+            if preview.is_some() {
+                if old.is_some_and(|f| f.1) != new.is_some_and(|f| f.1) {
+                    writeln!(
+                        out,
+                        "  executable: {}",
+                        if new.is_some_and(|f| f.1) {
+                            "on"
+                        } else {
+                            "off"
+                        }
+                    )?;
+                }
+                let a = old.map_or("", |f| f.0.as_str());
+                let b = new.map_or("", |f| f.0.as_str());
+                if a != b {
+                    file_diff(&mut out, a, b)?;
+                } else if a.is_empty() && status != 'M' {
+                    out.push_str("  (empty file)\n");
+                }
+            }
+            if over_limit(&out) {
+                // Only reserve a line for the notice once we know content was omitted.
+                let notice = if filter.is_some() {
+                    "... preview truncated.\n"
+                } else {
+                    "... preview truncated; use /diff PATH for one file.\n"
+                };
+                let mut keep = 0;
+                for line in out.split_inclusive('\n').take(MAX_LINES - 1) {
+                    if keep + line.len() + notice.len() > MAX_BYTES {
+                        break;
+                    }
+                    keep += line.len();
+                }
+                out.truncate(keep);
+                out.push_str(notice);
+                break;
+            }
+        }
+        Ok(out)
+    }
+}
+
+const MAX_BYTES: usize = 16 * 1024;
+const MAX_LINES: usize = 120;
+
+fn over_limit(out: &str) -> bool {
+    out.len() > MAX_BYTES || out.lines().count() > MAX_LINES
+}
+
+fn clean(s: &str) -> String {
+    s.replace(
+        |c: char| c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'),
+        "�",
+    )
+}
+
+fn file_diff(out: &mut String, old: &str, new: &str) -> Result<()> {
+    let (a, b) = (STANDARD.decode(old)?, STANDARD.decode(new)?);
+    let text = |bytes| {
+        std::str::from_utf8(bytes)
+            .ok()
+            .filter(|s| !s.contains('\0'))
+    };
+    let (Some(a), Some(b)) = (text(&a), text(&b)) else {
+        writeln!(out, "  Binary: {} -> {} bytes", a.len(), b.len())?;
+        return Ok(());
+    };
+    if a.len().max(b.len()) > 256 * 1024 {
+        writeln!(out, "  Large text: {} -> {} bytes", a.len(), b.len())?;
+        return Ok(());
+    }
+    let left: Vec<_> = a.split_inclusive('\n').collect();
+    let right: Vec<_> = b.split_inclusive('\n').collect();
+    let prefix = left.iter().zip(&right).take_while(|(x, y)| x == y).count();
+    let (a, b) = (&left[prefix..], &right[prefix..]);
+    let suffix = a
+        .iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (a, b) = (&a[..a.len() - suffix], &b[..b.len() - suffix]);
+    // Bounded longest common subsequence. For large rewrites show a single
+    // replacement block instead of allocating a quadratic table.
+    let width = b.len() + 1;
+    let cells = (a.len() + 1).saturating_mul(width);
+    let mut lcs = Vec::new();
+    if cells <= 250_000 {
+        lcs.resize(cells, 0usize);
+        for i in (0..a.len()).rev() {
+            for j in (0..b.len()).rev() {
+                let k = i * width + j;
+                lcs[k] = if a[i] == b[j] {
+                    1 + lcs[k + width + 1]
+                } else {
+                    lcs[k + width].max(lcs[k + 1])
+                };
+            }
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    let mut header = true;
+    while (i < a.len() || j < b.len()) && !over_limit(out) {
+        if !lcs.is_empty() && i < a.len() && j < b.len() && a[i] == b[j] {
+            i += 1;
+            j += 1;
+            header = true;
+            continue;
+        }
+        if header {
+            writeln!(out, "@@ -{} +{} @@", prefix + i + 1, prefix + j + 1)?;
+            header = false;
+        }
+        let k = i * width + j;
+        let (mark, line) =
+            if i < a.len() && (j == b.len() || lcs.is_empty() || lcs[k + width] >= lcs[k + 1]) {
+                i += 1;
+                ('-', a[i - 1])
+            } else {
+                j += 1;
+                ('+', b[j - 1])
+            };
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let end = body.floor_char_boundary(512);
+        let tail = if end < body.len() {
+            "... [line truncated]"
+        } else {
+            ""
+        };
+        writeln!(out, "{mark}{}{tail}", clean(&body[..end]))?;
+        if !line.ends_with('\n') {
+            out.push_str("\\ No newline at end of file\n");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_only_exposes_changed_text_and_preserves_mode_and_binary_metadata() -> Result<()> {
+        let file = |text| (STANDARD.encode(text), false);
+        let before = Project(
+            [
+                ("a".into(), file("old\r\ncommon\nfirst\n")),
+                ("bin".into(), file("private\0data")),
+                ("mode".into(), file("no content change")),
+                ("unchanged".into(), file("private")),
+            ]
+            .into(),
+        );
+        let mut current = before.clone();
+        current
+            .0
+            .insert("a".into(), file("new\r\ncommon\nsecond\x1b[2J\u{202e}"));
+        current.0.insert("bin".into(), file("also\0private"));
+        current
+            .0
+            .insert("mode".into(), (STANDARD.encode("no content change"), true));
+        let mut review = Review::Baseline(before);
+        review.finish(&current);
+        let stored = serde_json::to_string(&review)?;
+        assert!(!stored.contains("unchanged"));
+        let saved: Review = serde_json::from_str(&stored)?;
+        saved.validate(&current)?;
+        let summary = saved.render(&current, None)?;
+        assert!(summary.contains("3 modified") && !summary.contains("first"));
+        let view = saved.render(&current, Some(""))?;
+        for term in [
+            "-old",
+            "+new",
+            "-first",
+            "+second",
+            "No newline",
+            "executable: on",
+            "Binary:",
+        ] {
+            assert!(view.contains(term), "{term}: {view}");
+        }
+        assert!(!view.contains(['\x1b', '\r', '\u{202e}', '\0']));
+        for omitted in ["private", "common", "no content change"] {
+            assert!(!view.contains(omitted));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn preview_bounds_wide_lines_large_rewrites_and_untrusted_paths() -> Result<()> {
+        let mut before = Project::default();
+        before.0.insert(
+            "rewrite".into(),
+            (STANDARD.encode("x\n".repeat(800)), false),
+        );
+        let mut review = Review::Baseline(before);
+        let current = Project(
+            [
+                (
+                    "a\u{202e}.txt".into(),
+                    (STANDARD.encode("界".repeat(1200)), false),
+                ),
+                (
+                    "large".into(),
+                    (STANDARD.encode("x".repeat(300_000)), false),
+                ),
+                (
+                    "rewrite".into(),
+                    (STANDARD.encode("y\n".repeat(800)), false),
+                ),
+            ]
+            .into(),
+        );
+        review.finish(&current);
+        let view = review.render(&current, Some(""))?;
+        for term in ["line truncated", "Large text", "preview truncated"] {
+            assert!(view.contains(term));
+        }
+        assert!(!view.contains('\u{202e}'));
+        assert!(view.lines().count() <= 120 && view.len() <= 16 * 1024);
+        Ok(())
+    }
+
+    #[test]
+    fn summary_keeps_every_path_when_it_exactly_fits() -> Result<()> {
+        let mut current = Project::default();
+        for i in 1..=119 {
+            current
+                .0
+                .insert(format!("file-{i:03}"), (String::new(), false));
+        }
+        let mut review = Review::Baseline(Project::default());
+        review.finish(&current);
+        let summary = review.render(&current, None)?;
+        assert_eq!(summary.lines().count(), 120);
+        assert!(summary.ends_with("A  file-119\n"));
+        Ok(())
+    }
+
+    #[test]
+    fn diff_includes_truncation_notice_in_byte_limit() -> Result<()> {
+        let mut current = Project::default();
+        let line = format!("{}\n", "界".repeat(170));
+        current
+            .0
+            .insert("wide".into(), (STANDARD.encode(line.repeat(50)), false));
+        let mut review = Review::Baseline(Project::default());
+        review.finish(&current);
+        let view = review.render(&current, Some("wide"))?;
+        assert!(view.contains("preview truncated"));
+        assert!(view.len() <= 16 * 1024, "{} bytes", view.len());
+        assert!(
+            view.lines()
+                .filter(|l| l.starts_with('+'))
+                .all(|l| l.len() == 511)
+        );
+        Ok(())
+    }
+}

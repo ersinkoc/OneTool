@@ -123,10 +123,11 @@ pub async fn select_model(http: &Client, bearer: &str, requested: Option<&str>) 
             .next()
             .context("no available ChatGPT models")?
     };
-    match model.window {
-        Some(tokens) => eprintln!("MODEL    {}  |  {tokens} token window", model.slug),
-        None => eprintln!("MODEL    {}  |  window not reported", model.slug),
-    }
+    let window = model.window.map_or_else(
+        || "window not reported".to_owned(),
+        |n| format!("{n} token window"),
+    );
+    crate::progress::detail(format_args!("MODEL    {}  |  {window}", model.slug));
     Ok(model)
 }
 
@@ -181,47 +182,96 @@ fn retry_after(r: &Response) -> Option<Duration> {
     })
 }
 
-pub async fn respond(http: &Client, bearer: &str, request: &Value) -> Result<Vec<Value>> {
-    tokio::time::timeout(
-        Duration::from_secs(180),
-        send(self::request(http, reqwest::Method::POST, "responses", bearer)?.json(request)),
-    )
-    .await
-    .context("model deadline reached")?
+pub struct Completion {
+    pub items: Vec<Value>,
+    pub usage: Value,
 }
 
-async fn send(req: reqwest::RequestBuilder) -> Result<Vec<Value>> {
-    for attempt in 0..3 {
+pub async fn respond(http: &Client, bearer: &str, request: &Value) -> Result<Completion> {
+    send(self::request(http, reqwest::Method::POST, "responses", bearer)?.json(request)).await
+}
+
+const MODEL_BUDGET: Duration = Duration::from_secs(600);
+const ATTEMPTS: u32 = 3;
+
+async fn send(req: reqwest::RequestBuilder) -> Result<Completion> {
+    // Override the shared client's total timeout for Responses only. Its per-read
+    // idle timeout still resets on data. All attempts and waits share one deadline.
+    tokio::time::timeout(MODEL_BUDGET, retry(req.timeout(MODEL_BUDGET)))
+        .await
+        .context("model deadline reached (10 minutes including retries)")?
+}
+
+// Only transport interruptions can retry a started stream. Protocol errors
+// propagate through Result; nothing reaches the agent until completion.
+enum StreamEnd {
+    Complete(Completion),
+    Interrupted(&'static str),
+}
+
+async fn retry(req: reqwest::RequestBuilder) -> Result<Completion> {
+    for attempt in 1..=ATTEMPTS {
         let response = req.try_clone().context("invalid request")?.send().await;
-        let delay = match response {
-            Ok(r) if r.status().is_success() => return stream(r).await,
-            Ok(r) if matches!(r.status().as_u16(), 408 | 429 | 500..=599) && attempt < 2 => {
-                retry_after(&r)
-            }
+        let (reason, delay) = match response {
+            Ok(r) if r.status().is_success() => match stream(r).await? {
+                StreamEnd::Complete(items) => return Ok(items),
+                StreamEnd::Interrupted(reason) => (reason.to_owned(), None),
+            },
+            Ok(r) if matches!(r.status().as_u16(), 408 | 429 | 500..=599) => (
+                format!("model HTTP {}", r.status().as_u16()),
+                retry_after(&r),
+            ),
             Ok(r) if r.status().as_u16() == 401 => {
                 bail!("ChatGPT session expired; run onetool login")
             }
             Ok(r) => bail!("Responses returned HTTP {}", r.status()),
-            Err(e) if attempt < 2 && (e.is_timeout() || e.is_connect()) => None,
+            Err(e) if e.is_timeout() => ("model request timed out".into(), None),
+            Err(e) if e.is_connect() => ("model connection failed".into(), None),
             Err(e) => return Err(e.into()),
         };
-        let jitter = Uuid::new_v4().as_u64_pair().0 % (500 << attempt);
+        ensure!(
+            attempt < ATTEMPTS,
+            "{reason} after {attempt} attempts; check the connection and try again"
+        );
+        let jitter = Uuid::new_v4().as_u64_pair().0 % (500 << (attempt - 1));
         let pause = delay.unwrap_or(Duration::from_millis(jitter));
         ensure!(
             pause <= Duration::from_secs(30),
-            "provider requested a longer wait; try later"
+            "{reason}: provider requested a longer wait; try later"
         );
+        crate::progress::detail(format_args!(
+            "RETRY    {reason}; retrying model request {}/{ATTEMPTS} in {} ms",
+            attempt + 1,
+            pause.as_millis()
+        ));
         tokio::time::sleep(pause).await;
     }
     bail!("retry limit reached")
 }
 
 // No tool runs from deltas. Only a complete, validated terminal event can trigger it.
-async fn stream(mut response: Response) -> Result<Vec<Value>> {
+async fn stream(mut response: Response) -> Result<StreamEnd> {
     let mut line = Vec::new();
     let mut event = String::new();
     let mut remaining = 4 * 1024 * 1024usize;
-    while let Some(chunk) = response.chunk().await? {
+    loop {
+        let chunk = match response.chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => {
+                return Ok(StreamEnd::Interrupted(
+                    "model stream ended without completion",
+                ));
+            }
+            Err(e) if e.is_timeout() => {
+                return Ok(StreamEnd::Interrupted("model stream idle timeout"));
+            }
+            // reqwest reports interrupted body reads as decode errors too. Only
+            // classify errors here, never JSON, UTF-8 or terminal event failures.
+            Err(e) if e.is_body() || e.is_decode() => {
+                return Ok(StreamEnd::Interrupted("model stream disconnected"));
+            }
+            Err(e) => return Err(e.into()),
+        };
         remaining = remaining
             .checked_sub(chunk.len())
             .context("response too large")?;
@@ -245,15 +295,24 @@ async fn stream(mut response: Response) -> Result<Vec<Value>> {
                             "inconsistent completion"
                         );
                         if let Some(line) = crate::progress::usage(&body["usage"]) {
-                            eprintln!("{line}");
+                            crate::progress::detail(format_args!("{line}"));
                         }
-                        return serde_json::from_value(body["output"].take())
-                            .context("missing output");
+                        let items = serde_json::from_value(body["output"].take())
+                            .context("missing model output; no command executed")?;
+                        return Ok(StreamEnd::Complete(Completion {
+                            items,
+                            usage: body["usage"].take(),
+                        }));
                     }
-                    Some("response.incomplete") => bail!("model output truncated"),
+                    Some("response.incomplete") => bail!(
+                        "model output truncated; no command executed. Try a smaller task or narrower output"
+                    ),
                     Some(
                         "response.failed" | "response.cancelled" | "error" | "response.paused",
                     ) => bail!("model stream failed or stopped"),
+                    Some("response.refusal.delta" | "response.refusal.done") => {
+                        bail!("model refused this task")
+                    }
                     Some(t) if t.starts_with("response.") => (),
                     _ => bail!("unexpected stream event"),
                 }
@@ -262,7 +321,6 @@ async fn stream(mut response: Response) -> Result<Vec<Value>> {
             line.clear();
         }
     }
-    bail!("stream ended without completion")
 }
 
 #[cfg(test)]
@@ -344,6 +402,73 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn active_stream_outlives_client_total_timeout() -> Result<()> {
+        let socket = TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", socket.local_addr()?);
+        // Scale the shared client's total/read limits down for this loopback test.
+        let http = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_millis(900))
+            .read_timeout(Duration::from_millis(600))
+            .build()?;
+        let server = async {
+            let (mut peer, _) = socket.accept().await?;
+            request_headers(&mut peer).await?;
+            peer.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                .await?;
+            let mut heartbeat = tokio::time::interval(Duration::from_millis(150));
+            for _ in 0..10 {
+                heartbeat.tick().await;
+                peer.write_all(b": keep-alive\r\n\r\n").await?;
+            }
+            peer.write_all(include_bytes!("../tests/answer.sse"))
+                .await?;
+            Ok::<_, anyhow::Error>(())
+        };
+        let ((), items) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::try_join!(server, send(http.post(url)))
+        })
+        .await??;
+        assert_eq!(items.items[0]["content"][0]["text"], "42");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn idle_stream_retries_without_carrying_over_partial_events() -> Result<()> {
+        let socket = TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", socket.local_addr()?);
+        let http = Client::builder()
+            .no_proxy()
+            .read_timeout(Duration::from_millis(500))
+            .build()?;
+        let server = async {
+            let (mut first, _) = socket.accept().await?;
+            request_headers(&mut first).await?;
+            first
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {\"type\":\"response.compl",
+                )
+                .await?;
+            // Keep the first connection open until the client initiates its retry.
+            let (mut second, _) = socket.accept().await?;
+            request_headers(&mut second).await?;
+            second
+                .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                .await?;
+            second
+                .write_all(include_bytes!("../tests/answer.sse"))
+                .await?;
+            Ok::<_, anyhow::Error>(())
+        };
+        let ((), items) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::try_join!(server, send(http.post(url)))
+        })
+        .await??;
+        assert_eq!(items.items[0]["content"][0]["text"], "42");
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn rate_limit_then_success() -> Result<()> {
         let socket = TcpListener::bind("127.0.0.1:0").await?;
         let url = format!("http://{}", socket.local_addr()?);
@@ -371,7 +496,7 @@ mod tests {
         })
         .await??;
         let mut a = Agent::new("demo".into(), None, "test".into());
-        assert!(matches!(a.accept(items)?,Step::Answer(s) if s=="42"));
+        assert!(matches!(a.accept(items.items)?,Step::Answer(s) if s=="42"));
         Ok(())
     }
 
@@ -410,7 +535,9 @@ mod tests {
             "response.incomplete",
             "error",
             "response.paused",
-            "response.output_item.done",
+            "response.cancelled",
+            "response.refusal.delta",
+            "response.refusal.done",
         ] {
             let server = async {
                 let (mut peer, _) = socket.accept().await?;
@@ -423,7 +550,13 @@ mod tests {
             })
             .await?;
             served?;
-            assert!(result.is_err());
+            let error = result.err().context("terminal failure accepted")?;
+            assert!(matches!(
+                error.to_string().as_str(),
+                "model output truncated; no command executed. Try a smaller task or narrower output"
+                    | "model stream failed or stopped"
+                    | "model refused this task"
+            ));
         }
         Ok(())
     }

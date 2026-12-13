@@ -89,7 +89,11 @@ impl Workspace {
     pub fn begin(&mut self, project: &mut Project) -> Result<()> {
         if self.before.is_none() {
             let scan = self.scan()?;
-            eprintln!("Sync: {:?} ({} files)", self.root, scan.files.0.len());
+            eprintln!(
+                "SYNC     {} files  |  {}",
+                scan.files.0.len(),
+                crate::progress::path_label(&self.root)
+            );
             self.before = Some(scan.files.clone());
             *project = scan.files;
         }
@@ -100,13 +104,52 @@ impl Workspace {
         self.before.is_some()
     }
 
+    // Never send host ignore files to Docker. Filter new candidates with the
+    // same nested rules as import. Previously imported files remain subject
+    // to publication checks even if the host rules changed during the task.
+    pub fn select_paths(&self, candidates: Vec<String>) -> Result<BTreeSet<String>> {
+        ensure!(candidates.len() <= 32768, "too many sandbox entries");
+        checked_dir(&self.root)?;
+        let mut rules = Rules::default();
+        let mut selected = BTreeSet::new();
+        'candidate: for path in candidates {
+            if path.len() > 1024 || !path.split('/').all(eligible) {
+                continue;
+            }
+            if !self
+                .before
+                .as_ref()
+                .is_some_and(|p| p.0.contains_key(&path))
+            {
+                let mut dest = self.root.clone();
+                let mut parts = path.split('/').peekable();
+                while let Some(part) = parts.next() {
+                    dest.push(part);
+                    let directory = parts.peek().is_some();
+                    if rules.ignored(&self.root, &dest, directory)? {
+                        continue 'candidate;
+                    }
+                    if directory && metadata(&dest)?.is_some() {
+                        checked_dir(&dest)?;
+                    }
+                }
+            }
+            selected.insert(path);
+            ensure!(
+                selected.len() <= 4096,
+                "over 4096 eligible sandbox files; keep build output in target/"
+            );
+        }
+        Ok(selected)
+    }
+
     pub fn publish(
         &mut self,
         project: &Project,
         backup: impl FnOnce(&Project) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<Option<Project>> {
         let Some(before) = &self.before else {
-            return Ok(());
+            return Ok(None);
         };
         before.validate()?;
         project.validate()?;
@@ -161,12 +204,12 @@ impl Workspace {
             }
             eprintln!("Synced {} file(s).", changes.len());
         }
-        self.before = None;
-        Ok(())
+        // Transfer the baseline only after every publication check has succeeded.
+        Ok(self.before.take())
     }
 }
 
-fn eligible(part: &str) -> bool {
+pub(crate) fn eligible(part: &str) -> bool {
     let lower = part.to_ascii_lowercase();
     let name = lower.as_str();
     portable(part)

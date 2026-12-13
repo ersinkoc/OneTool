@@ -8,6 +8,8 @@ mod progress;
 mod project;
 mod session;
 mod shell;
+mod stats;
+mod tools;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
@@ -17,7 +19,7 @@ use tokio::time::timeout;
 #[derive(Parser)]
 #[command(
     version,
-    about = "Code with ChatGPT and one tool: Bash in offline Docker. No arguments opens the prompt.",
+    about = "Code with ChatGPT in offline Docker: bash, read_file, search and apply_patch. No arguments opens the prompt.",
     args_conflicts_with_subcommands = true,
     after_help = "First sign in with onetool login and start Docker with Linux containers.
   onetool                                  Start typing; /help lists local commands
@@ -187,17 +189,32 @@ async fn execute(action: Action, http: &reqwest::Client, shell: &mut shell::Shel
 async fn run_task(
     mut agent: agent::Agent,
     shell: &mut shell::Shell,
-    mut respond: impl AsyncFnMut(&serde_json::Value) -> Result<Vec<serde_json::Value>>,
+    mut respond: impl AsyncFnMut(&serde_json::Value) -> Result<api::Completion>,
 ) -> Result<String> {
-    for _ in 0..24 {
-        let response = progress::watch("Model", respond(&agent.request()?)).await?;
-        match agent.accept(response)? {
-            agent::Step::Answer(text) => return Ok(text),
-            agent::Step::Bash { id, command } => {
-                let output = shell.run(&command).await?;
-                agent.result(id, output);
+    let mut usage = stats::Usage::default();
+    let mut task = stats::Task::default();
+    let mut guard = agent::LoopGuard::default();
+    let result = async {
+        for _ in 0..24 {
+            let response = progress::watch("Model", respond(&agent.request()?)).await?;
+            usage.record(&response.usage);
+            match agent.accept(response.items)? {
+                agent::Step::Answer(text) => return Ok(text),
+                agent::Step::File { .. } => bail!("disposable run only supports Bash"),
+                agent::Step::Bash { id, command } => {
+                    let mut result = shell.run(&command).await?;
+                    task.record(result.success);
+                    ensure!(
+                        !guard.check(&command, &mut result),
+                        "Bash loop without new output; try a narrower task"
+                    );
+                    agent.result(id, result.output);
+                }
             }
         }
+        bail!("turn limit reached without a final answer")
     }
-    bail!("turn limit reached without a final answer")
+    .await;
+    task.report(if result.is_ok() { "answered" } else { "failed" }, &usage);
+    result
 }

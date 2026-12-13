@@ -13,7 +13,7 @@ impl Session {
         &mut self,
         dir: &Path,
         budget: usize,
-        mut respond: impl AsyncFnMut(&Value) -> Result<Vec<Value>>,
+        mut respond: impl AsyncFnMut(&Value) -> Result<crate::api::Completion>,
     ) -> Result<Value> {
         ensure!(budget >= 4096, "model context budget too small");
         let full = self.agent.assembled()?;
@@ -69,9 +69,11 @@ impl Session {
                 ..transcript.ceil_char_boundary(middle + gap);
             transcript.replace_range(range, "...[omitted]...");
         }
-        let mut items = respond(&summary_request)
+        let response = respond(&summary_request)
             .await
             .context("compaction failed; checkpoint retained")?;
+        self.usage.record(&response.usage);
+        let mut items = response.items;
         items.retain(|v| v["type"] != "reasoning");
         let mut parser = Agent::new(model.into(), None, String::new());
         let Step::Answer(mut text) = parser.accept(items)? else {
@@ -120,7 +122,7 @@ impl Session {
         self.agent.turns = recent;
         self.compactions += 1;
         self.save(dir)?;
-        eprintln!("compacted {before} -> {after} bytes");
+        crate::progress::detail(format_args!("CONTEXT  compacted {before} -> {after} bytes"));
         Ok(next)
     }
 }

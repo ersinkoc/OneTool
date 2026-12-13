@@ -4,6 +4,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::Write, path::Path};
 
+pub mod review;
 pub mod sync;
 
 pub const MAX_WIRE: u64 = 14 * 1024 * 1024;
@@ -11,20 +12,35 @@ pub const MAX_WIRE: u64 = 14 * 1024 * 1024;
 // Only the container runs Python. Isolated mode ignores imports from the project.
 pub const SAVE: &str = r#"
 import base64, json, os, stat, sys
+selection = json.load(sys.stdin)
+listing = selection == 'list'
+allowed = set(selection) if isinstance(selection, list) else None
 files = {}
 size = 0
 def fail(e): raise e
-for root, dirs, names in os.walk('.', onerror=fail):
+for root, dirs, names, parent in os.fwalk('.', onerror=fail, follow_symlinks=False):
     dirs[:] = [d for d in dirs if d not in ('.git','target','__pycache__','node_modules')]
     for name in names:
         path = os.path.relpath(os.path.join(root, name))
-        mode = os.lstat(path).st_mode
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        mode = info.st_mode
         if not stat.S_ISREG(mode): continue
-        with open(path,'rb') as f: data = f.read(8388609)
+        if listing:
+            if len(files) >= 32768: sys.exit(3)
+            files[path] = None
+            continue
+        if allowed is not None and path not in allowed: continue
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        with os.fdopen(fd, 'rb') as f:
+            opened = os.fstat(fd)
+            if not os.path.samestat(info, opened): sys.exit(4)
+            # Never silently remove the original file from a checkpoint.
+            if opened.st_nlink != 1: sys.exit(5)
+            data = f.read(8388609)
         size += len(data)
         if size > 8388608 or len(files) >= 4096: sys.exit(2)
         files[path] = [base64.b64encode(data).decode('ascii'),bool(mode & 0o111)]
-json.dump(files, sys.stdout)
+json.dump(list(files) if listing else files, sys.stdout)
 "#;
 
 pub const LOAD: &str = r#"
@@ -38,7 +54,52 @@ for path, (data, executable) in json.load(sys.stdin).items():
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Project(BTreeMap<String, (String, bool)>);
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct SnapshotChanges {
+    pub added: usize,
+    pub modified: usize,
+    pub removed: usize,
+}
+
 impl Project {
+    // Only checkpointed, eligible files may be addressed by structured tools.
+    pub fn tool_paths(&self) -> Vec<&str> {
+        self.0
+            .keys()
+            .map(String::as_str)
+            .filter(|p| p.split('/').all(sync::eligible))
+            .collect()
+    }
+
+    pub fn file_digest(&self, path: &str) -> Result<Option<String>> {
+        use sha2::{Digest, Sha256};
+        self.0
+            .get(path)
+            .map(|(encoded, _)| {
+                let data = STANDARD.decode(encoded)?;
+                Ok(STANDARD.encode(Sha256::digest(data)))
+            })
+            .transpose()
+    }
+
+    /// Compare saved file contents and executable bits, not host sync eligibility.
+    pub fn changes_since(&self, before: &Self) -> SnapshotChanges {
+        let mut changes = SnapshotChanges::default();
+        for (path, file) in &self.0 {
+            match before.0.get(path) {
+                None => changes.added += 1,
+                Some(old) if old != file => changes.modified += 1,
+                Some(_) => (),
+            }
+        }
+        changes.removed = before.0.keys().filter(|p| !self.0.contains_key(*p)).count();
+        changes
+    }
+
+    pub fn matches_selection(&self, paths: &std::collections::BTreeSet<String>) -> bool {
+        self.0.keys().eq(paths.iter())
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(self.0.len() <= 4096, "project exceeds 4096 files");
         let mut size = 0;
@@ -116,6 +177,31 @@ fn portable(part: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshot_counts_net_changes_including_executable_bits() {
+        let before = Project(BTreeMap::from([
+            ("keep".into(), (STANDARD.encode("same"), false)),
+            ("script".into(), (STANDARD.encode("run"), false)),
+            ("old".into(), (String::new(), false)),
+        ]));
+        let mut after = before.clone();
+        assert_eq!(after.changes_since(&before), SnapshotChanges::default());
+        after.0.remove("old");
+        after
+            .0
+            .insert("script".into(), (STANDARD.encode("run"), true));
+        after.0.insert("new".into(), (String::new(), false));
+        assert_eq!(
+            after.changes_since(&before),
+            SnapshotChanges {
+                added: 1,
+                modified: 1,
+                removed: 1
+            }
+        );
+    }
+
     #[test]
     fn export_cannot_overwrite_or_escape() -> Result<()> {
         let root = tempfile::tempdir()?;

@@ -12,6 +12,8 @@ const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /sessions      List saved session names
   /resume NAME   Switch to a checkpoint and continue unfinished tasks
   /last          Print the last completed answer again
+  /changes       List files changed by the last task
+  /diff [PATH]   Preview the last task's edits (may show private text)
   /status        Show model, sync mode, context and task counts
   /output list   List recent Bash exit codes, newest first
   /output [N]    Preview result N (default 1, newest; may be private)
@@ -19,6 +21,23 @@ const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /export DIR    Copy project files to a new directory
   /exit          Leave the session (also EOF)
 Use // to send a prompt starting with /. Paths may contain spaces; omit quotes.";
+
+pub(super) fn welcome(cwd: &Path, sync: bool) {
+    let title = crate::progress::accent("OneTool");
+    eprintln!(
+        "\n{title}  {}  |  Offline Docker",
+        env!("CARGO_PKG_VERSION")
+    );
+    if sync {
+        eprintln!("PROJECT  {}", crate::progress::path_label(cwd));
+        eprintln!(
+            "SYNC     Eligible edits apply after each answer.\n         Use --isolated for no host changes."
+        );
+    } else {
+        eprintln!("PROJECT  Isolated  |  /export saves a copy");
+    }
+    eprintln!("\n/status   /output list   /help   /exit\n");
+}
 
 fn context(session: &Session) -> Result<String> {
     let used = serde_json::to_vec(&session.agent.assembled()?)?.len();
@@ -28,7 +47,12 @@ fn context(session: &Session) -> Result<String> {
 fn show_output(session: Option<&Session>, arg: &str, out: &mut impl Write) -> Result<()> {
     let results: Vec<_> = session
         .into_iter()
-        .flat_map(|s| s.agent.turns.iter().flatten().rev())
+        .flat_map(|s| s.agent.turns.iter().rev())
+        .filter(|turn| {
+            turn.iter()
+                .any(|item| item["type"] == "function_call" && item["name"] == "bash")
+        })
+        .flatten()
         .filter(|item| item["type"] == "function_call_output")
         .filter_map(|item| item["output"].as_str())
         .collect();
@@ -99,17 +123,34 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
                 } else {
                     "isolated"
                 };
-                eprintln!("SESSION  {model}  |  {mode}  |  Bash in offline Docker");
+                eprintln!("SESSION  {model}  |  {mode}  |  Offline Docker");
+                let names = if s.agent.coding_tools() {
+                    "bash  read_file  search  apply_patch"
+                } else {
+                    "bash (legacy)"
+                };
+                eprintln!("TOOLS    {names}");
                 eprintln!(
                     "TASKS    Answered: {}  |  Queued: {}  |  Compactions: {}",
                     s.completed,
                     s.pending.len(),
                     s.compactions
                 );
+                eprintln!("{}", s.usage.summary());
                 eprintln!("{}", context(s)?);
             }
-            None => eprintln!("New session. Send a task to create its first checkpoint."),
+            None => eprintln!(
+                "SESSION  New  |  no checkpoint yet\nMODEL    Selected on the first task\nTASKS    Answered: 0  |  Queued: 0"
+            ),
         },
+        ("/changes", "") | ("/diff", _) => {
+            let saved = session.context("No task yet. Send a task before reviewing changes.")?;
+            let review = saved.review.as_ref().context(
+                "No baseline saved for this task. Review is available after the next task.",
+            )?;
+            let preview = (cmd == "/diff").then_some(arg);
+            eprint!("{}", review.render(&saved.project, preview)?);
+        }
         ("/output", arg) => show_output(session, arg, &mut io::stderr())?,
         ("/sessions", "") => {
             let mut names = Vec::new();
@@ -163,7 +204,11 @@ pub(super) async fn read(name: &str, root: &Path, session: Option<&Session>) -> 
         eprintln!("\n{}", context(s)?);
     }
     loop {
-        eprint!("onetool[{name}]> ");
+        if crate::progress::interactive() {
+            eprint!("{name}  {} ", crate::progress::accent(">"));
+        } else {
+            eprint!("onetool[{name}]> ");
+        }
         io::stderr().flush()?;
         // Blocking stdin must not prevent Ctrl+C or the session deadline.
         let (send, recv) = tokio::sync::oneshot::channel();

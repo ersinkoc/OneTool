@@ -1,7 +1,8 @@
-//! One in-flight operation, no background workers or terminal escape sequences.
+//! One in-flight operation. Only interactive stderr gets an updating line.
 use anyhow::Result;
 use std::{
     future::Future,
+    io::{self, IsTerminal, Write},
     time::{Duration, Instant},
 };
 
@@ -70,19 +71,91 @@ pub fn preview(output: &str, index: usize) -> String {
     text
 }
 
+pub fn path_label(path: &std::path::Path) -> String {
+    let text = path.to_string_lossy();
+    let display = if cfg!(windows) {
+        text.strip_prefix(r"\\?\").unwrap_or(&text)
+    } else {
+        &text
+    };
+    display.replace(
+        |c: char| c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'),
+        "�",
+    )
+}
+
+pub fn interactive() -> bool {
+    io::stderr().is_terminal() && std::env::var_os("TERM").as_deref() != Some("dumb".as_ref())
+}
+
+pub fn accent(text: &str) -> String {
+    let ansi = !cfg!(windows)
+        || std::env::var_os("WT_SESSION").is_some()
+        || std::env::var_os("TERM").is_some();
+    if interactive() && ansi && std::env::var_os("NO_COLOR").is_none() {
+        format!("\x1b[1;33m{text}\x1b[0m")
+    } else {
+        text.to_owned()
+    }
+}
+
+// Keep the changing area short enough for a split pane. Erase it before
+// printing a permanent detail, including retries, or when Ctrl+C drops watch.
+const CLEAR: &str = "\r              \r";
+
+pub fn detail(message: std::fmt::Arguments<'_>) {
+    let clear = if interactive() { CLEAR } else { "" };
+    eprintln!("{clear}{message}");
+}
+
+struct WaitLine(bool);
+
+impl Drop for WaitLine {
+    fn drop(&mut self) {
+        if self.0 {
+            let _ = write!(io::stderr(), "{CLEAR}");
+        }
+    }
+}
+
+fn clock(seconds: u64) -> String {
+    format!("{:02}:{:02}", seconds / 60, seconds % 60)
+}
+
+fn waiting(label: &str, seconds: u64, live: bool) -> String {
+    if live {
+        format!("\r  ...  {}", clock(seconds))
+    } else if seconds == 0 {
+        format!("{label}: running\n")
+    } else {
+        format!("{label}: still running | elapsed {seconds}s\n")
+    }
+}
+
 pub async fn watch<T>(label: &str, work: impl Future<Output = Result<T>>) -> Result<T> {
     let started = Instant::now();
-    eprintln!("{label}: running");
+    let live = interactive();
+    let line = WaitLine(live);
+    if live {
+        eprintln!("  {}  {label}", accent(">"));
+    }
+    eprint!("{}", waiting(label, 0, live));
     tokio::pin!(work);
     loop {
         tokio::select! {
             result = &mut work => {
                 let status = if result.is_ok() { "finished" } else { "failed" };
-                eprintln!("{label}: {status} | elapsed {:.1}s", started.elapsed().as_secs_f64());
+                drop(line);
+                if live {
+                    let mark = if result.is_ok() { "done" } else { "failed" };
+                    eprintln!("       {mark} in {:.1}s", started.elapsed().as_secs_f64());
+                } else {
+                    eprintln!("{label}: {status} | elapsed {:.1}s", started.elapsed().as_secs_f64());
+                }
                 return result;
             }
-            _ = tokio::time::sleep(Duration::from_secs(5)) => {
-                eprintln!("{label}: still running | elapsed {}s", started.elapsed().as_secs());
+            _ = tokio::time::sleep(Duration::from_secs(if live { 1 } else { 5 })) => {
+                eprint!("{}", waiting(label, started.elapsed().as_secs(), live));
             }
         }
     }
@@ -132,6 +205,22 @@ impl Drop for Prompt<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elapsed_time_reuses_one_short_line_only_on_a_terminal() {
+        let label = "Turn 16/96 | model";
+        let mut screen = String::new();
+        for elapsed in [0, 5, 65, 120, 185] {
+            let frame = waiting(label, elapsed, true);
+            assert!(frame.starts_with('\r') && !frame.contains('\n'));
+            assert!(frame.len() < 30);
+            screen.push_str(&frame);
+            let plain = waiting(label, elapsed, false);
+            assert!(plain.starts_with(label) && plain.ends_with('\n'));
+            assert!(!plain.contains(['\r', '\x1b']));
+        }
+        assert_eq!(screen.rsplit('\r').next(), Some("  ...  03:05"));
+    }
 
     #[test]
     fn context_is_a_byte_budget_not_token_usage() {
