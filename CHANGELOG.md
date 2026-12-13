@@ -8,6 +8,10 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 - Run [multiple coding sessions](docs/cli.md#concurrent-sessions-source-build) with one sign-in. Each session name has one active owner. If edits conflict, sync pauses and keeps the checkpoint. Close older OneTool versions before using this feature.
 
+### Fixed
+
+- [Resuming after a delivery failure](docs/workspace.md#conflicts-and-recovery) no longer retries a completed, checkpointed sync or treats later edits as conflicts with it.
+
 ## [0.0.7](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.7) — 2026-12-13
 
 **Upgrade from v0.0.4:** v0.0.5 and v0.0.6 were development milestones, not published binaries. Existing sessions keep their saved tools. Use a four-tool session for planning and verification. Use `--isolated` to prevent write-back: failed or unavailable checks do not block synchronization.

@@ -53,7 +53,7 @@ jobs:
       - run: npm ci
       - name: Export Next.js and check project paths
         env:
-          PAGES_BASE_PATH: ${{ github.event_name == 'pull_request' && '/OneTool' || steps.pages.outputs.base_path }}
+          PAGES_BASE_PATH: '' # onetool.oxog.dev serves the export at /
           NEXT_TELEMETRY_DISABLED: '1'
         run: |
           npm run build:pages

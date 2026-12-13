@@ -5,8 +5,9 @@ from urllib.parse import unquote, urljoin, urlsplit
 import os
 
 ROOT = Path(__file__).resolve().parents[1] / 'out'
-PREFIX = os.environ.get('PAGES_BASE_PATH', '/onetool').rstrip('/') + '/'
-ORIGIN = 'https://pages.invalid'
+PREFIX = os.environ.get('PAGES_BASE_PATH', '').rstrip('/') + '/'
+DOMAIN = 'onetool.oxog.dev'
+ORIGIN = 'https://' + DOMAIN
 
 
 class Links(HTMLParser):
@@ -35,11 +36,14 @@ def check():
     for file in expected:
         if not (ROOT / file).is_file():
             raise SystemExit(f'Missing export: {file}')
+    cname = ROOT / 'CNAME'
+    if not cname.is_file() or cname.read_text(encoding='utf-8').strip() != DOMAIN:
+        raise SystemExit(f'Expected out/CNAME to contain {DOMAIN}')
     for path, page in pages.items():
         origin = ORIGIN + PREFIX + path.relative_to(ROOT).as_posix()
         for value in page.urls:
             url = urlsplit(urljoin(origin, value))
-            if url.netloc != 'pages.invalid':
+            if url.netloc != DOMAIN:
                 continue
             if not url.path.startswith(PREFIX):
                 raise SystemExit(f'{path}: {value} escapes {PREFIX}')

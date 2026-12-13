@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
-const base = (process.env.PAGES_BASE_PATH ?? '/onetool').replace(/\/$/, '');
+const base = (process.env.PAGES_BASE_PATH ?? '').replace(/\/$/, '');
 console.log(`Exporting for ${base}/`);
 const result = spawnSync(process.execPath, [require.resolve('next/dist/bin/next'), 'build'], {
   env: { ...process.env, PAGES_BASE_PATH: base }, stdio: 'inherit',

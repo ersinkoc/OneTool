@@ -12,9 +12,9 @@ Open http://localhost:3000. No API keys, ChatGPT account or Docker instance are 
 
 ## GitHub Pages
 
-Target: `https://ersinkoc.github.io/onetool/`. GitHub determines the project path from the repository name. Check **Settings → Pages** for its exact spelling. If GitHub lists `/OneTool/`, the workflow uses that path, not an assumed lowercase alias. No repository is renamed.
+Target: `https://onetool.oxog.dev/`. Both production and pull requests build at `/`, without a repository prefix. `public/CNAME` is copied into the export and checked before upload. GitHub Actions deployments still require configuring the domain in Pages settings.
 
-1. In GitHub **Settings → Pages → Build and deployment**, select **GitHub Actions**. The workflow does not modify repository settings.
+1. In GitHub **Settings → Pages**, select **GitHub Actions** as the source. Set **Custom domain** to `onetool.oxog.dev` and save. In the `oxog.dev` DNS zone, point `onetool` (CNAME) to `ersinkoc.github.io` without a scheme or path. Remove conflicting records for this hostname. If using Cloudflare, select DNS only during setup. Once GitHub validates DNS and provisions the certificate, enable **Enforce HTTPS**.
 2. From the repository root install the workflow and check the production export:
 
 ```sh
@@ -26,13 +26,13 @@ python scripts/check-pages.py
 cd ..
 ```
 
-The setup command copies only `github-setup/templates/workflows/pages.yml` to `.github/workflows/pages.yml`. It refuses to overwrite a different workflow. Keep the two files in sync. The local export defaults to `/onetool/`; set `PAGES_BASE_PATH` to test a different project path. `npm start` is for the regular `npm run build` only.
+The setup command copies only `github-setup/templates/workflows/pages.yml` to `.github/workflows/pages.yml`. It refuses to overwrite a different workflow. Keep the two files in sync. The local export defaults to `/`; set `PAGES_BASE_PATH` to test a different project path. `npm start` is for the regular `npm run build` only.
 
 3. Review the intended files and commit both the workflow and website. Do not commit `website/out/`, `node_modules/`, `.next/`, `next-env.d.ts` or `*.tsbuildinfo`. Keep `package-lock.json` tracked. Merge to `main` and follow **Actions → Publish OneTool website**. Use **Run workflow** on `main` for a manual retry.
 
-The production workflow reads the actual `base_path` from GitHub Pages, builds from the full checkout, validates the exported HTML links, and deploys only `website/out`. Updates to the website, documentation and release notes trigger a rebuild. No personal token or `gh-pages` branch is needed.
+The production workflow builds from the full checkout, validates the domain and exported HTML links, and deploys only `website/out`. Updates to the website, documentation and release notes trigger a rebuild. No personal token or `gh-pages` branch is needed.
 
-Pull requests to `main` run the export and link checks at `/OneTool` without uploading or deploying a site. To include the workflow in your first commit, run `git add .github/workflows/pages.yml` from the repository root after `setup:pages`. If a different workflow already exists, review `git diff --no-index .github/workflows/pages.yml github-setup/templates/workflows/pages.yml` and merge the changes manually.
+Pull requests to `main` run the export and link checks at `/` without uploading or deploying a site. To include the workflow in your first commit, run `git add .github/workflows/pages.yml` from the repository root after `setup:pages`. If a different workflow already exists, review `git diff --no-index .github/workflows/pages.yml github-setup/templates/workflows/pages.yml` and merge the changes manually.
 
 ## Local server checks
 

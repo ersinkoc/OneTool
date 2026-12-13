@@ -55,7 +55,8 @@ Measure whether a task achieved the requested result, then explain its cost. Com
 - [ ] Derive verification from required checks on the final snapshot. Distinguish passed, partial, failed, unavailable, not run and not required. Invalidate prior passes after edits; a build cannot substitute for a requested test.
 - [x] After a sync conflict, retry publication of the saved answer before advancing the queue. Do not rerun the completed prompt. [Conflict and queue recovery test](src/session/tests.rs#L569)
 - [x] If writing the answer to stdout fails, deliver the saved answer on resume without another model call. Once acknowledged, do not print it again on resume. [Output failure and replay test](src/session/tests.rs#L721)
-- [ ] Preserve the full report across retry and resume. Test the distinct case where stdout succeeds but saving the acknowledgement fails. Replaying the answer must not repeat completed model work or count usage twice.
+- [x] Checkpoint successful sync before printing. If stdout succeeds but saving the acknowledgement fails, resume only delivery. Preserve the saved task state, verification evidence and usage without repeating model work or touching later host edits. [Failed acknowledgement and repeated resume](src/session/tests/delivery.rs#L26): 35 fixture tokens before and after replay, zero additional model calls.
+- [ ] Preserve the full four-state report across retry and resume once the independent reporting fields above are available.
 
 ### 5.5 Task quality baseline
 

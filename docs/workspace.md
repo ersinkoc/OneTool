@@ -41,4 +41,6 @@ From the original directory, choose one of these paths:
 - **Retry publication** after resolving the cause: `onetool --resume NAME`. OneTool retries saved changes without repeating the completed prompt. After sync, it prints the pending answer before the next task. A crash before the delivery marker is saved can cause a repeat print.
 - **Preserve conflicting edits**: `onetool --resume NAME --export ../recovered`. Compare the exported sandbox with your project and merge manually. Use a new directory under an existing writable parent. Export does not advance the queue.
 
+**Source build:** OneTool saves a checkpoint after sync and before printing. If printing or saving the delivery acknowledgement fails, `onetool --resume NAME` replays the saved answer without repeating sync, calling the model again for that answer or counting its tokens twice. Edits made after sync stay intact. If the post-sync checkpoint itself fails, resume still checks the original changes for conflicts.
+
 Older unbound sessions and `--isolated` sessions never acquire a project binding.

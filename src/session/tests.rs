@@ -752,3 +752,5 @@ async fn failed_output_resumes_once_without_inference_and_last_is_local() -> Res
     assert_eq!(fs::read(dir.join("state.json"))?, checkpoint);
     Ok(())
 }
+
+mod delivery;

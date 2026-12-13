@@ -506,7 +506,7 @@ impl Session {
         if !self.answer_pending {
             return Ok(());
         }
-        if let Some(workspace) = &mut self.workspace
+        let synced = if let Some(workspace) = &mut self.workspace
             && workspace.pending()
         {
             // Cover the entire check-and-write window, including overlapping project roots.
@@ -520,9 +520,19 @@ impl Session {
             self.review = workspace.publish(&self.project, |before| write_json(dir, &filename, before))
                 .context("sync paused; checkpoint retained. Preserve conflicting local files and merge an exported copy separately")?
                 .map(Review::Baseline);
-        }
+            true
+        } else {
+            false
+        };
         if let Some(review) = &mut self.review {
             review.finish(&self.project);
+        }
+        if synced {
+            // Commit publication with delivery still pending. A failed flush or
+            // acknowledgement must not recheck later host edits on resume.
+            self.save(dir).context(
+                "sync finished but could not save its checkpoint; resume will recheck local files",
+            )?;
         }
         self.print_last(out)?;
         self.answer_pending = false;
