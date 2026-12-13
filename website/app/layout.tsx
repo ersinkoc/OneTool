@@ -14,7 +14,7 @@ const art = {
 } as React.CSSProperties;
 
 const title = 'OneTool — Four tools. One coding agent.';
-const description = 'A Rust coding agent for your terminal. Inspect, edit and test projects in offline Docker, then resume from a local checkpoint.';
+const description = 'Sign in with an eligible ChatGPT account in your browser. No API key required. Use OneTool to inspect, edit and test code in offline Docker.';
 export const metadata: Metadata = {
   title, description, icons: { icon: sitePath('/mark.svg') },
   openGraph: { title, description, type: 'website', siteName: 'OneTool' },

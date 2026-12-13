@@ -43,7 +43,9 @@ export function release() {
 export function destinations(): Destination[] {
   return [
     { name: 'Home', group: 'OneTool', href: sitePath('/') },
+    { name: 'ChatGPT login · OpenAI sign-in', group: 'OneTool', href: sitePath('/#login') },
     { name: 'Interactive demo', group: 'OneTool', href: sitePath('/#demo') },
+    { name: 'Compare workspace modes', group: 'OneTool', href: sitePath('/#workspace') },
     { name: 'Install OneTool', group: 'OneTool', href: sitePath('/#install') },
     ...library.flatMap(g => [
       { name: g.title, group: 'Reference', href: g.href },

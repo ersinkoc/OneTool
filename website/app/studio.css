@@ -1,0 +1,118 @@
+/* Landing page: small instrument labels and the interactive workspace cutaway. */
+/* Monochrome brand silhouettes from Simple Icons v13, not sign-in buttons. */
+.vendor { display: inline-block; flex: none; width: 23px; height: 23px; background: #f9faf9; mask: var(--icon) center / contain no-repeat; -webkit-mask: var(--icon) center / contain no-repeat }
+.vendor.openai { --icon: url('https://cdn.jsdelivr.net/npm/simple-icons@13.0.0/icons/openai.svg') }
+.vendor.rust { --icon: url('https://cdn.jsdelivr.net/npm/simple-icons@13.0.0/icons/rust.svg') }
+.vendor.docker { --icon: url('https://cdn.jsdelivr.net/npm/simple-icons@13.0.0/icons/docker.svg') }
+.intro strong { font-weight: 540; color: var(--paper) }
+.login-link,.login-step,.access-heading,.stack-note,.stack-note span { display: flex; align-items: center; gap: 12px }
+.login-link { width: fit-content; margin-top: 26px; font-size: 14px; color: #ccd3ce }
+.login-link span:last-child { color: var(--lime) }
+.login-step { margin: 30px 0 12px; font-size: 18px; font-weight: 550; letter-spacing: -.025em }
+.access { border-top: 1px solid var(--line); padding-block: 70px; scroll-margin-top: 16px }
+.access-heading { gap: 24px }
+.access-heading .vendor { width: 53px; height: 53px }
+.access-heading h2 { font-size: clamp(32px,3.4vw,48px); margin-bottom: 10px }
+.access-heading p { max-width: 62ch; font-size: 16px }
+.access-heading .inline { flex: none; margin: 0 0 0 auto }
+.login-flow { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 38px 0 24px; padding: 0; list-style: none; border: 1px solid #30372e; border-radius: 16px; background: linear-gradient(120deg,#151b14,#0e110e) }
+.login-flow li { padding: clamp(20px,2.4vw,34px) }
+.login-flow li + li { border-left: 1px solid #30372e }
+.flow-label { color: var(--lime); font: 11px var(--mono); letter-spacing: .08em; text-transform: uppercase }
+.login-flow p { font-size: 15px }
+.login-flow code { color: #d7edbc; white-space: normal; overflow-wrap: anywhere }
+.stack-note { gap: 24px; flex-wrap: wrap; color: #bdc5bf; font-size: 14px }
+.stack-note small { margin-left: auto; font-size: 13px; color: var(--sub) }
+@media (max-width: 980px) {
+  .access-heading { display: grid; grid-template-columns: auto 1fr; gap: 12px 18px; align-items: start }
+  .access-heading .inline { grid-column: 2; margin: 0 }
+  .access-heading .vendor { width: 36px; height: 36px }
+  .stack-note small { width: 100%; margin: 0 }
+}
+@media (max-width: 760px) {
+  .access { padding-block: 48px }
+  .login-flow { grid-template-columns: 1fr; margin-top: 26px }
+  .login-flow li + li { border-left: none; border-top: 1px solid #30372e }
+  .stack-note { gap: 16px; font-size: 13px }
+  .stack-note span { gap: 7px }
+}
+.hero .primary { box-shadow: inset 0 1px 0 #ffffff60, 0 6px 38px #adff3812 }
+.hero .primary:hover { box-shadow: 0 7px 40px #adff3826 }
+.hero .primary span { transition: translate .25s }
+.hero .primary:hover span { translate: 0 3px }
+#demo .demo { margin-bottom: 0 }
+#demo .console { display: flex; flex-direction: column; background: linear-gradient(126deg,#121711,#0c100e 70%); box-shadow: 0 24px 70px #0005,0 0 65px #b1ff4c05 }
+#demo .consolebar span:first-child::before { content: '>_'; color: var(--lime); margin-right: 12px }
+#demo .screen { flex: 1; min-height: 335px }
+.failure { margin-top: 8px; color: #f4af99; font-size: .92em }
+#demo .output pre span { display: block; padding: 2px 10px; white-space: pre-wrap; overflow-wrap: anywhere }
+#demo .output pre { margin: 15px 0; border-left: 1px solid #495247 }
+.removed { background: #fa856812; color: #ffaf9b }
+.added { background: #a2ed5012; color: #c3ff80 }
+.finding { color: #c0cbbe; font: 15px/1.5 'Geist Variable',sans-serif }
+.playhead,.segments { display: flex; align-items: center; gap: 7px }
+.playhead { font-size: 12px; color: var(--sub); padding: 11px 22px; border-top: 1px solid var(--line) }
+.playhead button { width: 36px; height: 36px; font-size: 18px; border: 1px solid #393f37; border-radius: 7px }
+.playhead button:disabled { opacity: .35; cursor: default; color: inherit }
+.segments { flex: 1; margin: 0 12px; gap: 4px }
+.segments b { flex: 1; height: 2px; background: #30362e; transition: background .3s }
+.segments .lit { background: var(--lime) }
+.lab { display: grid; grid-template-columns: 1.07fr 1fr; margin-top: 46px; border-radius: 20px; border: 1px solid #30372e; background: #101310; overflow: hidden }
+.blueprint { position: relative; display: grid; align-items: center; background: radial-gradient(ellipse at 38% 51%,#a9ff4915,transparent 58%),radial-gradient(#87998140 .8px,transparent 1px) center / 16px 16px,#0b0f0d; border-right: 1px solid var(--line) }
+.stack { display: block; width: 100%; font-family: var(--mono) }
+.stack text:last-child { font-family: 'Geist Variable',sans-serif; font-weight: 500 }
+.inspector { display: flex; flex-direction: column; padding: clamp(26px,3.4vw,54px) }
+.switcher { display: flex; padding: 5px; gap: 4px; background: #090c09; border-radius: 11px; border: 1px solid #2c302a }
+.switcher button { font-size: 14px; font-weight: 530; padding: 10px 0; flex: 1; color: #b7c1b6; border-radius: 7px }
+.switcher button:hover { color: var(--paper); background: #222821 }
+.switcher [aria-pressed=true],.switcher [aria-pressed=true]:hover { color: #121b0d; background: var(--lime) }
+.inspector h3 { font-size: clamp(23px,2.1vw,32px); line-height: 1.17; margin: 30px 0 14px; letter-spacing: -.042em }
+.inspector p { font-size: 16px; max-width: none }
+.inspector dl { margin: 22px 0; font-size: 14px }
+.inspector dl div { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line) }
+.inspector dt { color: var(--sub) }
+.inspector dd { margin: 0; text-align: right }
+.inspector code { display: block; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; padding: 14px 16px; background: #090c09; border-radius: 8px; border: 1px solid #2c302a }
+.inspector code::before { content: '$ '; color: var(--lime); user-select: none }
+.inspector .inline { align-self: flex-start; margin-top: auto; padding-top: 24px }
+.workspace .boundary { font-size: 14px; margin-top: 22px; max-width: none }
+.boundary strong { color: #d6dfd5; font-weight: 540 }
+#install .installer { padding: clamp(20px,2.6vw,36px); border: 1px solid var(--line); background: linear-gradient(140deg,#131813,#0c0f0d); border-radius: 16px }
+#install .snippet { background: var(--bg) }
+#install .snippet code { user-select: all }
+@keyframes lift { from { opacity: 0; transform: translateY(13px) } to { opacity: 1; transform: translateY(0) } }
+@keyframes transmit { to { stroke-dashoffset: -42 } }
+@media (prefers-reduced-motion: no-preference) {
+  .plate,.explanation { animation: lift .46s cubic-bezier(.18,.75,.22,1) both }
+  .packets { animation: transmit 1.5s linear 3 }
+  .output pre span { animation: lift .28s both }
+  .output pre span:nth-child(2) { animation-delay: .1s }
+  .finding { animation: lift .3s .22s both }
+}
+@media (min-width: 761px) and (max-width: 1080px) {
+  header .bar { gap: 16px }
+  header nav { gap: 16px; font-size: 13px }
+  header .github { padding-inline: 10px }
+  header .github span { display: none }
+}
+@media (max-width: 920px) {
+  .lab { grid-template-columns: minmax(0,1fr); margin-top: 30px }
+  .blueprint { border-right: 0; border-bottom: 1px solid var(--line) }
+  .stack { max-width: 490px; margin: auto }
+  .inspector { padding: 24px }
+  .inspector h3 { margin-top: 22px }
+}
+@media (max-width: 600px) {
+  .login-link { font-size: 13px; margin-top: 21px }
+  #demo .screen { min-height: 350px }
+  .playhead { padding: 11px 15px }
+  .playhead button { width: 40px; height: 40px }
+  .inspector { padding: 18px }
+  .lab { border-radius: 14px }
+  .switcher button { font-size: 13px }
+  .stack text { font-size: 16px }
+  .stack text:last-child { font-size: 17px }
+  #install .installer { padding: 18px }
+  #install .snippet { flex-direction: column; padding: 14px }
+  #install .platforms { gap: 20px; font-size: 15px }
+}

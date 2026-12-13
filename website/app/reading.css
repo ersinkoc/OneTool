@@ -41,6 +41,11 @@ body:has(.palette[open]) { overflow: hidden }
 .prose code { font-size: .88em; background: #1a201b; padding: .12em .3em; border-radius: 4px }
 .prose pre,.table-wrap { overflow: auto; background: #101410; border-radius: 10px; border: 1px solid var(--line); margin-block: 24px }
 .prose pre { padding: 20px; line-height: 1.6 }
+.example { margin-block: 24px; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; background: #171d17; border: 1px solid var(--line); border-radius: 12px }
+.example > span { font: 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; margin-left: 20px; color: #b7c3b6 }
+.example .copy-code { margin: 6px 10px; padding: 8px 12px; color: var(--lime); font: 12px var(--mono); border-radius: 6px }
+.example .copy-code:hover { background: #303e2a }
+.prose .example pre { grid-column: 1/-1; margin: 0; border: none; border-top: 1px solid var(--line); border-radius: 0 0 11px 11px }
 .prose pre code { color: var(--lime); padding: 0; background: none }
 .prose table { width: 100%; text-align: left; font-size: 14px; border-collapse: collapse }
 .prose th,.prose td { padding: 13px 16px; min-width: 135px; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: normal }
