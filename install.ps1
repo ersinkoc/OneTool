@@ -1,5 +1,7 @@
 #requires -Version 5.1
-# Install the pinned Windows release on the current user PATH.
+# Bind parameters in a child scope even when piped to Invoke-Expression.
+# Only the intended PATH update should affect the calling shell.
+& {
 [CmdletBinding()]
 param(
     [ValidateNotNullOrEmpty()]
@@ -110,3 +112,4 @@ try {
 }
 Write-Output "Installed $result at $target"
 Write-Output 'Next: onetool login'
+} @args

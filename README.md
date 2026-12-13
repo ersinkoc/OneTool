@@ -12,12 +12,14 @@ You need an [eligible ChatGPT account](https://developers.openai.com/siwc/token-
 
 ### Use the release
 
-Install directly from GitHub without cloning the repository. Run one command for your platform. It runs the installer from `main`, verifies the release binary, installs it in `~/.onetool/bin` and adds that directory to your PATH. No administrator rights or Rust build needed.
+Run one command to install `onetool` and add it to your PATH. No cloning, Rust build or administrator rights needed.
+
+These commands run the [Windows](install.ps1) or [Unix](install.sh) installer from `main`. Review the script before running it. It verifies the release binary and installs it in `~/.onetool/bin`.
 
 **Windows PowerShell** — use `onetool` immediately in the same window.
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1)))
+irm https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1 | iex
 ```
 
 **Linux or macOS** — open a new terminal after installation.

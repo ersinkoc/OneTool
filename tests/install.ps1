@@ -20,6 +20,41 @@ try {
     if ($source -match 'SetEnvironmentVariable\(') { throw 'Unmocked persistent PATH write' }
     $install = [scriptblock]::Create($source)
     $store = @{ Path = 'C:\Existing' }
+
+    # Exercise the documented pipeline with a temporary home and local downloads.
+    & {
+        $url = 'https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1'
+        $line = "irm $url | iex"
+        if ((Get-Content (Join-Path $PSScriptRoot '..\README.md')) -cnotcontains $line) {
+            throw 'Windows quick start no longer matches the tested pipeline'
+        }
+        $payload = $source.Replace('Join-Path $HOME', 'Join-Path $root')
+        if ($payload -ceq $source) { throw 'Test home not redirected' }
+        function Invoke-RestMethod($Uri) {
+            if ($Uri -cne $url) { throw 'Unexpected installer URL' }
+            $payload
+        }
+        function Invoke-WebRequest([switch]$UseBasicParsing, $Uri, $OutFile, $TimeoutSec) {
+            $base = 'https://github.com/ersinkoc/OneTool/releases/download/v0.0.3'
+            if ($Uri -ceq "$base/SHA256SUMS") {
+                $bytes = [IO.File]::ReadAllBytes((Join-Path $root 'SHA256SUMS'))
+                return @{ RawContentStream = [IO.MemoryStream]::new($bytes) }
+            }
+            if ($Uri -cne "$base/$asset") { throw 'Unexpected release URL' }
+            Copy-Item -LiteralPath $Binary -Destination $OutFile
+        }
+        $ProgressPreference = 'Continue'
+        irm https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1 | iex
+        $bin = [IO.Path]::GetFullPath((Join-Path $root '.onetool\bin'))
+        if ((Get-Command onetool).Source -ne "$bin\onetool.exe" -or $store.Path -cne "$bin;C:\Existing") {
+            throw 'Quick start did not install on PATH'
+        }
+        if ($ProgressPreference -ne 'Continue' -or (Test-Path function:Add-PathEntry)) {
+            throw 'Installer leaked into the caller scope'
+        }
+    }
+    $env:Path = $beforePath
+    $store.Path = 'C:\Existing'
     $help = & $install -Help | Out-String
     if ($help -notmatch 'PATH' -or $help -notmatch 'ReleaseDir') { throw 'Incomplete help' }
     if ($store.Path -cne 'C:\Existing' -or $env:Path -cne $beforePath) { throw 'Help changed PATH' }

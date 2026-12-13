@@ -105,6 +105,24 @@ printf '%s\n' '#!/bin/sh' 'echo "echo partial-script-ran"' 'exit 18' > "$root/ol
 chmod +x "$root/old/curl"
 if PATH="$root/old:$PATH" sh -c "$bootstrap" > "$root/log"; then fail 'download error hidden'; fi
 if grep -q partial-script-ran "$root/log"; then fail 'partial download executed'; fi
+# Exercise the same one-liner with the local script and native release asset.
+export FIXTURE="$root" INSTALLER="$installer" ASSET="$asset"
+cat > "$root/old/curl" <<'CURL'
+#!/bin/sh
+set -eu
+while [ "$#" -gt 0 ]; do
+    case $1 in
+        -o) output=$2; shift ;;
+        https://raw.githubusercontent.com/*/install.sh) exec cat "$INSTALLER" ;;
+        https://github.com/*/SHA256SUMS) exec cp "$FIXTURE/SHA256SUMS" "$output" ;;
+        https://github.com/*/"$ASSET") exec cp "$FIXTURE/$ASSET" "$output" ;;
+    esac
+    shift
+done
+exit 1
+CURL
+HOME="$root/quick" SHELL=/bin/sh PATH="$root/old:$PATH" sh -c "$bootstrap"
+HOME="$root/quick" PATH="$root/old:$PATH" sh -ec '. "$HOME/.profile"; test "$(onetool --version)" = "onetool 0.0.3"'
 [ "$failed" = 0 ] || exit 1
 
 printf 'damaged' > "$root/$asset"
