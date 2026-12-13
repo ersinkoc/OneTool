@@ -2,7 +2,18 @@
 
 Releases follow [Semantic Versioning](https://semver.org/). Dates are in UTC.
 
-## 0.0.3 — Unreleased
+## [0.0.3](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.3) — 2026-12-13
+
+### Added
+
+- Run `onetool doctor` to check Linux Docker, both pinned images, local sign-in and workspace eligibility without changing your project or contacting OpenAI.
+- Follow model and Bash progress on stderr with elapsed time, exit codes, output sizes and recovery commands. The REPL shows the local context budget separately from provider token usage.
+- Use `/status` for session details, `/output list` for recent exit codes and `/output 2` to inspect the previous retained Bash result without rerunning it.
+- Exercise interrupted streams, resume, real Rust tests, synchronization and conflict recovery in a local CLI acceptance test with offline Docker.
+
+### Fixed and changed
+
+- Default `cargo init` and `cargo new` to `--vcs none` inside coding containers so a generated `.gitignore` no longer blocks synchronization.
 
 - Resume pending answer delivery before the next task, including sync retries from 0.0.2. Do not replay completed prompts.
 - Add `/last` to print the latest answer locally.

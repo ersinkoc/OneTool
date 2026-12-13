@@ -2,7 +2,7 @@
 
 OneTool is a Rust coding agent for the terminal. Sign in with ChatGPT, describe a project, and the model uses **one tool, Bash**, to write code, run tests and fix failures. You can continue at the prompt, queue tasks from a file, or reopen a saved project later.
 
-**OneTool 0.0.3** recovers pending answers on resume and adds `/last` to display the latest answer again. New sessions update eligible files in the current directory. Use `--isolated` to try the agent without writing back to your project.
+**OneTool 0.0.3** adds `onetool doctor`, live progress and Bash output history. Resume recovers pending answers, and `/last` displays the latest answer again. New sessions update eligible files in the current directory. Use `--isolated` to try the agent without writing back to your project.
 
 [Quick start](#quick-start) · [Task lists](#task-lists) · [Install v0.0.3](#install-v003) · [Model contract](#model-contract) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
 
@@ -51,7 +51,7 @@ onetool_bin="$PWD/target/release/onetool"
 onetool() { "$onetool_bin" "$@"; }
 ```
 
-### Check local readiness (source build)
+### Check local readiness
 
 From a trusted project directory, run `onetool doctor`. It checks the Linux Docker engine, both pinned images (coding sessions and disposable `run`), the local account record and the same workspace filters and limits used for sync. Missing images include a `docker pull` command. It exits nonzero if any check fails. A missing login does not prevent other checks.
 
@@ -77,7 +77,7 @@ onetool[work-42af1991]> Add division. Return an error for zero and test both cas
 onetool[work-42af1991]> /exit
 ```
 
-**Rust projects built with this checkout:** Inside the coding sandbox, `cargo init` and `cargo new` default to `--vcs none`. This keeps Cargo from generating a `.gitignore` that would block synchronization. Manage Git in your local project. With the v0.0.3 release, ask the agent to pass `--vcs none` explicitly.
+**Rust projects:** Inside the coding sandbox, `cargo init` and `cargo new` default to `--vcs none`. This keeps Cargo from generating a `.gitignore` that would block synchronization. Manage Git in your local project.
 
 ### Automatic synchronization
 
@@ -101,7 +101,7 @@ OneTool skips dotfiles and hidden directories (including `.git` and `.env`), sym
 
 Resume from the original directory with `onetool --resume NAME`. After a publication failure it retries the saved changes without repeating the completed prompt. After sync succeeds, the pending answer is printed before the next task. A crash between printing and saving the delivery marker may print that answer again on resume. To keep a conflicting local version, recover the sandbox copy with `onetool --resume NAME --export ../recovered` and merge manually instead. Export always requires a new directory. Older saved sessions and new `--isolated` sessions never acquire a project binding.
 
-### Following a task (source build)
+### Following a task
 
 Progress goes to stderr, leaving stdout for answers. Each model and Bash step shows its turn and elapsed time, with an update every five seconds while waiting. The Bash exit code comes from Docker. A failed command goes back to the model for repair; it does not by itself end the prompt. The Bash summary gives stdout and stderr byte counts and marks truncated streams. It does not echo scripts or command output. Use `/output` locally for the first 6 and last 14 lines of longer retained results, limited to 96 characters per line. Compaction may remove older results.
 
