@@ -53,7 +53,9 @@ Measure whether a task achieved the requested result, then explain its cost. Com
 
 - [ ] Report task progress, verification, publication and answer delivery independently, without a model call to classify the outcome. A completed answer can have unavailable checks, a publication conflict and a pending acknowledgement. Preserve automatic sync and at-least-once delivery.
 - [ ] Derive verification from required checks on the final snapshot. Distinguish passed, partial, failed, unavailable, not run and not required. Invalidate prior passes after edits; a build cannot substitute for a requested test.
-- [ ] Preserve the report across retry and resume. Test a failed acknowledgement: replaying the answer must not repeat completed model work or add usage twice.
+- [x] After a sync conflict, retry publication of the saved answer before advancing the queue. Do not rerun the completed prompt. [Conflict and queue recovery test](src/session/tests.rs#L569)
+- [x] If writing the answer to stdout fails, deliver the saved answer on resume without another model call. Once acknowledged, do not print it again on resume. [Output failure and replay test](src/session/tests.rs#L721)
+- [ ] Preserve the full report across retry and resume. Test the distinct case where stdout succeeds but saving the acknowledgement fails. Replaying the answer must not repeat completed model work or count usage twice.
 
 ### 5.5 Task quality baseline
 
@@ -101,6 +103,14 @@ Measure whether a task achieved the requested result, then explain its cost. Com
 
 - [ ] Complete the open §5 benchmarks and reporting checks. Render one persisted result as a compact task card, `/status` and `/checks`. Include changes, duration, usage, checkpoint, next action and the four independent states from §5.4. Add `/context` for current byte usage and budget.
 - [ ] Run the first three [evaluation fixtures](ideas.md#evaluation-and-decision-criteria) without an account. Record raw outcomes and costs; retain v0.0.7 comparison data separately from the new baseline.
+
+### 8.4 Concurrent coding sessions
+
+- [x] Limit the account lock to authentication operations. Waiting sessions read the latest credentials after refresh and observe logout. [Account rotation test](src/auth.rs#L478)
+- [x] Let different session names share one sign-in. Reject `--name`, `--resume` and `/resume` attempts to take over an active session without changing its checkpoint. Allow resume after the owner exits. [Two-process CLI test](src/acceptance/turns.rs#L14)
+- [x] Serialize host checks and writes. If a session is cancelled while waiting to publish, retain its pending answer and recheck for conflicting edits on resume. [Cancellation and conflict test](src/session/tests.rs#L569)
+
+**Source only:** [9c74588](https://github.com/ersinkoc/OneTool/commit/9c74588283b887db176d1f411ee22989076dcb84) · 75/75 local Windows tests passed with isolated account fixtures. Live authentication was not tested. v0.0.7 still holds the account lock for the entire session.
 
 **Exit criteria:** Meet §5 exit criteria. Both languages pass the routing matrix. No incomplete report becomes a pass, and a resumed result agrees with the original snapshot, check counts and usage.
 
