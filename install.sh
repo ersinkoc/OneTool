@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install a versioned Linux or macOS release without sudo or profile edits.
+# Install a versioned Linux or macOS release on the current user PATH without sudo.
 set -eu
 version=0.0.3
 base="https://github.com/ersinkoc/OneTool/releases/download/v$version"
@@ -10,13 +10,13 @@ case ${1-} in
         cat <<'HELP'
 Usage: sh install.sh [install-directory [release-directory]]
 
-Install OneTool for Linux or macOS (x64 or ARM64). No sudo or PATH edits.
-  install-directory  Destination outside PATH (default: $HOME/.onetool/bin).
+Install OneTool for Linux or macOS (x64 or ARM64) and add it to your PATH. No sudo.
+  install-directory  Destination (default: $HOME/.onetool/bin).
   release-directory  Use a local binary and SHA256SUMS instead of GitHub.
   -h, --help         Print help without downloading or installing anything.
 
 The SHA-256 and version are checked before replacement. Re-run to reinstall.
-Next: "$HOME/.onetool/bin/onetool" login
+Next: open a new terminal and run onetool login
 HELP
         exit 0 ;;
     -*) die 'Unknown option. Run sh install.sh --help for usage.' ;;
@@ -33,14 +33,18 @@ esac
 umask 077
 dir=${1:-"${HOME:?Set HOME or specify an install directory}/.onetool/bin"}
 case $dir in /*) ;; *) dir=$PWD/$dir ;; esac
+case $dir in *:*|*'
+'*|*"$(printf '\r')"*) die 'Invalid install directory for PATH.' ;; esac
 mkdir -p "$dir"
 # Compare directories by identity, including symlinks and relative PATH entries.
+on_path=false
 search=${PATH-}:
 while [ -n "$search" ]; do
     entry=${search%%:*}
     search=${search#*:}
     if [ "$dir" -ef "${entry:-.}" ]; then
-        die "Directory already on PATH: $dir. Choose another install directory."
+        on_path=true
+        break
     fi
 done
 target=$dir/onetool
@@ -74,5 +78,33 @@ result=$("$file" --version) || die 'Binary failed to start. Check the platform r
 [ "$result" = "onetool $version" ] || die 'Unexpected binary version.'
 mv -f "$file" "$target"
 printf 'Installed %s at %s\n' "$result" "$target"
-quoted=$(printf '%s' "$target" | sed "s/'/'\\\\''/g")
-printf "Next: '%s' login\nHelp: '%s' --help\n" "$quoted" "$quoted"
+if "$on_path"; then
+    printf 'Next: onetool login\n'
+    exit 0
+fi
+
+# Quote the directory as data. The guard also covers profiles that source each other.
+quoted=$(printf '%s' "$dir" | sed "s/'/'\\\\''/g")
+line="case \":\$PATH:\" in *:'$quoted':*) ;; *) export PATH='$quoted':\"\$PATH\" ;; esac # OneTool"
+add_path() {
+    profile=$1
+    if [ -e "$profile" ] || [ -L "$profile" ]; then
+        [ -f "$profile" ] && [ -r "$profile" ] || die "Cannot read profile: $profile"
+        if grep -Fqx "$line" "$profile"; then return; fi
+    fi
+    printf '\n%s\n' "$line" >> "$profile" || die "Cannot update profile: $profile"
+}
+case ${SHELL-} in
+    */zsh|zsh) add_path "${ZDOTDIR:-$HOME}/.zshrc" ;;
+    */bash|bash)
+        add_path "$HOME/.bashrc"
+        # Bash login shells read only the first of these files that exists.
+        for name in .bash_profile .bash_login .profile; do
+            if [ -f "$HOME/$name" ] || [ "$name" = .profile ]; then
+                add_path "$HOME/$name"
+                break
+            fi
+        done ;;
+    *) add_path "$HOME/.profile" ;;
+esac
+printf 'Open a new terminal, then run: onetool login\n'

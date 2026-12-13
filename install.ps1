@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Install the pinned Windows release without elevation or PATH changes.
+# Install the pinned Windows release on the current user PATH.
 [CmdletBinding()]
 param(
     [ValidateNotNullOrEmpty()]
@@ -13,13 +13,13 @@ if ($Help) {
     @'
 Usage: .\install.ps1 [-InstallDir DIR] [-ReleaseDir DIR] [-Help]
 
-Install OneTool for x64 Windows. No administrator rights or PATH edits.
-  -InstallDir  Destination outside PATH (default: $HOME\.onetool\bin).
+Install OneTool for x64 Windows and add it to your PATH. No administrator required.
+  -InstallDir  Destination (default: $HOME\.onetool\bin).
   -ReleaseDir  Use a local binary and SHA256SUMS instead of GitHub.
   -Help        Print this help without downloading or installing anything.
 
 The SHA-256 and version are checked before replacement. Re-run to reinstall.
-Next: & "$HOME\.onetool\bin\onetool.exe" login
+Next: onetool login
 '@
     return
 }
@@ -35,17 +35,20 @@ if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or $arch -ne 'X64') {
 }
 
 $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)
-foreach ($entry in ($env:Path -split ';')) {
-    $entry = [Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"'))
-    if (!$entry) { continue }
-    try {
-        $searchDir = [IO.Path]::GetFullPath($entry)
-    } catch [ArgumentException], [NotSupportedException] {
-        continue # Not a valid filesystem path.
+if ($dir.Contains(';')) { throw 'The install directory cannot contain a PATH separator (;).' }
+function Add-PathEntry([string] $Current, [string] $Directory) {
+    foreach ($entry in ($Current -split ';')) {
+        $entry = [Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"'))
+        if (!$entry) { continue }
+        try {
+            $searchDir = [IO.Path]::GetFullPath($entry)
+        } catch [ArgumentException], [NotSupportedException] {
+            continue
+        }
+        if ($Directory.TrimEnd('\') -eq $searchDir.TrimEnd('\')) { return $Current }
     }
-    if ($dir.TrimEnd('\') -eq $searchDir.TrimEnd('\')) {
-        throw "Directory already on PATH: $dir. Choose another -InstallDir."
-    }
+    if (!$Current) { return $Directory }
+    return "$Directory;$Current"
 }
 [void][IO.Directory]::CreateDirectory($dir)
 $target = Join-Path $dir 'onetool.exe'
@@ -87,6 +90,11 @@ try {
 }
 
 Write-Output "Installed $result at $target"
-$quoted = $target.Replace("'", "''")
-Write-Output "Next: & '$quoted' login"
-Write-Output "Help: & '$quoted' --help"
+# Never persist the combined machine and process PATH as the user's PATH.
+$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+$updated = Add-PathEntry $userPath $dir
+if ($updated -cne $userPath) {
+    [Environment]::SetEnvironmentVariable('Path', $updated, 'User')
+}
+$env:Path = Add-PathEntry $env:Path $dir
+Write-Output 'Next: onetool login'

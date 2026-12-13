@@ -12,18 +12,18 @@ You need an [eligible ChatGPT account](https://developers.openai.com/siwc/token-
 
 ### Use the release
 
-[Install v0.0.3](#install-v003), then define a shortcut for the current terminal. The installers leave PATH unchanged.
+Install directly from GitHub without cloning the repository. Run one command for your platform. It runs the installer from `main`, verifies the release binary, installs it in `~/.onetool/bin` and adds that directory to your PATH. No administrator rights or Rust build needed.
 
-**Windows PowerShell**
+**Windows PowerShell** — use `onetool` immediately in the same window.
 
 ```powershell
-Set-Alias onetool "$HOME\.onetool\bin\onetool.exe"
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1)))
 ```
 
-**Linux or macOS**
+**Linux or macOS** — open a new terminal after installation.
 
 ```sh
-onetool() { "$HOME/.onetool/bin/onetool" "$@"; }
+curl -fsSL https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.sh | sh
 ```
 
 Check `onetool --version` for `onetool 0.0.3`, then [start a project](#start-a-project). To try the prompt without syncing files, use `onetool --isolated`. Type `/help` or `/exit` at the prompt.
@@ -251,35 +251,11 @@ Use the installer for your platform or download a binary and `SHA256SUMS` from t
 | macOS | Apple Silicon or Intel | `curl`, `shasum` |
 | Linux | x64 or ARM64 | glibc, OpenSSL 3, `curl`, `sha256sum` or `shasum` |
 
-Both installers default to `~/.onetool/bin`, reject destinations already on PATH and print the full login command. They do not modify PATH or move older installations from `.local/bin`.
+Use the [one-command installers](#use-the-release) or, if you already cloned the repository, run `.\install.ps1` or `sh install.sh`. Windows updates the current PowerShell process and your user PATH. On Unix, if the directory is missing from PATH, the installer updates Zsh's `.zshrc`, Bash's `.bashrc` and login profile, or `.profile` for other POSIX shells. Reinstalling does not duplicate entries.
 
-**Local installation (optional).** From the directory containing the matching platform binary, installer and `SHA256SUMS`, select a separate test directory to avoid replacing an existing installation:
+**Offline install:** Place the matching binary and `SHA256SUMS` beside the installer, then run `.\install.ps1 -ReleaseDir .` or `sh install.sh '' .`. To choose another directory, use `-InstallDir DIR` or pass `DIR` as the first argument to the shell script.
 
-```powershell
-.\install.ps1 -ReleaseDir . -InstallDir "$HOME\.onetool\test-0.0.3"
-```
-
-```sh
-sh install.sh "$HOME/.onetool/test-0.0.3" .
-```
-
-**Online installation.** From a checkout run `.\install.ps1` or `sh install.sh`. Without a checkout, review the pinned [Windows](https://github.com/ersinkoc/OneTool/blob/v0.0.3/install.ps1) or [Unix](https://github.com/ersinkoc/OneTool/blob/v0.0.3/install.sh) installer before running the relevant command below.
-
-**Windows PowerShell**
-
-```powershell
-& { $f = Join-Path $env:TEMP "onetool-$([guid]::NewGuid()).ps1"; try { Invoke-WebRequest -UseBasicParsing https://github.com/ersinkoc/OneTool/releases/download/v0.0.3/install.ps1 -OutFile $f -ErrorAction Stop; & $f -InstallDir "$HOME\.onetool\bin" } finally { [IO.File]::Delete($f) } }
-& "$HOME\.onetool\bin\onetool.exe" login
-& "$HOME\.onetool\bin\onetool.exe" run 'Use Bash to sum 1 through 100.'
-```
-
-**Linux and macOS**
-
-```sh
-(f=$(mktemp) || exit 1; trap 'rm -f "$f"' EXIT; curl -fsSL https://github.com/ersinkoc/OneTool/releases/download/v0.0.3/install.sh -o "$f" && sh "$f" "$HOME/.onetool/bin")
-"$HOME/.onetool/bin/onetool" login
-"$HOME/.onetool/bin/onetool" run 'Use Bash to sum 1 through 100.'
-```
+The original v0.0.3 release scripts ([Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.0.3/install.ps1), [Unix](https://github.com/ersinkoc/OneTool/releases/download/v0.0.3/install.sh)) predate automatic PATH setup. Use the [GitHub commands above](#use-the-release) instead.
 
 Installers check `SHA256SUMS` and `--version` before replacement. Checksums detect corruption, not publisher identity. Binaries are not publisher-signed or notarized. On mismatch, stop and download a fresh copy. Do not bypass local security controls.
 
@@ -287,13 +263,13 @@ Installers check `SHA256SUMS` and `--version` before replacement. Checksums dete
 
 | Symptom | What to check |
 | --- | --- |
-| `onetool` not found | Use the full path or the [terminal shortcut](#use-the-release) for your installation. |
+| `onetool` not found | Open a new terminal or rerun the [installer](#use-the-release). |
 | No prompt or `--resume` option | Check `--version` using the full executable path. The v0.0.1 release has no coding sessions. Use the 0.0.3 binary. |
 | Docker won't start | `docker info --format '{{.OSType}}'` should print `linux`. Check Docker Desktop file sharing for your temporary directory. |
 | Login expired | Close the active prompt, then run `onetool login` again. |
 | Export failed | Choose a new path under an existing writable parent. Export again from the checkpoint. |
 
-To uninstall, run `logout` with the executable you used, then remove that executable. Logout revokes the refresh grant and clears local tokens. It retains the client registration and saved projects.
+To uninstall, run `logout` with the executable you used, then remove that executable and the OneTool entry from your user PATH or shell profile. Logout revokes the refresh grant and clears local tokens. It retains the client registration and saved projects.
 
 ## Development checks
 

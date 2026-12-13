@@ -3,45 +3,53 @@ param([Parameter(Mandatory)][string] $Binary)
 $ErrorActionPreference = 'Stop'
 $installer = Join-Path $PSScriptRoot '..\install.ps1'
 $root = Join-Path $PSScriptRoot ('..\.temp_files\install-' + [guid]::NewGuid().ToString('N'))
-$dir = Join-Path $root ('test path ' + [char]0x03a9)
-$exe = [IO.Path]::GetFullPath((Join-Path $dir 'onetool.exe'))
+$dir = [IO.Path]::GetFullPath((Join-Path $root ('test path ' + [char]0x03a9)))
+$exe = Join-Path $dir 'onetool.exe'
+$beforePath = $env:Path
 try {
     [void](New-Item -ItemType Directory -Path $root -Force)
     $asset = Split-Path -Leaf $Binary
     Copy-Item -LiteralPath $Binary -Destination $root
     $hash = (Get-FileHash -LiteralPath $Binary).Hash.ToLowerInvariant()
     Set-Content -LiteralPath (Join-Path $root 'SHA256SUMS') -Value "$hash  $asset" -Encoding ASCII
-    $help = & $installer -Help | Out-String
+
+    # Redirect only the persistent PATH boundary. Never touch the runner's user PATH.
+    $source = [IO.File]::ReadAllText($installer)
+    $source = $source.Replace("[Environment]::GetEnvironmentVariable('Path', 'User')", '$store.Path')
+    $source = $source.Replace("[Environment]::SetEnvironmentVariable('Path', `$updated, 'User')", '$store.Path = $updated')
+    if ($source -match 'SetEnvironmentVariable\(') { throw 'Unmocked persistent PATH write' }
+    $install = [scriptblock]::Create($source)
+    $store = @{ Path = 'C:\Existing' }
+    $help = & $install -Help | Out-String
     if ($help -notmatch 'PATH' -or $help -notmatch 'ReleaseDir') { throw 'Incomplete help' }
-    # Only the test process sees this temporary search directory.
-    $beforePath = $env:Path
-    try {
-        $env:Path = "$beforePath;$dir\"
-        & $installer -InstallDir $dir -ReleaseDir $root
-        throw 'Search directory accepted'
-    } catch {
-        if ($_.Exception.Message -notlike '*already on PATH*') { throw }
-    } finally {
-        $env:Path = $beforePath
-    }
-    if (Test-Path -LiteralPath $exe) { throw 'Unexpected installation' }
-    $message = & $installer -InstallDir $dir -ReleaseDir $root | Out-String
-    if (!$message.Contains($exe) -or $message -notmatch 'login') { throw 'Missing next command' }
-    & $installer -InstallDir $dir -ReleaseDir $root
-    if ($env:Path -cne $beforePath) { throw 'Installer changed PATH' }
-    $version = & $exe --version
+    if ($store.Path -cne 'C:\Existing' -or $env:Path -cne $beforePath) { throw 'Help changed PATH' }
+    $message = & $install -InstallDir $dir -ReleaseDir $root | Out-String
+    if (!$message.Contains($exe) -or $message -notmatch 'onetool login') { throw 'Missing next command' }
+    if ($store.Path -cne "$dir;C:\Existing" -or $env:Path -cne "$dir;$beforePath") { throw 'Incorrect PATH' }
+    if ((Get-Command onetool.exe -CommandType Application).Source -ne $exe) { throw 'Not discoverable' }
+    $version = & onetool.exe --version
     if ($LASTEXITCODE -ne 0 -or $version -ne 'onetool 0.0.3') { throw 'Incorrect release version' }
+    $store.Path = "C:\Existing;$($dir.ToUpperInvariant())\"
+    $existing = $store.Path
+    $env:Path = $beforePath
+    & $install -InstallDir $dir -ReleaseDir $root
+    & $install -InstallDir $dir -ReleaseDir $root
+    if ($store.Path -cne $existing -or $env:Path -cne "$dir;$beforePath") { throw 'Duplicate PATH entry' }
     $before = (Get-FileHash -LiteralPath $exe).Hash
+    $env:Path = $beforePath
+    $store.Path = ''
     try {
         Set-Content -LiteralPath (Join-Path $root $asset) -Value 'damaged'
-        & $installer -InstallDir $dir -ReleaseDir $root
+        & $install -InstallDir $dir -ReleaseDir $root
         throw 'Corrupt asset accepted'
     } catch {
         if ($_.Exception.Message -notlike '*SHA-256 mismatch*') { throw }
     }
+    if ($store.Path -or $env:Path -cne $beforePath) { throw 'Failed installation changed PATH' }
     if ((Get-FileHash -LiteralPath $exe).Hash -ne $before) { throw 'Original file changed' }
     if (@(Get-ChildItem -LiteralPath $dir -Force).Count -ne 1) { throw 'Staging file left behind' }
     Write-Output 'Windows installer checks passed.'
 } finally {
+    $env:Path = $beforePath
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
 }
