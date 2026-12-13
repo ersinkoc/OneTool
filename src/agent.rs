@@ -16,9 +16,10 @@ struct Args {
     command: String,
 }
 
+#[derive(serde::Serialize, Deserialize)]
 pub struct Agent {
-    base: Value,
-    turns: VecDeque<Vec<Value>>,
+    pub(crate) base: Value,
+    pub(crate) turns: VecDeque<Vec<Value>>,
     seen: HashSet<String>,
 }
 
@@ -43,14 +44,19 @@ impl Agent {
         }
     }
 
+    pub fn assembled(&self) -> Result<Value> {
+        let mut request = self.base.clone();
+        request["input"]
+            .as_array_mut()
+            .context("missing input")?
+            .extend(self.turns.iter().flatten().cloned());
+        Ok(request)
+    }
+
     // Keep the original request identical, dropping only entire old exchanges.
     pub fn request(&mut self) -> Result<Value> {
         loop {
-            let mut request = self.base.clone();
-            request["input"]
-                .as_array_mut()
-                .context("missing input")?
-                .extend(self.turns.iter().flatten().cloned());
+            let request = self.assembled()?;
             if serde_json::to_vec(&request)?.len() <= CONTEXT {
                 return Ok(request);
             }

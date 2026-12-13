@@ -1,6 +1,8 @@
 mod agent;
 mod api;
 mod auth;
+mod project;
+mod session;
 mod shell;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -33,6 +35,8 @@ enum Action {
     Logout,
     /// List ChatGPT models for this account
     Models,
+    /// Build a project over multiple prompts. Use --resume to reopen a named session.
+    Session(session::Options),
     /// Run one task. The answer goes to stdout; usage and timing go to stderr.
     #[command(after_help = "Examples (arguments after the executable):
   run 'Use Bash to sum the integers from 1 to 100.'
@@ -71,7 +75,10 @@ async fn main() -> Result<()> {
     let mut shell = shell::Shell::default();
     let result = tokio::select! {
         _ = tokio::signal::ctrl_c() => Err(anyhow::anyhow!("cancelled")),
-        r = timeout(Duration::from_secs(900),execute(action,&http,&mut shell)) => r.context("session deadline reached").and_then(|done|done),
+        r = async {
+            let deadline = if matches!(action, Action::Session(_)) { 86400 } else { 900 };
+            timeout(Duration::from_secs(deadline),execute(action,&http,&mut shell)).await.context("session deadline reached")?
+        } => r,
     };
     finish(result, shell.close().await)
 }
@@ -119,6 +126,7 @@ fn cleanup_preserves_task_failure() {
 async fn execute(action: Action, http: &reqwest::Client, shell: &mut shell::Shell) -> Result<()> {
     let mut login = auth::Login::open()?;
     match action {
+        Action::Session(options) => session::run(options, http, &mut login, shell).await,
         Action::Login => login.sign_in(http).await,
         Action::Logout => login.logout(http).await,
         Action::Models => {

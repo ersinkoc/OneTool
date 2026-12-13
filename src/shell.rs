@@ -14,6 +14,8 @@ use uuid::Uuid;
 
 const IMAGE: &str =
     "debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e";
+const DEV_IMAGE: &str =
+    "rust@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c";
 const LIMIT: usize = 8192;
 
 #[derive(Default)]
@@ -64,7 +66,7 @@ fn docker() -> Command {
 }
 
 impl Shell {
-    async fn start(&mut self) -> Result<()> {
+    async fn start(&mut self, coding: bool) -> Result<()> {
         let name = format!("onetool-{}", Uuid::new_v4());
         let mut cmd = docker();
         cmd.args([
@@ -79,14 +81,30 @@ impl Shell {
             "--security-opt=no-new-privileges",
             "--user=10001:10001",
             "--pids-limit=64",
-            "--memory=128m",
-            "--memory-swap=128m",
-            "--cpus=0.5",
             "--log-driver=none",
-            "--tmpfs=/tmp:rw,nosuid,nodev,size=64m,mode=1777",
-            "--workdir=/tmp",
             "--env=HOME=/tmp",
         ]);
+        if coding {
+            cmd.args([
+                "--memory=1g",
+                "--memory-swap=1g",
+                "--cpus=1",
+                "--tmpfs=/tmp:rw,nosuid,nodev,size=128m,mode=1777",
+                "--tmpfs=/work:rw,exec,nosuid,nodev,size=256m,mode=1777",
+                "--workdir=/work",
+                "--env=CARGO_HOME=/tmp/cargo",
+                "--env=CARGO_NET_OFFLINE=true",
+                "--env=CARGO_BUILD_JOBS=1",
+            ]);
+        } else {
+            cmd.args([
+                "--memory=128m",
+                "--memory-swap=128m",
+                "--cpus=0.5",
+                "--tmpfs=/tmp:rw,nosuid,nodev,size=64m,mode=1777",
+                "--workdir=/tmp",
+            ]);
+        }
         for var in [
             "HTTP_PROXY",
             "HTTPS_PROXY",
@@ -125,9 +143,14 @@ impl Shell {
             self.snapshot = Some(temp);
         }
         self.container = Some(name);
+        let (image, lifetime) = if coding {
+            (DEV_IMAGE, "3660")
+        } else {
+            (IMAGE, "930")
+        };
         let status = timeout(
-            Duration::from_secs(90),
-            cmd.args([IMAGE, "sleep", "930"])
+            Duration::from_secs(if coding { 300 } else { 90 }),
+            cmd.args([image, "sleep", lifetime])
                 .stdout(Stdio::null())
                 .status(),
         )
@@ -141,8 +164,70 @@ impl Shell {
 
     pub async fn run(&mut self, script: &str) -> Result<String> {
         if self.container.is_none() {
-            self.start().await?;
+            self.start(false).await?;
         }
+        self.execute(script, 30).await
+    }
+
+    pub async fn code(
+        &mut self,
+        script: &str,
+        project: &mut crate::project::Project,
+        seconds: u64,
+    ) -> Result<String> {
+        use crate::project::{LOAD, Project, SAVE};
+        if self.container.is_none() {
+            project.validate()?;
+            self.start(true).await?;
+            self.transfer(LOAD, serde_json::to_vec(project)?)
+                .await
+                .context("restore workspace")?;
+        }
+        let output = self.execute(script, seconds).await?;
+        let data = self
+            .transfer(SAVE, Vec::new())
+            .await
+            .context("snapshot failed (8 MiB / 4096 files); last checkpoint retained")?;
+        let next: Project = serde_json::from_slice(&data).context("invalid project snapshot")?;
+        next.validate()?;
+        *project = next;
+        Ok(output)
+    }
+
+    async fn transfer(&self, program: &str, input: Vec<u8>) -> Result<Vec<u8>> {
+        let name = self.container.as_deref().context("missing container")?;
+        let mut child = docker()
+            .args(["exec", "-i", name, "python3", "-I", "-S", "-c", program])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut writer = child.stdin.take().context("missing snapshot writer")?;
+        let mut reader = child
+            .stdout
+            .take()
+            .context("missing snapshot reader")?
+            .take(crate::project::MAX_WIRE + 1);
+        timeout(Duration::from_secs(30), async {
+            let mut data = Vec::new();
+            let send = async move {
+                let result = writer.write_all(&input).await;
+                drop(writer);
+                result
+            };
+            let ((), _, status) =
+                tokio::try_join!(send, reader.read_to_end(&mut data), child.wait())?;
+            ensure!(
+                status.success() && data.len() as u64 <= crate::project::MAX_WIRE,
+                "invalid or oversized snapshot"
+            );
+            Ok(data)
+        })
+        .await
+        .context("snapshot timeout")?
+    }
+
+    async fn execute(&mut self, script: &str, seconds: u64) -> Result<String> {
         let name = self.container.as_deref().context("no sandbox")?;
         let mut child = docker()
             .args(["exec", "-i", name, "bash", "--noprofile", "--norc", "-s"])
@@ -153,7 +238,7 @@ impl Shell {
         let mut stdin = child.stdin.take().context("no stdin")?;
         let stdout = child.stdout.take().context("no stdout")?;
         let stderr = child.stderr.take().context("no stderr")?;
-        timeout(Duration::from_secs(30), async {
+        timeout(Duration::from_secs(seconds), async {
             let send = async move {
                 stdin.write_all(script.as_bytes()).await?;
                 drop(stdin);

@@ -210,6 +210,10 @@ impl Login {
         Ok(())
     }
 
+    pub fn session_root(&self) -> PathBuf {
+        self.dir.join("sessions")
+    }
+
     pub async fn access(&mut self, http: &Client) -> Result<&str> {
         let grant = self
             .state

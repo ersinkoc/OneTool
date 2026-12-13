@@ -1,0 +1,145 @@
+//! A bounded, portable project snapshot. Never extract a container archive onto the host.
+use anyhow::{Context, Result, ensure};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fs, io::Write, path::Path};
+
+pub const MAX_WIRE: u64 = 14 * 1024 * 1024;
+
+// Only the container runs Python. Isolated mode ignores imports from the project.
+pub const SAVE: &str = r#"
+import base64, json, os, stat, sys
+files = {}
+size = 0
+def fail(e): raise e
+for root, dirs, names in os.walk('.', onerror=fail):
+    dirs[:] = [d for d in dirs if d not in ('.git','target','__pycache__','node_modules')]
+    for name in names:
+        path = os.path.relpath(os.path.join(root, name))
+        mode = os.lstat(path).st_mode
+        if not stat.S_ISREG(mode): continue
+        with open(path,'rb') as f: data = f.read(8388609)
+        size += len(data)
+        if size > 8388608 or len(files) >= 4096: sys.exit(2)
+        files[path] = [base64.b64encode(data).decode('ascii'),bool(mode & 0o111)]
+json.dump(files, sys.stdout)
+"#;
+
+pub const LOAD: &str = r#"
+import base64, json, os, sys
+for path, (data, executable) in json.load(sys.stdin).items():
+    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+    with open(path, 'xb') as f: f.write(base64.b64decode(data, validate=True))
+    if executable: os.chmod(path, 0o700)
+"#;
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Project(BTreeMap<String, (String, bool)>);
+
+impl Project {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(self.0.len() <= 4096, "project exceeds 4096 files");
+        let mut size = 0;
+        for (path, (encoded, _)) in &self.0 {
+            ensure!(
+                path.len() <= 1024 && path.split('/').all(portable),
+                "unsafe or non-portable project path"
+            );
+            size += STANDARD.decode(encoded)?.len();
+            ensure!(size <= 8 * 1024 * 1024, "project exceeds 8 MiB");
+        }
+        Ok(())
+    }
+
+    pub fn export(&self, dir: &Path) -> Result<()> {
+        self.validate()?;
+        ensure!(!self.0.is_empty(), "no project files to export");
+        let parent = dir.parent().context("missing export parent")?;
+        let parent = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        ensure!(
+            !dir.try_exists()? && !dir.is_symlink(),
+            "export requires a new directory"
+        );
+        let stage =
+            tempfile::tempdir_in(parent).context("export parent must exist and be writable")?;
+        for (path, (encoded, executable)) in &self.0 {
+            let dest = stage.path().join(path);
+            fs::create_dir_all(dest.parent().context("missing parent")?)?;
+            let mut file = fs::File::create_new(dest)?;
+            file.write_all(&STANDARD.decode(encoded)?)?;
+            if *executable {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    file.set_permissions(fs::Permissions::from_mode(0o700))?;
+                }
+            }
+        }
+        ensure!(
+            !dir.try_exists()? && !dir.is_symlink(),
+            "export destination appeared during staging"
+        );
+        fs::rename(stage.path(), dir).context("publishing exported project")?;
+        Ok(())
+    }
+}
+
+fn portable(part: &str) -> bool {
+    let stem = part
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    !part.is_empty()
+        && !part.ends_with(['.', ' '])
+        && !part.eq_ignore_ascii_case(".git")
+        && !part
+            .chars()
+            .any(|c| c.is_control() || "\\:*?\"<>|".contains(c))
+        && !matches!(
+            stem.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        )
+        && !["COM", "LPT"].iter().any(|prefix| {
+            stem.strip_prefix(prefix)
+                .is_some_and(|s| s.chars().count() == 1 && s.chars().all(char::is_numeric))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn export_cannot_overwrite_or_escape() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dest = root.path().join("project");
+        let project = |path: &str| {
+            Project(BTreeMap::from([(
+                path.into(),
+                (STANDARD.encode("hello"), false),
+            )]))
+        };
+        for bad in [
+            "../escape",
+            "/abs",
+            "x/./a",
+            "c:/file",
+            "a\\b",
+            "x:stream",
+            "AUX.txt",
+            ".git/config",
+        ] {
+            assert!(project(bad).export(&dest).is_err());
+            assert!(!dest.exists());
+        }
+        project("src/Ω.txt").export(&dest)?;
+        assert!(project("other").export(&dest).is_err());
+        assert_eq!(fs::read_to_string(dest.join("src/Ω.txt"))?, "hello");
+        Ok(())
+    }
+}
