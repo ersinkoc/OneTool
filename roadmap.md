@@ -1,0 +1,205 @@
+# OneTool roadmap
+
+**One binary. Four tools. One intelligent coding agent.**
+
+Last reviewed: 2026-12-13 · Released: [v0.0.4](CHANGELOG.md) · In source: **v0.0.6 workflows** · **v0.0.5 measurement backlog remains open**
+
+Measure whether a task achieved the requested result, then explain its cost. Compare verified outcomes, model calls, time and bytes written on the same tasks before changing the agent, context or storage. Keep exploratory proposals in [ideas.md](ideas.md); the milestones below define the work and its acceptance checks.
+
+## How to maintain this file
+
+- A checked box means the behavior exists in source and has been tested. It does **not** mean it has shipped. The [changelog](CHANGELOG.md) records releases.
+- Give each change a version and a small, testable subtask. Link its test, benchmark or decision when checking it off. If a target moves, carry the open item forward with the reason.
+- Before each release, meet the version's exit criteria and the shared checklist below. Update the status line, record the tag and baseline, then advance the active version. Do not silently drop open requirements.
+- These are targets, not delivery dates. Commands in unchecked items are proposals, not available CLI options.
+
+## Starting point and constraints
+
+[v0.0.4](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.4) shipped four coding tools, resumable checkpoints, token totals, `/changes` and `/diff`. Existing Bash-only checkpoints and disposable `run` keep their original contracts. See the [CLI guide](README.md) for current behavior.
+
+- Keep `bash`, `read_file`, `search` and `apply_patch` in one offline Docker workspace. Planning, verification, memory and review belong to the Rust engine, not new model tools.
+- Keep host publication guarded and rooted in the original project. Do not overwrite concurrent edits, publish deletes or add host shell execution. Preserve isolated sessions and new-directory export.
+- Treat project files and tool output as data. Keep prompts, file contents and account data out of benchmark reports. Do not widen project limits to mask copying costs.
+- Defer multi-agent orchestration, a web UI, a plugin platform and wholesale rewrites. Prefer changes whose effect can be measured against the previous version.
+
+## v0.0.5 — Reliability, Measurement & Evaluation
+
+**Outcome:** Explain the time, usage and result of a task, including one that pauses and resumes.
+
+### 5.1 Long tasks and readable turns
+
+- [x] Remove the default coding turn cap, preserve optional `--turns N`, continue numbering across resume and keep timeout and repetition guards. [Turn tests](src/acceptance/turns.rs)
+- [x] Show bounded tool inputs and outputs on the terminal. Support `--tool-details auto|on|off` and local `/history [N]` without enlarging checkpoints. [Activity view](src/session/activity.rs) · [CLI coverage](src/acceptance/turns.rs)
+- [x] Measure request count, final checkpoint bytes and elapsed time for a 97-turn loopback fixture. Assert that the capped workflow resumes and reviewing history performs no inference or writes. [Fixture](src/acceptance/turns.rs)
+
+### 5.2 Repeatable benchmarks
+
+- [ ] Turn the existing [acceptance scenarios](src/acceptance.rs) into a repeatable comparison: inspect a project, fix a failing build, resume after a stream interruption, handle a sync conflict and process a long task.
+- [ ] Report revision, platform, Rust and Docker versions, image digest, build profile, project size, cache state and sample count. Separate first-run setup from warm runs.
+- [ ] Emit a machine-readable result per scenario. Include failures, not just successful times. Report median and tail latency only with sufficient samples.
+- [ ] Compare the same workloads before and after each optimization. Set regression budgets from measured variance, not a single workstation run.
+
+### 5.3 Timing, usage and outcomes
+
+- [ ] Time tool execution, snapshot listing and transfer, checkpoint encoding and durable writes, and host publication separately. Define which durations overlap.
+- [ ] Count model attempts, retries, completed responses and compaction calls separately from tool calls. Preserve totals across resume without counting a delivered result twice.
+- [ ] Provide `/usage` with task and session totals, missing usage markers, input/output tokens and cached/reasoning subsets. Reconcile against [existing accounting](src/stats.rs).
+- [ ] Track build and test commands, exit status, duration and the snapshot checked. Distinguish passed, failed, blocked, skipped and not run; an answer alone is not verification.
+- [ ] Report missing compilers, dependencies and offline constraints separately from code failures. Include the failing step, saved progress and a safe recovery command.
+
+### 5.4 Task outcomes and verification evidence
+
+- [ ] Report task progress, verification, publication and answer delivery independently, without a model call to classify the outcome. A completed answer can have unavailable checks, a publication conflict and a pending acknowledgement. Preserve automatic sync and at-least-once delivery.
+- [ ] Derive verification from required checks on the final snapshot. Distinguish passed, partial, failed, unavailable, not run and not required. Invalidate prior passes after edits; a build cannot substitute for a requested test.
+- [ ] Preserve the report across retry and resume. Test a failed acknowledgement: replaying the answer must not repeat completed model work or add usage twice.
+
+### 5.5 Task quality baseline
+
+- [ ] Start with three account-free fixtures: repair a broken calculator and pass an independent regression test, report an offline dependency as unavailable, and answer an architecture question with verification not required and no writes to project files.
+- [ ] Specify each fixture's starting snapshot, prompt, permitted changes, independent checks, budget and expected outcome. Compare sandbox and host files, not just the final answer. Add a negative case where a passing test precedes a later edit.
+- [ ] Record the [quality metrics](#quality-metrics) alongside the timing baseline. Keep scripted responses separate from opt-in live evaluations; record fixture revision, model identifier and settings for live trials.
+
+**Exit criteria:** Reproduce the baseline without an account, explain elapsed time and reconcile usage after retry and resume. Demonstrate all three expected outcomes, zero false passes and zero unrequested project writes in the read-only fixture. Resume committed work without repeating a completed model task.
+
+## v0.0.6 — Adaptive & Verified Agent
+
+**Outcome:** Make the agent test its work against explicit acceptance criteria before claiming success.
+
+### 6.1 Adaptive workflows and persistent state
+
+- [x] Enforce read-only inspection in the runtime for questions and reviews. Answer simple questions without a planning call. Verify small edits directly; reproduce bugs when possible and add a regression case. For features and refactors, establish a baseline and verify milestones. [Docker workflow tests](src/acceptance/workflow.rs) · [Routing and explicit read-only prompts](docs/cli.md#planning-and-verification-source-build)
+- [x] Track goals, constraints, ordered steps and observable acceptance criteria. Expose the current plan through `/plan`. Persist the active phase, milestone, remaining criteria and pause or failure reason across compaction, cancellation and resume. Test transitions without requiring every task to visit every phase. [Plan and recovery tests](src/session/workflow/tests.rs)
+
+### 6.2 Offline readiness, verification and repair
+
+- [x] Extend `doctor` to identify project manifests, available toolchains, likely missing dependencies and checks still unverified. Run without model calls or project writes. Test a missing dependency and never infer a passing build from a manifest. [Filtered readiness tests](src/doctor.rs) use pinned-image expectations, not tool execution.
+- [x] Select relevant offline checks from project evidence. Explain the selection and support a user-specified check with `/verify`. [Cargo and unittest selection](src/session/verify.rs) · [Disposable snapshot checks](src/acceptance/workflow.rs)
+- [x] Use the v0.0.5 report to decide whether to repair, rerun or stop. Separate pre-existing failures when a baseline exists. Classify compilation, assertion, dependency, transport and environment failures. [Snapshot evidence and decisions](src/session/workflow.rs) · [Baseline and mixed-suite cases](src/acceptance/workflow.rs) · [Transport interruptions](src/acceptance.rs)
+- [x] Bound repairs by time, turns and new evidence. Stop with a next action when tooling is unavailable. After a repair rerun the failing check and relevant regressions. [Budget tests](src/session/workflow/tests.rs) · [Interrupted repair and rerun](src/acceptance/workflow.rs)
+- [x] Detect equivalent no-progress cycles without blocking a legitimate rerun after an edit. Compare false stops and wasted calls with v0.0.5. [Same-trace comparison](src/agent.rs): 5 redundant reads with exact matching vs. 2 with normalization, 0 false stops in either control trace. This is a scripted comparison, not a live benchmark.
+
+**Exit criteria:** Demonstrate a failed test, repair and passing rerun. Missing dependencies and skipped checks never produce a verified result. An interrupted repair resumes without repeating completed edits.
+
+## v0.0.7 — Context Intelligence & Tool Efficiency
+
+**Outcome:** Preserve requirements over long sessions and reduce unnecessary reads.
+
+- [ ] Store requirements, decisions, open questions, changed paths and check evidence separately from generated summaries. Record their sources and invalidate stale facts.
+- [ ] Build a compact project map from eligible files only: entry points, manifests, tests and module relationships. Rank likely files by task relevance.
+- [ ] Reuse unchanged file references instead of resending identical content. Refresh after Bash edits, patches and workspace imports.
+- [ ] Summarize verbose diagnostics while retaining file locations, errors, totals and truncation markers. Keep complete recent call/result pairs together.
+- [ ] Add `/context` for local budget and retained evidence, and `/compact` for explicit compaction with recovery on invalid summaries.
+- [ ] Support bounded, opt-in `AGENTS.md` instructions at the root and within directories. Respect application rules and explicit user requests over project guidance. Show sources, scope and conflicts via `/instructions`; never silently promote repository text to system instructions.
+- [ ] Exercise a critical decision in the middle of a long session, repeated edits, Unicode paths, oversized logs and failed summary requests. Only replace unchanged content with a reference when that content remains available in context.
+
+### Four-tool regression cases
+
+Use measured failures to prioritize changes. Preserve existing calls and output bounds.
+
+- [ ] `read_file`: support multiple ranges and bounded outlines with numbered lines and explicit truncation.
+- [ ] `search`: add path/glob filters, case options and deterministic pagination. Preserve literal defaults and test continuation without duplicates.
+- [ ] `apply_patch`: preflight grouped edits against expected file versions. Prove a stale or ambiguous edit leaves the entire sandbox group unchanged.
+- [ ] `bash`: expose structured exit status, duration and changed paths. Preserve the first useful diagnostic and final summary when shortening logs.
+
+**Exit criteria:** After repeated compactions and process restarts, recover the original goal, active task, constraints and current check results. Compare bytes, tokens, reads and task success with the v0.0.5 fixtures.
+
+## v0.0.8 — Storage, Performance & Recovery
+
+**Outcome:** Make the cost of a small edit reflect the change rather than the whole project.
+
+- [ ] Benchmark unchanged trees, one-file edits, many small files and large outputs. Separate scan, transfer, serialization, disk usage and restore costs.
+- [ ] Prototype content-addressed file storage with digest validation and explicit executable metadata. Compare it to the full-snapshot baseline before adoption.
+- [ ] Transfer changed content incrementally. Detect additions, removals and mode changes without weakening eligibility or conflict checks.
+- [ ] Publish checkpoint manifests atomically only after referenced data is durable. Retain the last valid checkpoint on interruption or disk failure.
+- [ ] Version persisted data, load previous formats and test migration on copies. Preserve the old checkpoint until restore and export are verified.
+- [ ] Report disk usage by session and define retention rules. Reclaim only data unreferenced by checkpoints, histories, backups and exports.
+- [ ] Journal publication intent and per-file progress before exposing review controls. On retry, skip already applied files, continue unchanged originals and stop on divergent host edits. Do not promise batch atomicity.
+- [ ] Test restore on copies after interrupted migration, disk exhaustion, missing objects and corrupt checkpoints. Include Bash-only and isolated sessions. Test cancellation after the first file of a multi-file publication, then retry with and without a concurrent host edit.
+
+**Exit criteria:** Restore byte-identical projects and tool histories after interruption. Recover partial publication without overwriting concurrent edits. Show lower bytes transferred and written for small edits. Benchmark the current 8 MiB / 4,096-file limit before testing 32 MiB / 16,384 files and 128 MiB / 65,536 files as experiments, not supported limits.
+
+## v0.0.9 — Developer Experience & Automation
+
+**Outcome:** Let users and scripts control what reaches the working tree and understand the result without parsing terminal prose.
+
+### 9.1 Working modes and recovery controls
+
+- [ ] Enforce `--mode` in the runtime: `ask`, `plan` and `review` produce explanations, plans and findings without edits; `edit` holds changes for approval; `auto` preserves current defaults. Keep `--isolated` independent of mode.
+- [ ] Preview the pending sandbox delta before publication in `edit` mode. Test accept, reject, cancel and resume against the v0.0.8 journal.
+- [ ] Gate `/checkpoints` and `/restore` on passing recovery tests. Preview affected paths and stop on conflicting local edits.
+- [ ] Design guarded undo/redo with preview and conflict detection. Resolve added-file handling under the no-delete policy before enabling it.
+### 9.2 Automation contract
+
+- [ ] Offer `--json` for one versioned result and `--jsonl` for ordered events. Publish schemas, preserve missing counts versus zero and test event order across resume.
+- [ ] Keep answers or machine data on stdout and progress and diagnostics on stderr. Test pipes, `NO_COLOR`, quiet and verbose output, narrow terminals and keyboard navigation.
+- [ ] Document exit codes after a compatibility review. Test success, invalid input, unavailable tools, failed required checks, conflicts and interruption. In `--non-interactive` mode return a documented user-action-required result instead of waiting for approval.
+
+### 9.3 Configuration and memory
+
+- [ ] Add opt-in local project memory with provenance, freshness checks, inspect/edit/forget operations and project isolation. Revalidate remembered commands before reuse.
+- [ ] Version configuration and document locations. Test precedence: explicit CLI flags, approved project preferences, user settings, then defaults. Project files cannot override explicit user trust restrictions.
+
+**Exit criteria:** Review, apply, interrupt and recover an edit without losing unrelated changes. Verify private previews and legacy sessions. Parse redirected results against both schemas and prove unattended approval never hangs or silently publishes.
+
+## v0.1.0 — Core Release
+
+**Outcome:** Publish a tested support envelope for real projects and upgrades.
+
+- [ ] Provide reproducible development profiles with pinned tooling and explicit offline dependency preparation outside the runtime sandbox.
+- [ ] Validate medium and large project fixtures against documented file-count, size, memory, latency and disk budgets. Document unsupported cases.
+- [ ] Measure verified task success, failed repairs, no-progress stops and recovery rates. Separate deterministic fixtures from opt-in live model evaluations.
+- [ ] Run native installer, CLI and Docker acceptance checks across supported Windows, Linux and macOS environments. Record architecture and emulation coverage separately.
+- [ ] Define the supported CLI and checkpoint contracts for this release. Test upgrades from released fixtures, safe rejection of unknown formats and rollback on a copy.
+- [ ] Publish setup, configuration, privacy, troubleshooting, review, recovery, benchmark and upgrade documentation.
+
+**Exit criteria:** Reproduce performance targets on documented hardware, pass the supported platform matrix and recover prior sessions without silent data loss. Publish known limitations alongside the results.
+
+## Future milestones
+
+These are directions, not release commitments. Advance them only when representative tasks show a benefit.
+
+| Target | Decision |
+|---|---|
+| v0.2.x — Project intelligence | Evaluate symbol indexing, richer project memory and larger workspaces against retrieval and recovery costs. |
+| v0.3.x — Optional integrations | Evaluate IDE adapters, MCP and reusable skills without expanding the four-tool core by default. |
+| v1.0.0 — Stable contracts | Publish long-term CLI and data compatibility guarantees, deprecation policy, migration paths and quality baselines. |
+
+## Quality metrics
+
+Start in v0.0.5. Compare the same fixture revisions, budgets and environments. Report deterministic and live results separately. Count all attempts, including failed repairs. Break out unavailable environments and missing usage rather than silently dropping them.
+
+| Metric | Decision rule |
+|---|---|
+| Verified completion | Divide independently verified successes by all tasks designated checkable before the run. Report unavailable checks separately within that denominator. |
+| False passes and unrelated edits | Require zero false passes and zero unauthorized project writes in the deterministic regression suite. |
+| Recovery | Every deterministic interruption case must preserve committed work without repeating completed model tasks. |
+| First-attempt success | Report simple tasks solved on the first attempt, sample size and variability. Explore 95% as a live evaluation target. |
+| Calls and repairs | Track failed repairs and false stops. Investigate repeated calls above 10% or single-file edits exceeding five tool calls; do not penalize necessary checks. |
+| Tokens per verified success | Divide total provider tokens across all checkable attempts by verified successes. Report input, output and cached subsets. Mark the ratio unavailable for incomplete usage or zero successes. Test a 25–40% reduction without reducing success. |
+| Latency and storage | Report bytes transferred and written, median and (with enough samples) p95 time to first action, completion, snapshot, checkpoint and resume. Test a 50% checkpoint-time reduction without weakening recovery. |
+
+Percentage targets are experiments, not measured results or release gates. Set performance budgets only after measuring baseline variance.
+
+## Definition of done
+
+Apply to each change before marking it complete:
+
+- [ ] Link acceptance and failure tests. Include a regression case for each bug fix.
+- [ ] Check formatting, lint, build and applicable tests. Record blocked checks separately from passes.
+- [ ] Check affected CLI, configuration and saved-session contracts, including cancellation, repeated resume and publication failures where relevant.
+- [ ] Compare affected quality and performance metrics with the baseline. Record significant architecture trade-offs and the evidence behind the decision.
+- [ ] Update affected help, user documentation, changelog and migration notes.
+
+## Verification and release checklist
+
+Run from the repository root with the documented Rust toolchain, Linux Docker and the pinned images. Run one expensive job at a time.
+
+```powershell
+cargo fmt --all -- --check
+cargo test --locked -j 1 acceptance::turns:: -- --test-threads=1 --nocapture
+cargo test --locked -j 1 -- --test-threads=1
+cargo clippy --locked -j 1 --all-targets --all-features -- -D warnings
+cargo build --locked --release -j 1
+```
+
+For each candidate, record the commit, test counts, fixture results, platform coverage and unresolved risks. Check formatting, installer versions, release notes, native builds, checksums and public download links. Run the [Windows](tests/install.ps1) and [Unix](tests/install.sh) installer tests against native release artifacts. Never treat a local fixture as proof of live model behavior. Keep the prior release available until upgrade and rollback checks pass.

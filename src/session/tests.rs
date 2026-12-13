@@ -97,6 +97,15 @@ fn quick_cli_accepts_prompts_and_rejects_mixed_modes() {
     for args in [
         vec![],
         vec!["build a calculator"],
+        vec!["--turns", "1000", "--tool-details", "off", "test"],
+        vec![
+            "session",
+            "draft",
+            "--turns",
+            "513",
+            "--tool-details",
+            "auto",
+        ],
         vec!["--isolated", "build a calculator"],
         vec!["session", "draft", "--isolated"],
         vec!["--name", "demo", "-i", "--file", "tasks.md"],
@@ -113,6 +122,7 @@ fn quick_cli_accepts_prompts_and_rejects_mixed_modes() {
         "--resume a --model b",
         "--file tasks.md extra",
         "--turns 0",
+        "--tool-details invalid",
         "--name a logout",
         "-i --export out",
         "--resume a --effort high",
@@ -126,7 +136,7 @@ fn quick_cli_accepts_prompts_and_rejects_mixed_modes() {
 }
 
 #[test]
-fn session_cli_rejects_ambiguous_or_unbounded_work() {
+fn session_cli_rejects_ambiguous_or_invalid_limits() {
     use clap::Parser;
     for args in [
         "demo --file prompts.md extra",
@@ -156,7 +166,8 @@ async fn chain_resumes_failed_test_fixes_build_and_exports() -> Result<()> {
     let mut session = Session::new("demo".into(), None, chain(&tasks)?)?;
     let mut shell = Shell::default();
     let mut limits = Limits {
-        turns: 1,
+        turns: Some(1),
+        tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: Some(64),
     };
@@ -170,7 +181,7 @@ async fn chain_resumes_failed_test_fixes_build_and_exports() -> Result<()> {
     let mut restored = Session::load(dir)?;
     assert_eq!(restored.pending.len(), 1);
     assert!(restored.next(dir)?);
-    limits.turns = 3;
+    limits.turns = Some(3);
     let fixed = restored
         .task(dir, &mut shell, &limits, async |request| {
             let last = request["input"]
@@ -315,7 +326,8 @@ async fn repl_resumes_paused_queue_then_accepts_follow_ups() -> Result<()> {
     session.save(&dir)?;
     let mut shell = Shell::default();
     let limits = Limits {
-        turns: 2,
+        turns: Some(2),
+        tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: Some(64),
     };
@@ -434,7 +446,8 @@ async fn cargo_init_publishes_a_tested_library_without_touching_host_git_files()
     workspace.begin(&mut state.project)?;
     state.workspace = Some(workspace);
     let limits = Limits {
-        turns: 2,
+        turns: Some(2),
+        tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: None,
     };
@@ -486,7 +499,8 @@ async fn synced_docker_task_survives_interruption_then_publishes_and_refreshes()
     state.workspace = Some(sync);
     state.save(&dir)?;
     let mut limits = Limits {
-        turns: 1,
+        turns: Some(1),
+        tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: None,
     };
@@ -528,7 +542,7 @@ async fn synced_docker_task_survives_interruption_then_publishes_and_refreshes()
     );
     fs::write(host.join("source.txt"), "editor")?;
     state.enqueue(["continue".into()].into())?;
-    limits.turns = 2;
+    limits.turns = Some(2);
     let result = state
         .drain(
             "demo",
@@ -570,7 +584,8 @@ async fn sync_conflict_keeps_answer_and_queue_for_publish_only_retry() -> Result
     state.project = serde_json::from_value(json!({"a":["dHdv",false]}))?;
     fs::write(&file, "other")?;
     let limits = Limits {
-        turns: 1,
+        turns: Some(1),
+        tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: None,
     };
@@ -622,7 +637,8 @@ async fn sync_conflict_keeps_answer_and_queue_for_publish_only_retry() -> Result
 #[test]
 fn context_cap_never_enlarges_reported_model_budget() {
     let mut limits = Limits {
-        turns: 2,
+        turns: Some(2),
+        tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: None,
     };
@@ -681,7 +697,8 @@ async fn failed_output_resumes_once_without_inference_and_last_is_local() -> Res
     let dir = tmp.path();
     let mut state = Session::new("demo".into(), None, ["task".into()].into())?;
     let limits = Limits {
-        turns: 1,
+        turns: Some(1),
+        tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: None,
     };

@@ -71,6 +71,17 @@ impl Project {
             .collect()
     }
 
+    /// Inspect only files already admitted by the workspace scan.
+    pub fn manifest(&self, path: &str) -> Result<Option<String>> {
+        self.0
+            .get(path)
+            .map(|(data, _)| {
+                let bytes = STANDARD.decode(data)?;
+                Ok(String::from_utf8_lossy(&bytes).into_owned())
+            })
+            .transpose()
+    }
+
     pub fn file_digest(&self, path: &str) -> Result<Option<String>> {
         use sha2::{Digest, Sha256};
         self.0

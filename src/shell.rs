@@ -28,6 +28,8 @@ pub struct ToolResult {
 pub struct Shell {
     pub source: Option<PathBuf>,
     container: Option<String>,
+    // While verification owns `container`, retain the coding container for cleanup on cancellation.
+    suspended: Option<String>,
     snapshot: Option<tempfile::TempDir>,
 }
 
@@ -187,6 +189,30 @@ impl Shell {
         self.restore(project).await?;
         let result = self.execute(script, seconds).await?;
         self.snapshot(result, project, workspace).await
+    }
+
+    /// Run against only the checkpoint, never live files, old build products or
+    /// a model's background processes. Discard even successful check writes.
+    pub async fn check(
+        &mut self,
+        script: &str,
+        project: &crate::project::Project,
+        seconds: u64,
+    ) -> Result<ToolResult> {
+        ensure!(
+            self.suspended.is_none(),
+            "previous check cleanup pending; exit to retry Docker cleanup"
+        );
+        self.suspended = self.container.take();
+        let result = async {
+            self.restore(project).await?;
+            self.execute(script, seconds).await
+        }
+        .await;
+        let cleanup = Self::remove(&mut self.container).await;
+        // If removal failed, keep the check ID in `suspended` for close().
+        std::mem::swap(&mut self.container, &mut self.suspended);
+        crate::finish(result, cleanup)
     }
 
     async fn restore(&mut self, project: &crate::project::Project) -> Result<()> {
@@ -373,16 +399,22 @@ impl Shell {
     }
 
     pub async fn close(&mut self) -> Result<()> {
-        if let Some(name) = self.container.take() {
+        let active = Self::remove(&mut self.container).await;
+        crate::finish(active, Self::remove(&mut self.suspended).await)
+    }
+
+    async fn remove(slot: &mut Option<String>) -> Result<()> {
+        if let Some(name) = slot.as_deref() {
             let status = timeout(
                 Duration::from_secs(10),
                 docker()
-                    .args(["rm", "-f", &name])
+                    .args(["rm", "-f", name])
                     .stdout(Stdio::null())
                     .status(),
             )
             .await??;
             ensure!(status.success(), "could not confirm cleanup of {name}");
+            *slot = None;
         }
         Ok(())
     }
@@ -469,6 +501,21 @@ mod tests {
         assert_eq!(bytes, data.len() as u64);
         assert!(text.starts_with("start\n") && text.ends_with("FAILED: final test"));
         assert!(text.contains("[truncated]") && !text.contains("private middle"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn check_does_not_forget_pending_cleanup() -> Result<()> {
+        // A failed cleanup must not lose its ID to the next /verify. An
+        // invalid snapshot lets us exercise the guard without starting Docker.
+        let invalid = serde_json::from_str(r#"{"../bad":["",false]}"#)?;
+        let mut shell = Shell {
+            suspended: Some("pending-check".into()),
+            ..Shell::default()
+        };
+        assert!(shell.check("true", &invalid, 1).await.is_err());
+        assert_eq!(shell.suspended.as_deref(), Some("pending-check"));
+        assert!(shell.container.is_none());
         Ok(())
     }
 

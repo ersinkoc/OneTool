@@ -5,6 +5,30 @@ use std::collections::{HashSet, VecDeque};
 
 const CONTEXT: usize = 96 * 1024;
 
+// Normalize only simple, literal invocations for cycle comparison. Never rewrite
+// what actually executes, collapse quoted text, or equate different options.
+pub fn bash_key(command: &str) -> String {
+    let cmd = command.trim();
+    if cmd
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b" \t./_-".contains(&b))
+    {
+        let words: Vec<_> = cmd.split_ascii_whitespace().collect();
+        match words.as_slice() {
+            ["cat", path] | ["cat", "--", path]
+                if !path.trim_start_matches("./").starts_with('-') =>
+            {
+                return format!("bash:cat {}", path.trim_start_matches("./"));
+            }
+            ["cargo", "test" | "check" | "build", ..] | ["python3", "-m", "unittest", ..] => {
+                return format!("bash:{}", words.join(" "));
+            }
+            _ => (),
+        }
+    }
+    format!("bash:{cmd}")
+}
+
 /// Keep at most three repetitions of a one-, two- or three-command cycle.
 /// Compare the real exit status and output before adding any guidance.
 #[derive(Default)]
@@ -45,6 +69,47 @@ impl LoopGuard {
         }
         repeats >= 3
     }
+}
+
+#[test]
+fn cycle_comparison_against_exact_v005() {
+    // Same traces, same observation window. Count redundant calls after the
+    // first useful read, and stops on intentional post-edit reruns.
+    let run = |key: fn(&str) -> String| {
+        let mut guard = LoopGuard::default();
+        let reads = [
+            "cat a",
+            "cat  ./a",
+            "cat -- a",
+            "cat   a",
+            "cat ./a",
+            "cat -- ./a",
+        ];
+        let calls = reads
+            .iter()
+            .position(|cmd| guard.observe(&key(cmd), "same", false) == 3)
+            .unwrap_or(reads.len() - 1);
+        let mut guard = LoopGuard::default();
+        let mut false_stops = 0;
+        for (cmd, out, edit) in [
+            ("cargo test", "failed", false),
+            ("cargo  test", "failed", false),
+            ("patch", "ok", true),
+            ("cargo test", "failed", false),
+            ("cargo test", "changed", false),
+            ("cargo test", "passed", false),
+            ("cat x", "same", false),
+            ("cat y", "same", false),
+            ("cat z", "same", false),
+        ] {
+            false_stops += usize::from(guard.observe(&key(cmd), out, edit) == 3);
+        }
+        (calls, false_stops)
+    };
+    assert_eq!(run(|cmd| format!("bash:{}", cmd.trim())), (5, 0));
+    assert_eq!(run(bash_key), (2, 0));
+    assert_ne!(bash_key("cat 'a  b'"), bash_key("cat 'a b'"));
+    assert_ne!(bash_key("cat -- -n"), bash_key("cat -n"));
 }
 
 #[test]

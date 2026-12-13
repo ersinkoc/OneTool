@@ -18,6 +18,71 @@ async fn inspect(image: Option<&str>) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
+// Match the pinned development image, not whatever happens to be on host PATH.
+// This is an inventory, never a build, package resolution or execution of project code.
+fn readiness(
+    out: &mut impl Write,
+    project: &crate::project::Project,
+    available: bool,
+) -> Result<()> {
+    writeln!(
+        out,
+        "[INFO] Toolchains: Rust/Cargo, Python 3, GCC (pinned coding image {}; not executed)",
+        if available { "present" } else { "unavailable" }
+    )?;
+    for name in [
+        "Cargo.toml",
+        "requirements.txt",
+        "pyproject.toml",
+        "package.json",
+        "go.mod",
+        "Makefile",
+    ] {
+        let Some(manifest) = project.manifest(name)? else {
+            continue;
+        };
+        writeln!(out, "[INFO] Manifest: {name}")?;
+        let mut deps = false;
+        let risk = match name {
+            "Cargo.toml" => manifest.lines().map(str::trim).any(|line| {
+                if line.starts_with('[') {
+                    deps = line.contains("dependencies");
+                }
+                deps && line.contains('=')
+                    && !line.starts_with('#')
+                    && !line.contains("path =")
+                    && !line.contains("path=")
+            }),
+            "requirements.txt" => manifest
+                .lines()
+                .map(str::trim)
+                .any(|l| !l.is_empty() && !l.starts_with('#')),
+            "pyproject.toml" => {
+                manifest.contains("dependencies") || manifest.contains("requires =")
+            }
+            "package.json" | "go.mod" => true,
+            _ => false,
+        };
+        if risk {
+            writeln!(
+                out,
+                "[WARN] {name}: dependencies or toolchain likely unavailable offline; check vendored inputs before testing"
+            )?;
+        }
+    }
+    let suites = crate::session::verify::select(project);
+    if suites.is_empty() {
+        writeln!(
+            out,
+            "[INFO] No supported test suite detected; build and tests unverified. Use /verify COMMAND."
+        )?;
+    }
+    for suite in suites {
+        writeln!(out, "[INFO] Check unverified: {}", suite.reason())?;
+    }
+    Ok(())
+}
+
 async fn report(
     out: &mut impl Write,
     account: &Path,
@@ -39,10 +104,12 @@ async fn report(
         }
     }
     let engine_ready = !failed;
+    let mut coding_ready = false;
     for (mode, image) in [("session", shell::DEV_IMAGE), ("run", shell::IMAGE)] {
         if !engine_ready {
             writeln!(out, "[SKIP] {mode} image: check again after fixing Docker")?;
         } else if probe(Some(image)).await.is_ok_and(|os| os == "linux") {
+            coding_ready |= image == shell::DEV_IMAGE;
             writeln!(out, "[OK] {mode} image: {image}")?;
         } else {
             failed = true;
@@ -60,10 +127,14 @@ async fn report(
         }
     }
     match Workspace::preview(cwd, account) {
-        Ok((count, bytes)) => writeln!(
-            out,
-            "[OK] Workspace: {count} eligible files ({bytes} bytes)"
-        )?,
+        Ok((project, bytes)) => {
+            writeln!(
+                out,
+                "[OK] Workspace: {} eligible files ({bytes} bytes)",
+                project.tool_paths().len()
+            )?;
+            readiness(out, &project, coding_ready)?;
+        }
         Err(e) => {
             failed = true;
             writeln!(
@@ -90,6 +161,40 @@ pub async fn run() -> Result<()> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[tokio::test]
+    async fn preview_identifies_offline_risk_without_opening_ignored_files() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let cwd = tmp.path().join("project");
+        fs::create_dir(&cwd)?;
+        fs::write(
+            cwd.join("Cargo.toml"),
+            "[dependencies]\nprivate_crate='1'\n",
+        )?;
+        fs::write(cwd.join(".onetoolignore"), "package.json\n")?;
+        fs::write(cwd.join("package.json"), "{}")?;
+        let account = tmp.path().join("account");
+        let mut out = Vec::new();
+        assert!(
+            report(&mut out, &account, &cwd, async |_| Ok("linux".into()))
+                .await
+                .is_err()
+        );
+        let text = String::from_utf8(out)?;
+        for required in [
+            "Cargo.toml",
+            "Rust",
+            "likely unavailable offline",
+            "unverified",
+            "cargo test --offline",
+        ] {
+            assert!(text.contains(required), "{text}");
+        }
+        assert!(!text.contains("private_crate") && !text.contains("package.json"));
+        assert!(!account.exists());
+        assert_eq!(fs::read_dir(cwd)?.count(), 3);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn failures_are_independent_and_do_not_create_storage() -> Result<()> {

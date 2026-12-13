@@ -199,7 +199,7 @@ async fn send(req: reqwest::RequestBuilder) -> Result<Completion> {
     // idle timeout still resets on data. All attempts and waits share one deadline.
     tokio::time::timeout(MODEL_BUDGET, retry(req.timeout(MODEL_BUDGET)))
         .await
-        .context("model deadline reached (10 minutes including retries)")?
+        .context("transport: model deadline reached (10 minutes including retries)")?
 }
 
 // Only transport interruptions can retry a started stream. Protocol errors
@@ -231,13 +231,13 @@ async fn retry(req: reqwest::RequestBuilder) -> Result<Completion> {
         };
         ensure!(
             attempt < ATTEMPTS,
-            "{reason} after {attempt} attempts; check the connection and try again"
+            "transport: {reason} after {attempt} attempts; check the connection and try again"
         );
         let jitter = Uuid::new_v4().as_u64_pair().0 % (500 << (attempt - 1));
         let pause = delay.unwrap_or(Duration::from_millis(jitter));
         ensure!(
             pause <= Duration::from_secs(30),
-            "{reason}: provider requested a longer wait; try later"
+            "transport: {reason}: provider requested a longer wait; try later"
         );
         crate::progress::detail(format_args!(
             "RETRY    {reason}; retrying model request {}/{ATTEMPTS} in {} ms",

@@ -41,22 +41,22 @@ pub fn coding(bash: Value) -> Value {
 #[serde(deny_unknown_fields)]
 pub struct Read {
     pub path: String,
-    start_line: u32,
-    end_line: u32,
+    pub start_line: u32,
+    pub end_line: u32,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Search {
-    query: String,
+    pub query: String,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Patch {
     pub path: String,
-    old_text: String,
-    new_text: String,
+    pub old_text: String,
+    pub new_text: String,
 }
 
 #[derive(Serialize)]

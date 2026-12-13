@@ -1,5 +1,8 @@
 //! Run the CLI in fresh processes. Only the test executable has a loopback
 //! transport; normal builds never read fixture variables or change endpoints.
+mod turns;
+mod workflow;
+
 use crate::Cli;
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
@@ -419,7 +422,7 @@ async fn four_tools_share_sandbox_and_resume_once() -> Result<()> {
         patch("fix", "value = 41"), read("after"), bash("verify", "test -e /tmp/same-container && python3 'src/Ω test.py' && echo verified"),
         Value::Null,Value::Null,Value::Null,
     ], false).await?;
-    assert!(first.stderr.contains("after 3 attempts"));
+    assert!(first.stderr.contains("transport:") && first.stderr.contains("after 3 attempts"));
     assert!(first.stdout.is_empty() && !host.join(path).exists());
     assert_eq!(first.stderr.matches("Checkpoint saved").count(), 9);
     assert_eq!(first.stderr.matches("SANDBOX  ").count(), 2);
@@ -522,7 +525,7 @@ async fn coding_workflow() -> Result<()> {
     assert_eq!(first.requests[1], first.requests[2]);
     assert_eq!(first.requests[2], first.requests[3]);
     assert_eq!(first.stderr.matches("retrying model request").count(), 2);
-    assert!(first.stderr.contains("after 3 attempts"));
+    assert!(first.stderr.contains("transport:") && first.stderr.contains("after 3 attempts"));
     assert_eq!(first.stderr.matches("Checkpoint saved").count(), 1);
     assert_eq!(first.stderr.matches("SANDBOX  ").count(), 1);
     assert!(!first.stderr.contains("Synced "));

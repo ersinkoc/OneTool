@@ -46,7 +46,14 @@ pub fn usage(usage: &serde_json::Value) -> Option<String> {
 
 /// Quote untrusted tool output, retaining the beginning and the diagnostic tail.
 pub fn preview(output: &str, index: usize) -> String {
-    let mut text = format!("BASH OUTPUT  |  #{index} (newest first)\n");
+    format!(
+        "BASH OUTPUT  |  #{index} (newest first)\n{}",
+        quoted(output)
+    )
+}
+
+pub fn quoted(output: &str) -> String {
+    let mut text = String::new();
     let lines = output.lines().count();
     for (i, line) in output.lines().enumerate() {
         if lines > 20 && (6..lines - 14).contains(&i) {
@@ -56,17 +63,23 @@ pub fn preview(output: &str, index: usize) -> String {
             continue;
         }
         text.push_str("  | ");
-        let mut chars = line.chars().map(|c| match c {
-            '\t' => ' ',
-            '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => '�',
-            c if c.is_control() => '�',
-            c => c,
-        });
-        text.extend(chars.by_ref().take(96));
-        if chars.next().is_some() {
-            text.push_str("...");
-        }
+        text.push_str(&snippet(line, 96));
         text.push('\n');
+    }
+    text
+}
+
+pub fn snippet(value: &str, limit: usize) -> String {
+    let mut chars = value.chars().map(|c| match c {
+        '\t' => ' ',
+        '\n' => '↵',
+        '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => '�',
+        c if c.is_control() => '�',
+        c => c,
+    });
+    let mut text: String = chars.by_ref().take(limit).collect();
+    if chars.next().is_some() {
+        text.push_str("...");
     }
     text
 }

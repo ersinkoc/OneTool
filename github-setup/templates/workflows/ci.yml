@@ -1,0 +1,57 @@
+name: OneTool CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    name: OneTool checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt,clippy
+      - run: cargo +1.99.1 fmt --all -- --check
+      - run: cargo +1.99.1 clippy --locked --workspace --all-targets --all-features -j 1 -- -D warnings
+      - name: Prepare offline containers
+        run: |
+          docker info --format '{{.OSType}}' | grep -x linux
+          grep -Eo '(debian|rust)@sha256:[0-9a-f]{64}' src/shell.rs | sort -u | xargs -n1 docker pull
+      - run: cargo +1.99.1 test --locked --workspace --all-targets --all-features -j 1 -- --test-threads=1
+  native:
+    name: Native (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.1 --profile minimal
+      - run: cargo +1.99.1 build --release --locked -j 1
+      - name: Unix installer
+        if: runner.os != 'Windows'
+        run: |
+          case "$(uname -s)-$(uname -m)" in
+            Linux-x86_64) asset=onetool-linux-x86_64 ;;
+            Darwin-arm64) asset=onetool-macos-aarch64 ;;
+            Darwin-x86_64) asset=onetool-macos-x86_64 ;;
+            *) exit 1 ;;
+          esac
+          cp target/release/onetool "$RUNNER_TEMP/$asset"
+          sh tests/install.sh "$RUNNER_TEMP/$asset"
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $asset = Join-Path $env:RUNNER_TEMP 'onetool-windows-x86_64.exe'
+          Copy-Item target/release/onetool.exe $asset
+          ./tests/install.ps1 -Binary $asset

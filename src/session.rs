@@ -7,7 +7,7 @@ use crate::{
     project::{Project, review::Review, sync::Workspace},
     shell::Shell,
 };
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -19,9 +19,13 @@ use std::{
 };
 use tokio::time::timeout;
 
+mod activity;
 mod compact;
+mod recovery_state;
 #[cfg(test)]
 mod tests;
+pub(crate) mod verify;
+mod workflow;
 
 #[derive(clap::Args)]
 #[command(after_help = "Examples:
@@ -115,9 +119,12 @@ struct Input {
 
 #[derive(clap::Args)]
 struct Limits {
-    /// Maximum coding turns per prompt per invocation
-    #[arg(long,default_value_t=96,value_parser=clap::value_parser!(u32).range(1..=512))]
-    turns: u32,
+    /// Optional turn cap per prompt for this invocation (default: until answered)
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+    turns: Option<u64>,
+    /// Preview tool inputs and results on stderr (may show private text; auto: terminal only)
+    #[arg(long, value_enum, default_value_t = activity::Details::Auto)]
+    tool_details: activity::Details,
     /// Maximum duration of a Bash command in seconds
     #[arg(long,default_value_t=120,value_parser=clap::value_parser!(u64).range(1..=600))]
     command_seconds: u64,
@@ -196,6 +203,8 @@ struct Session {
     usage: crate::stats::Usage,
     #[serde(default)]
     task_stats: crate::stats::Task,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plan: Option<workflow::Plan>,
 }
 
 fn write_json(dir: &Path, name: &str, value: &impl Serialize) -> Result<()> {
@@ -234,6 +243,7 @@ impl Session {
             compactions: 0,
             usage: Default::default(),
             task_stats: Default::default(),
+            plan: None,
         })
     }
 
@@ -295,6 +305,7 @@ impl Session {
             } else {
                 Some(Review::Baseline(self.project.clone()))
             };
+            self.start_plan();
             self.save(dir)?;
         }
         Ok(true)
@@ -308,44 +319,111 @@ impl Session {
         mut respond: impl AsyncFnMut(&Value) -> Result<api::Completion>,
     ) -> Result<String> {
         let mut guard = crate::agent::LoopGuard::default();
-        for turn in 1..=limits.turns {
+        if self.plan.is_none() && self.agent.coding_tools() {
+            self.start_plan();
+        }
+        let previous = self.turn_count();
+        self.prepare_plan(dir, shell, limits).await?;
+        let details = limits.tool_details.enabled();
+        loop {
+            // A resume gets a fresh optional allowance, not a fresh turn number.
+            let turn = self
+                .turn_count()
+                .checked_add(1)
+                .context("turn counter overflow")?;
+            let label = if let Some(cap) = limits.turns {
+                let used = turn - previous;
+                ensure!(
+                    used <= cap,
+                    "turn budget exhausted ({cap}); resume without --turns to continue until answered"
+                );
+                if previous == 0 {
+                    format!("Turn {turn}/{cap}")
+                } else {
+                    format!("Turn {turn} ({used}/{cap} this invocation)")
+                }
+            } else {
+                format!("Turn {turn}")
+            };
+            if let Some(text) = self.repair_stop() {
+                return self.complete(dir, text);
+            }
+            self.check_milestone(dir, shell, limits).await?;
+            let workflow = self
+                .plan
+                .as_ref()
+                .map(workflow::Plan::instructions)
+                .unwrap_or_default();
             let budget = limits.budget(self.agent.budget);
-            let response =
-                progress::watch(&format!("Turn {turn}/{} | model", limits.turns), async {
-                    let request = self.request(dir, budget, &mut respond).await?;
-                    respond(&request).await
-                })
-                .await?;
+            let response = progress::watch(&format!("{label} | model"), async {
+                let reserved = serde_json::to_vec(&workflow)?.len();
+                let mut request = self
+                    .request(dir, budget.saturating_sub(reserved), &mut respond)
+                    .await?;
+                if !workflow.is_empty() {
+                    let base = request["instructions"]
+                        .as_str()
+                        .context("missing instructions")?;
+                    request["instructions"] = json!(format!("{base}{workflow}"));
+                }
+                respond(&request).await
+            })
+            .await?;
             self.usage.record(&response.usage);
-            let (id, key, label, mut result) = match self.agent.accept(response.items)? {
+            let step = self.agent.accept(response.items)?;
+            if details && let Some(input) = activity::input(&step) {
+                eprintln!("  IN     {input}");
+            }
+            let denied = self.plan.as_ref().and_then(|plan| plan.rejected(&step));
+            let (id, key, label, mut result) = match step {
                 Step::Answer(text) => {
-                    self.agent
-                        .turns
-                        .push_back(vec![json!({"role":"assistant","content":text})]);
-                    self.active = None;
-                    self.completed += 1;
-                    self.answer_pending = true;
-                    self.save(dir)?;
-                    return Ok(text);
+                    let Some(text) = self.verify_answer(dir, shell, limits, text).await? else {
+                        continue;
+                    };
+                    return self.complete(dir, text);
                 }
                 Step::Bash { id, command } => {
-                    let result = progress::watch(
+                    let result = if let Some(rejection) = denied {
+                        eprintln!("Bash: rejected (read-only task)");
+                        rejection
+                    } else if self
+                        .plan
+                        .as_ref()
+                        .is_some_and(|p| p.mode == workflow::Mode::Verify)
+                    {
+                        progress::watch(
+                            &format!("Turn {turn} | disposable Bash"),
+                            shell.check(&command, &self.project, limits.command_seconds),
+                        )
+                        .await?
+                    } else {
+                        progress::watch(
                         &format!("Turn {turn} | Bash + snapshot"),
                         shell.code(&command, &mut self.project, limits.command_seconds, self.workspace.as_ref()),
                     )
                     .await
-                    .context("sandbox step failed; last checkpoint retained. For Docker issues run onetool doctor")?;
-                    (id, format!("bash:{}", command.trim()), "Bash", result)
+                    .context("sandbox step failed; last checkpoint retained. For Docker issues run onetool doctor")?
+                    };
+                    let key = if self.plan.is_some() {
+                        crate::agent::bash_key(&command)
+                    } else {
+                        format!("bash:{}", command.trim())
+                    };
+                    (id, key, "Bash", result)
                 }
                 Step::File { id, action } => {
                     let label = action.name();
                     let key = serde_json::to_string(&action)?;
-                    let result = progress::watch(
-                        &format!("Turn {turn} | {label}"),
-                        shell.file(&action, &mut self.project, self.workspace.as_ref()),
-                    )
-                    .await
-                    .context("sandbox file operation failed; last checkpoint retained")?;
+                    let result = if let Some(rejection) = denied {
+                        rejection
+                    } else {
+                        progress::watch(
+                            &format!("Turn {turn} | {label}"),
+                            shell.file(&action, &mut self.project, self.workspace.as_ref()),
+                        )
+                        .await
+                        .context("sandbox file operation failed; last checkpoint retained")?
+                    };
                     eprintln!(
                         "{label}: {} | {} B",
                         if result.success { "ok" } else { "rejected" },
@@ -354,6 +432,12 @@ impl Session {
                     (id, key, label, result)
                 }
             };
+            if details {
+                eprintln!("  OUT    {}", activity::output(label, &result.output));
+            }
+            if let Some(plan) = &mut self.plan {
+                plan.observe(&self.project, result.changed);
+            }
             self.task_stats.record_tool(result.success, label != "Bash");
             let stalled = guard.check(&key, &mut result);
             self.agent.result(id, result.output);
@@ -364,10 +448,6 @@ impl Session {
                 "{label} loop: three identical cycles without new output or snapshot changes; resume to try another approach"
             );
         }
-        bail!(
-            "turn budget exhausted ({}); resume to continue or raise --turns (maximum 512)",
-            limits.turns
-        )
     }
 }
 
@@ -432,6 +512,7 @@ impl Session {
             );
         }
         self.task_stats.report("answered", &self.usage);
+        self.report_outcome("delivered")?;
         Ok(())
     }
 
@@ -447,6 +528,7 @@ impl Session {
         self.publish(dir, out)?;
         while self.next(dir)? {
             let progress = progress::Prompt::start(name);
+            let mut pause = recovery_state::Pause::armed(dir);
             eprintln!(
                 "\nPROMPT   {}  |  {name}  |  {} queued",
                 self.completed + 1,
@@ -463,6 +545,7 @@ impl Session {
                 self.publish(dir, out).with_context(|| recovery(name))
             }
             .await;
+            pause.finish(result.as_ref().err());
             if let Err(error) = result {
                 let status = if self.answer_pending {
                     "delivery pending"
@@ -470,6 +553,7 @@ impl Session {
                     "paused"
                 };
                 self.task_stats.report(status, &self.usage);
+                self.report_outcome(status)?;
                 return Err(error);
             }
             progress.finish();
@@ -550,6 +634,7 @@ pub async fn run(
     if session.is_none() && queue.is_empty() {
         match repl::read(&name, &root, None).await? {
             repl::Event::Exit => return Ok(()),
+            repl::Event::Verify(_) => anyhow::bail!("no snapshot yet"),
             repl::Event::Tasks(tasks) => queue = tasks,
             repl::Event::Resume(next, saved) => {
                 name = next;
@@ -584,6 +669,7 @@ pub async fn run(
             );
         }
         fs::create_dir_all(&root)?;
+        state.start_plan();
         state.create(&dir)?;
         state
     };
@@ -623,6 +709,11 @@ pub async fn run(
         }
         match repl::read(&name, &root, Some(&session)).await? {
             repl::Event::Exit => break,
+            repl::Event::Verify(command) => {
+                if let Err(e) = session.manual_check(&dir, shell, &limits, &command).await {
+                    eprintln!("{e:#}");
+                }
+            }
             repl::Event::Tasks(tasks) => session.enqueue(tasks)?,
             repl::Event::Resume(next, saved) => {
                 name = next;

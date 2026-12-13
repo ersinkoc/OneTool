@@ -1,6 +1,20 @@
 # Changelog
 
-Releases follow [Semantic Versioning](https://semver.org/). Dates are in UTC.
+Notable changes by release. Versions follow [Semantic Versioning](https://semver.org/); dates are UTC. See [installation](docs/installation.md) for binaries and [the roadmap](roadmap.md) for planned work.
+
+## Unreleased
+
+### Added
+
+- Inspect recent tool calls locally with `/history [N]`. Control input and output previews with `--tool-details auto|on|off`. The default shows previews only on interactive stderr. Use `off` when sharing your screen.
+- Added a 97-turn loopback fixture covering checkpoints, capped resume and local history review.
+- Added saved four-tool workflows, read-only inspection, `/plan`, `/verify [COMMAND]`, offline Cargo and Python test selection, snapshot-specific results and bounded repair. Verification does not gate automatic sync.
+- `doctor` now reports project manifests, expected toolchains and likely offline dependency gaps. Equivalent simple Bash reads can trigger the existing no-progress guard.
+
+### Changed
+
+- Coding prompts no longer default to 96 turns. Use `--turns N` to cap each prompt for one invocation. Turn numbers continue on resume. Deadlines and repetition guards still apply. Longer tasks can use more quota. Disposable `run` limits are unchanged.
+- Split the README into a quick start and [CLI](docs/cli.md), [workspace](docs/workspace.md) and [runtime](docs/runtime.md) guides. Added [contribution](CONTRIBUTING.md) and [security reporting](SECURITY.md) guidance.
 
 ## [0.0.4](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.4) — 2026-12-13
 
@@ -12,11 +26,14 @@ Releases follow [Semantic Versioning](https://semver.org/). Dates are in UTC.
 - Inspect the last completed task with `/changes` and `/diff [PATH]`, without contacting the model or reading later host edits.
 - See per-command sandbox changes, task outcomes, session token totals and a live terminal timer.
 
-### Fixed and changed
+### Changed
+
+- Add OneTool to the user PATH after verified installation. Support the short PowerShell pipeline, Bash, Zsh, Fish and POSIX shell setup.
+
+### Fixed
 
 - Keep active model streams open beyond two minutes. Bound retries to three attempts within ten minutes and never execute a partial response.
 - Preserve the start and end of long Bash output, pause repeated cycles without progress and filter ignored build artifacts before copying file contents for sync.
-- Add OneTool to the user PATH after verified installation. Support the short PowerShell pipeline, Bash, Zsh, Fish and POSIX shell setup.
 
 ## [0.0.3](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.3) — 2026-12-13
 
@@ -26,15 +43,17 @@ Releases follow [Semantic Versioning](https://semver.org/). Dates are in UTC.
 - Follow model and Bash progress on stderr with elapsed time, exit codes, output sizes and recovery commands. The REPL shows the local context budget separately from provider token usage.
 - Use `/status` for session details, `/output list` for recent exit codes and `/output 2` to inspect the previous retained Bash result without rerunning it.
 - Exercise interrupted streams, resume, real Rust tests, synchronization and conflict recovery in a local CLI acceptance test with offline Docker.
+- Add `/last` to print the latest answer locally.
 
-### Fixed and changed
+### Changed
 
 - Default `cargo init` and `cargo new` to `--vcs none` inside coding containers so a generated `.gitignore` no longer blocks synchronization.
+- Report ignored Unix executable flag changes and document the existing permissions policy.
+
+### Fixed
 
 - Resume pending answer delivery before the next task, including sync retries from 0.0.2. Do not replay completed prompts.
-- Add `/last` to print the latest answer locally.
 - Release the newly created session name if the first checkpoint cannot be saved.
-- Report ignored Unix executable flag changes and document the existing permissions policy.
 
 ## [0.0.2](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.2) — 2026-12-13
 

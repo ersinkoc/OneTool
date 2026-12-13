@@ -24,6 +24,10 @@ pub struct Workspace {
 }
 
 impl Workspace {
+    pub fn baseline(&self) -> Option<&Project> {
+        self.before.as_ref()
+    }
+
     pub fn bind(cwd: &Path, account: &Path) -> Result<Self> {
         let root = cwd.canonicalize()?;
         let account = account.canonicalize()?;
@@ -64,7 +68,7 @@ impl Workspace {
 
     // A first-time user's account directory may not exist yet. Resolve its
     // parent without creating storage or changing the normal binding rules.
-    pub fn preview(cwd: &Path, account: &Path) -> Result<(usize, usize)> {
+    pub fn preview(cwd: &Path, account: &Path) -> Result<(Project, usize)> {
         let account = if metadata(account)?.is_some() {
             account.canonicalize()?
         } else {
@@ -76,7 +80,7 @@ impl Workspace {
         };
         let workspace = Self::bind_root(cwd.canonicalize()?, &account)?;
         let scan = workspace.scan()?;
-        Ok((scan.files.0.len(), scan.bytes))
+        Ok((scan.files, scan.bytes))
     }
 
     fn scan(&self) -> Result<Scan> {

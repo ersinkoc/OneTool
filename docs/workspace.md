@@ -1,0 +1,44 @@
+# Sync and recovery
+
+[Quick start](../README.md#quick-start) · [CLI reference](cli.md) · [Privacy](../SECURITY.md)
+
+`onetool` works in the current directory. `onetool --isolated` starts empty, not with a read-only project copy. For a disposable task with read-only input, use [`run --source`](cli.md#disposable-tasks).
+
+## Automatic synchronization
+
+1. Before each new prompt, Rust snapshots eligible files from the directory where you started OneTool, including uncommitted edits. This is not a Git checkout. A paused prompt keeps its original snapshot on resume.
+2. The tools share a private copy in `/work` inside offline Docker. The host project is never mounted. Changes are not visible in your editor during a command.
+3. After the final answer, Rust checks the entire change set against the original bytes and current files. It backs up the starting snapshot, then writes eligible additions and edits via temporary files in the destination directories. Unchanged files are not rewritten. The next prompt picks up edits you make between tasks.
+
+## Which files are included?
+
+Regular files with portable paths, up to 4,096 files and 8 MiB total. Project-local `.gitignore` and `.onetoolignore` files use Git-style patterns, including in subdirectories. An exclusion in either applies even to tracked files. Add private paths and large generated directories to `.onetoolignore` before starting. For example:
+
+```text
+local-data/
+*.sqlite
+/config/production.json
+```
+
+OneTool skips dotfiles and hidden directories (including `.git` and `.env`), symbolic links, Windows junctions, common build and dependency directories, and [sensitive filename patterns](../src/project/sync.rs). Hard-linked inputs are skipped on Unix and stop import on Windows; exclude them with `.onetoolignore`. These filters are not a secret scanner. Bash can print any imported file to the model. Never use a home directory, drive root or untrusted shared directory. Use version control and review edits before running them locally.
+
+**Rust projects:** Inside the coding sandbox, `cargo init` and `cargo new` default to `--vcs none`. This keeps Cargo from generating a `.gitignore` that would block synchronization. Manage Git in your local project.
+
+## Sandbox versus host
+
+**Sandbox changes.** When a coding command changes the `/work` snapshot, `SANDBOX` shows how many files it added, modified or removed, even if the command failed. These counts include executable-bit changes but exclude build directories such as `target/`. Only `Synced` confirms writes to your local project. Deletions are never published. In synced sessions, Rust checks new sandbox filenames against the same eligibility and nested ignore rules as host import before reading their contents. Excluded files stay in the current container only. Host publication still checks conflicts and protection rules. Isolated sessions keep their own export rules.
+
+**Checkpoints.** After each completed tool exchange, OneTool saves the result and file snapshot together. Only regular files under `/work` persist (8 MiB total, 4,096 files). Links, empty directories, `.git`, `target`, `node_modules`, `__pycache__` and `/tmp` are excluded. Put build artifacts in `target/`. Uncheckpointed edits from a cancelled command are lost.
+
+**Unix permissions:** Sync preserves the ordinary permission bits of existing files. It reports but does not apply changes to their executable flags. New executable files use mode `0700`, other new files `0600`. Export uses the saved project’s executable flags, so an exported copy can differ from the host.
+
+## Conflicts and recovery
+
+**When sync stops:** conflicting edits, missing originals, protected destinations, deletion, rename or emptying a nonempty file block publication and pause the queue. Writes are atomic per file, not across the whole batch. A late I/O error can leave some files applied. Avoid simultaneous writers during publication. Backups are pre-edit snapshots in `~/.onetool/sessions/session-NAME/before-N.json` (Base64 contents and executable flag per path).
+
+From the original directory, choose one of these paths:
+
+- **Retry publication** after resolving the cause: `onetool --resume NAME`. OneTool retries saved changes without repeating the completed prompt. After sync, it prints the pending answer before the next task. A crash before the delivery marker is saved can cause a repeat print.
+- **Preserve conflicting edits**: `onetool --resume NAME --export ../recovered`. Compare the exported sandbox with your project and merge manually. Use a new directory under an existing writable parent. Export does not advance the queue.
+
+Older unbound sessions and `--isolated` sessions never acquire a project binding.

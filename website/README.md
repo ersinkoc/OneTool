@@ -1,0 +1,48 @@
+# OneTool website
+
+Next.js App Router project. Use Node.js 22 LTS or newer and a full repository checkout. From the repository root:
+
+```sh
+cd website
+npm install
+npm run dev
+```
+
+Open http://localhost:3000. No API keys, ChatGPT account or Docker instance are needed. The terminal is a scripted example, not a live shell. The installer buttons copy text only.
+
+## GitHub Pages
+
+Target: `https://ersinkoc.github.io/onetool/`. GitHub determines the project path from the repository name. Check **Settings → Pages** for its exact spelling. If GitHub lists `/OneTool/`, the workflow uses that path, not an assumed lowercase alias. No repository is renamed.
+
+1. In GitHub **Settings → Pages → Build and deployment**, select **GitHub Actions**. The workflow does not modify repository settings.
+2. From the repository root install the workflow and check the production export:
+
+```sh
+npm --prefix website run setup:pages
+cd website
+npm ci
+npm run build:pages
+python scripts/check-pages.py
+cd ..
+```
+
+The setup command copies only `github-setup/templates/workflows/pages.yml` to `.github/workflows/pages.yml`. It refuses to overwrite a different workflow. Keep the two files in sync. The local export defaults to `/onetool/`; set `PAGES_BASE_PATH` to test a different project path. `npm start` is for the regular `npm run build` only.
+
+3. Review the intended files and commit both the workflow and website. Do not commit `website/out/`, `node_modules/`, `.next/`, `next-env.d.ts` or `*.tsbuildinfo`. Keep `package-lock.json` tracked. Merge to `main` and follow **Actions → Publish OneTool website**. Use **Run workflow** on `main` for a manual retry.
+
+The workflow reads the actual `base_path` from GitHub Pages, builds from the full checkout, validates the exported HTML links, and deploys only `website/out`. Updates to the website, documentation and release notes trigger a rebuild. No personal token or `gh-pages` branch is needed.
+
+## Local server checks
+
+```sh
+npm run typecheck
+npm run build
+npm start
+```
+
+## Maintenance
+
+- `app/library.ts` maps six guides and the changelog to static pages. Edit the original Markdown and rebuild. The first published `## [x.y.z](...)` heading in `CHANGELOG.md` supplies the homepage version; keep the newest release first. Keep installer commands in `app/controls.tsx` identical to the project README.
+- Check `/docs/installation`, `/docs/cli`, and `/changelog`. Press Ctrl/⌘ K, search for a heading, select it with the arrow keys and press Enter. Escape dismisses the dialog.
+- `app/signal.ts` creates the animated knot. Three.js loads in the browser after the static illustration. `public/loop.svg` remains visible when WebGL is unavailable. Fonts are bundled locally.
+- Smoke test desktop and mobile layouts, keyboard navigation, reduced motion, pausing and replaying the simulation, and switching between installer commands. Clipboard access requires HTTPS or localhost.

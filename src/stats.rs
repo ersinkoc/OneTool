@@ -73,6 +73,10 @@ pub struct Task {
 }
 
 impl Task {
+    pub fn calls(&self) -> u64 {
+        self.calls
+    }
+
     pub fn record(&mut self, success: bool) {
         self.record_tool(success, false);
     }

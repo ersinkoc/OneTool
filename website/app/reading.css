@@ -1,0 +1,66 @@
+/* Search is shared by the landing page and the reference. */
+.trigger,.query,.palette a,.more { display: flex; align-items: center; justify-content: space-between }
+.trigger { padding: 8px 10px; gap: 12px; border-radius: 8px; border: 1px solid #393e3a; color: var(--sub) }
+kbd,.query button,.more { font: 13px var(--mono) }
+body:has(.palette[open]) { overflow: hidden }
+.palette { width: min(94%,610px); max-width: 94%; margin: 14vh auto auto; padding: 0; background: #101310; color: var(--paper); border: 1px solid #3b4338; border-radius: 16px; box-shadow: 0 32px 125px #000b }
+.palette[open] { animation: enter .2s ease-out }
+.palette::backdrop { background: #050605b8; backdrop-filter: blur(7px) }
+.query { border-bottom: 1px solid var(--line); padding: 14px 18px; gap: 10px }
+.query input { flex: 1; background: transparent; padding: 6px; min-width: 0; color: var(--paper); border: none; font: inherit }
+.query input:focus { outline: none }
+.query:focus-within { border-color: #708651 }
+.query button { padding: 5px 8px; background: #242a23; border-radius: 6px }
+.palette a { gap: 14px; padding: 13px 15px; border-radius: 8px; font-size: 15px }
+.palette small { font: 11px var(--mono); color: var(--sub); text-align: right }
+.palette a[aria-selected=true] { color: var(--lime); background: #202b18 }
+.palette a:hover { background: #292e28 }
+.palette p { padding: 10px 24px 24px }
+#results { overflow: auto; max-height: 51dvh; padding: 9px; overscroll-behavior: contain }
+.reader { display: grid; grid-template-columns: 220px minmax(0,800px); gap: clamp(40px,7vw,125px); padding: 75px 0 110px; justify-content: center }
+.reader aside { position: sticky; top: 28px; align-self: start; max-height: calc(100dvh - 56px); overflow: auto }
+.reader .label { font-size: 11px; margin-bottom: 14px }
+.reader aside a { display: block; color: var(--sub); padding: 8px 12px; border-radius: 6px; font-size: 14px }
+.reader aside a[aria-current],.reader aside a:hover { color: var(--lime); background: #1b2216 }
+.contents { border-top: 1px solid var(--line); margin-top: 26px; padding-top: 26px }
+.contents a { font-size: 13px !important }
+.prose { min-width: 0; line-height: 1.8; overflow-wrap: anywhere; color: #b6bfb8 }
+.prose :is(h1,h2,h3,strong) { color: var(--paper) }
+.prose h1 { font-size: clamp(40px,4.4vw,70px); letter-spacing: -.06em; line-height: 1.08; margin-bottom: 26px }
+.prose h2 { font-size: clamp(26px,2.4vw,36px); letter-spacing: -.04em; line-height: 1.25; padding-top: 38px; border-top: 1px solid var(--line); margin: 50px 0 18px; scroll-margin-top: 12px }
+.prose h2:target { border-color: var(--lime) }
+.prose h3 { font-weight: 560; margin: 28px 0 10px }
+.prose p { margin: 16px 0; max-width: none; font-size: inherit; line-height: inherit; color: inherit; text-wrap: wrap }
+.prose a { color: var(--lime); text-decoration: none }
+.prose a:hover { text-decoration: underline; text-underline-offset: 4px }
+.prose .anchor { font: .7em var(--mono); margin-left: .55em; color: #788674 }
+.prose h2:hover .anchor { color: var(--lime) }
+.prose ul,.prose ol { padding-left: 1.25em }
+.prose li { padding-left: .3em; margin: 9px 0 }
+.prose li::marker { color: #a4d16b }
+.prose code { font-size: .88em; background: #1a201b; padding: .12em .3em; border-radius: 4px }
+.prose pre,.table-wrap { overflow: auto; background: #101410; border-radius: 10px; border: 1px solid var(--line); margin-block: 24px }
+.prose pre { padding: 20px; line-height: 1.6 }
+.prose pre code { color: var(--lime); padding: 0; background: none }
+.prose table { width: 100%; text-align: left; font-size: 14px; border-collapse: collapse }
+.prose th,.prose td { padding: 13px 16px; min-width: 135px; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: normal }
+.prose th { background: #192017; color: var(--paper) }
+.prose tr:last-child td { border: none }
+.more { margin-top: 55px; border-top: 1px solid var(--line); padding: 26px 0 }
+@supports (animation-timeline: scroll()) {
+  .reader::before { content: ''; position: fixed; inset: 0 0 auto; z-index: 8; height: 2px; background: var(--lime); transform-origin: left; animation: progress linear both; animation-timeline: scroll(root) }
+  @keyframes progress { from { transform: scaleX(0) } to { transform: scaleX(1) } }
+}
+@media (max-width: 920px) {
+  .trigger kbd { display: none }
+  .reader { grid-template-columns: minmax(0,1fr); gap: 42px; padding-block: 34px 65px }
+  .reader aside { position: static; max-height: none; overflow: visible }
+  .contents { display: none }
+  .guide-list { display: flex; flex-wrap: wrap; gap: 7px }
+  .reader aside a { font-size: 13px; padding: 6px 9px; background: #131713 }
+  .prose { font-size: 15px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .palette[open] { animation: none }
+  .reader::before { display: none }
+}

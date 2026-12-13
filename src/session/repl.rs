@@ -12,9 +12,12 @@ const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /sessions      List saved session names
   /resume NAME   Switch to a checkpoint and continue unfinished tasks
   /last          Print the last completed answer again
+  /plan          Show saved workflow, criteria and checks
+  /verify [CMD]  Run offline checks or a Bash command on a disposable snapshot copy
   /changes       List files changed by the last task
   /diff [PATH]   Preview the last task's edits (may show private text)
   /status        Show model, sync mode, context and task counts
+  /history [N]   Recent tool inputs, or input and result N (newest first; may be private)
   /output list   List recent Bash exit codes, newest first
   /output [N]    Preview result N (default 1, newest; may be private)
   /tasks FILE    Run a UTF-8 prompt list (separate tasks with --- lines)
@@ -36,7 +39,7 @@ pub(super) fn welcome(cwd: &Path, sync: bool) {
     } else {
         eprintln!("PROJECT  Isolated  |  /export saves a copy");
     }
-    eprintln!("\n/status   /output list   /help   /exit\n");
+    eprintln!("\n/status   /history   /output list   /help   /exit\n");
 }
 
 fn context(session: &Session) -> Result<String> {
@@ -96,6 +99,7 @@ fn show_output(session: Option<&Session>, arg: &str, out: &mut impl Write) -> Re
 
 pub(super) enum Event {
     Tasks(VecDeque<String>),
+    Verify(String),
     Resume(String, Box<Session>),
     Exit,
 }
@@ -109,6 +113,11 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
         ("", _) => (),
         ("/exit" | "/quit", "") => return Ok(Some(Event::Exit)),
         ("/help", "") => eprintln!("{HELP}"),
+        ("/plan", "") => session.context("No task yet.")?.show_plan()?,
+        ("/verify", command) => {
+            session.context("No snapshot yet. Submit a task first.")?;
+            return Ok(Some(Event::Verify(command.to_owned())));
+        }
         ("/last", "") => session
             .context("no completed answer yet")?
             .print_last(&mut io::stdout())?,
@@ -151,6 +160,7 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
             let preview = (cmd == "/diff").then_some(arg);
             eprint!("{}", review.render(&saved.project, preview)?);
         }
+        ("/history", arg) => super::activity::history(session, arg, &mut io::stderr())?,
         ("/output", arg) => show_output(session, arg, &mut io::stderr())?,
         ("/sessions", "") => {
             let mut names = Vec::new();

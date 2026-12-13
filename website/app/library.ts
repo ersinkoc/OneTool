@@ -1,0 +1,62 @@
+import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
+import { sitePath, source, type Destination } from './project';
+
+// Only these repository files become public pages. Route input is never a filename.
+const entries = [
+  ['installation', 'Installation', 'docs/installation.md'],
+  ['cli', 'CLI reference', 'docs/cli.md'],
+  ['workspace', 'Sync & recovery', 'docs/workspace.md'],
+  ['runtime', 'Runtime limits', 'docs/runtime.md'],
+  ['security', 'Security & privacy', 'SECURITY.md'],
+  ['contributing', 'Contributing', 'CONTRIBUTING.md'],
+  ['changelog', 'Changelog', 'CHANGELOG.md'],
+];
+
+function sections(text: string) {
+  const result: { id: string; name: string; line: number }[] = [];
+  let fenced = false;
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (line.startsWith('```')) fenced = !fenced;
+    if (fenced || !line.startsWith('## ')) return;
+    const name = line.slice(3).replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replaceAll('`','').trim();
+    const version = name.match(/^(\d+\.\d+\.\d+)\b/);
+    const id = version ? `v${version[1]}` : name.toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-');
+    result.push({ name, id, line: index + 1 });
+  });
+  return result;
+}
+
+export const library = entries.map(([slug, title, file]) => {
+  const text = readFileSync(`../${file}`, 'utf8');
+  return { slug, title, file, text, sections: sections(text),
+    href: sitePath(slug === 'changelog' ? '/changelog/' : `/docs/${slug}/`) };
+});
+export type Guide = (typeof library)[number];
+
+export function release() {
+  const latest = library.find(g => g.slug === 'changelog')?.sections.find(s => /^v\d/.test(s.id));
+  if (!latest) throw new Error('No published release in CHANGELOG.md');
+  return latest.id.slice(1);
+}
+
+export function destinations(): Destination[] {
+  return [
+    { name: 'Home', group: 'OneTool', href: sitePath('/') },
+    { name: 'Interactive demo', group: 'OneTool', href: sitePath('/#demo') },
+    { name: 'Install OneTool', group: 'OneTool', href: sitePath('/#install') },
+    ...library.flatMap(g => [
+      { name: g.title, group: 'Reference', href: g.href },
+      ...g.sections.map(s => ({ name: s.name, group: g.title, href: `${g.href}#${s.id}` })),
+    ]),
+  ];
+}
+
+export function linkFor(file: string, href: string) {
+  if (href.startsWith('/') && !href.startsWith('//')) return sitePath(href);
+  if (!href || /^(https?:|mailto:|#|\/)/i.test(href)) return href;
+  const [relative, hash] = href.split('#');
+  const path = posix.join(posix.dirname(file), relative);
+  const guide = library.find(g => g.file === path);
+  return (guide?.href ?? `${source}/${path}`) + (hash ? `#${hash}` : '');
+}
