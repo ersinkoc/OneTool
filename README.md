@@ -1,10 +1,10 @@
 # OneTool
 
-OneTool is a Rust coding agent for the terminal. New sessions in the source build use **four tools in one offline Docker workspace**: `bash`, `read_file`, `search` and `apply_patch`. The published v0.0.3 binary, older Bash-only sessions and disposable `run` use Bash alone. You can continue at the prompt, queue tasks from a file, or reopen a saved project later.
+OneTool is a Rust coding agent for the terminal. New sessions use **four tools in one offline Docker workspace**: `bash`, `read_file`, `search` and `apply_patch`. Older Bash-only sessions and disposable `run` use Bash alone. You can continue at the prompt, queue tasks from a file, or reopen a saved project later.
 
-**OneTool 0.0.3** adds `onetool doctor`, live progress and Bash output history. Resume recovers pending answers, and `/last` displays the latest answer again. New sessions update eligible files in the current directory. Use `--isolated` to try the agent without writing back to your project.
+**OneTool 0.0.4** keeps long model responses streaming, preserves the end of test logs and shows the last task’s edits with `/changes` and `/diff`. New sessions update eligible files in the current directory. Use `--isolated` to try the agent without writing back to your project.
 
-[Quick start](#quick-start) · [Task lists](#task-lists) · [Install v0.0.3](#install-v003) · [Model contract](#model-contract) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[Quick start](#quick-start) · [Task lists](#task-lists) · [Install v0.0.4](#install-v004) · [Model contract](#model-contract) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
 
 ## Quick start
 
@@ -28,7 +28,7 @@ irm https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1 | iex
 sh -c 'installer=$(curl -qfsSL https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.sh) && sh -c "$installer"'
 ```
 
-Check `onetool --version` for `onetool 0.0.3`, then [start a project](#start-a-project). To try the prompt without syncing files, use `onetool --isolated`. Type `/help` or `/exit` at the prompt.
+Check `onetool --version` for `onetool 0.0.4`, then [start a project](#start-a-project). To try the prompt without syncing files, use `onetool --isolated`. Type `/help` or `/exit` at the prompt.
 
 ### Build from source
 
@@ -105,7 +105,7 @@ Resume from the original directory with `onetool --resume NAME`. After a publica
 
 ### Following a task
 
-Progress goes to stderr, leaving stdout for answers. Each model and tool step shows its turn and elapsed time. The source build updates one timer line in a terminal; redirected logs and `TERM=dumb` use plain lines every five seconds. Set `NO_COLOR` to disable accents. The Bash exit code comes from Docker. A failed command goes back to the model for repair; it does not by itself end the prompt. The Bash summary gives stdout and stderr byte counts and marks truncated streams. It does not echo scripts or command output. Use `/output` locally for the first 6 and last 14 lines of longer retained results, limited to 96 characters per line. Compaction may remove older results.
+Progress goes to stderr, leaving stdout for answers. Each model and tool step shows its turn and elapsed time. OneTool updates one timer line in a terminal; redirected logs and `TERM=dumb` use plain lines every five seconds. Set `NO_COLOR` to disable accents. The Bash exit code comes from Docker. A failed command goes back to the model for repair; it does not by itself end the prompt. The Bash summary gives stdout and stderr byte counts and marks truncated streams. It does not echo scripts or command output. Use `/output` locally for the first 6 and last 14 lines of longer retained results, limited to 96 characters per line. Compaction may remove older results.
 
 `CONTEXT` measures the assembled request in KiB against the local byte budget. The meter flags the 80% compaction threshold; a reopened session shows its size without a percentage until model selection. `TOKENS` shows only the counts reported for each response; cached input and reasoning output are subsets, not extra tokens.
 
@@ -128,7 +128,7 @@ If a prompt pauses, fix the reported issue and run the printed `onetool --resume
 | `/export DIR` | Copy saved project files without overwriting an existing directory. |
 | `/exit` or EOF | Leave the prompt. Saved work remains available. |
 
-In the source build, `/changes` and `/diff` compare the last completed task’s starting snapshot with its final sandbox files, including in isolated sessions. They do not read the live project or Git history. Later host edits are not part of this comparison. The checkpoint retains changed originals and added paths until the next task; older sessions without a baseline need a new task first. Both commands limit each preview to 120 lines and 16 KiB, including any truncation notice. They replace terminal control characters. `/diff` shows sizes instead of contents for binary files and text files larger than 256 KiB.
+`/changes` and `/diff` compare the last completed task’s starting snapshot with its final sandbox files, including in isolated sessions. They do not read the live project or Git history. Later host edits are not part of this comparison. The checkpoint retains changed originals and added paths until the next task; older sessions without a baseline need a new task first. Both commands limit each preview to 120 lines and 16 KiB, including any truncation notice. They replace terminal control characters. `/diff` shows sizes instead of contents for binary files and text files larger than 256 KiB.
 
 These are local controls, not tools for the model. Enter paths with spaces **without quotes** here. To send a prompt beginning with `/`, type `//` instead.
 
@@ -197,9 +197,9 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 
 **Sandbox.** Bash runs as a non-root user in offline Docker, never on the host. There are no writable host mounts or online package downloads. Every call starts a new shell: files survive between calls, shell variables do not. Each coding prompt gets a fresh container when a tool is first needed. All four tools share its working files.
 
-**Model streams (source build).** A response can keep streaming past two minutes. Reads time out after 40 seconds without data; one model call has a ten-minute total limit including backoff. Connection failures, interrupted streams and HTTP 408, 429 or 5xx responses allow up to three attempts total. Retrying sends the same model input again and may consume additional tokens. It does not rerun Bash. Only a validated completion can trigger a command. If the prompt pauses, run `onetool --resume NAME -i` from the original directory. `--command-seconds` controls Bash, not the model.
+**Model streams.** A response can keep streaming past two minutes. Reads time out after 40 seconds without data; one model call has a ten-minute total limit including backoff. Connection failures, interrupted streams and HTTP 408, 429 or 5xx responses allow up to three attempts total. Retrying sends the same model input again and may consume additional tokens. It does not rerun Bash. Only a validated completion can trigger a command. If the prompt pauses, run `onetool --resume NAME -i` from the original directory. `--command-seconds` controls Bash, not the model.
 
-**Sandbox changes (source build).** When a coding command changes the `/work` snapshot, `SANDBOX` shows how many files it added, modified or removed, even if the command failed. These counts include executable-bit changes but exclude build directories such as `target/`. Only `Synced` confirms writes to your local project. Deletions are never published. In synced sessions, Rust checks new sandbox filenames against the same eligibility and nested ignore rules as host import before reading their contents. Excluded files stay in the current container only. Host publication still checks conflicts and protection rules. Isolated sessions keep their own export rules.
+**Sandbox changes.** When a coding command changes the `/work` snapshot, `SANDBOX` shows how many files it added, modified or removed, even if the command failed. These counts include executable-bit changes but exclude build directories such as `target/`. Only `Synced` confirms writes to your local project. Deletions are never published. In synced sessions, Rust checks new sandbox filenames against the same eligibility and nested ignore rules as host import before reading their contents. Excluded files stay in the current container only. Host publication still checks conflicts and protection rules. Isolated sessions keep their own export rules.
 
 **Checkpoints.** After each completed tool exchange, OneTool saves the result and file snapshot together. Only regular files under `/work` persist (8 MiB total, 4,096 files). Links, empty directories, `.git`, `target`, `node_modules`, `__pycache__` and `/tmp` are excluded. Put build artifacts in `target/`. Uncheckpointed edits from a cancelled command are lost.
 
@@ -209,15 +209,15 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 
 **Compaction and caching.** A separate tool-free model request summarizes older session history. OneTool keeps the original goal, current task and recent complete exchanges that fit. Earlier history is archived locally. Summaries can lose detail and use plan quota. A stable request prefix helps OpenAI reuse input tokens; `cached=0` is normal. OneTool never reuses cached Bash results.
 
-**Limits.** Set `--turns` (1–512), `--command-seconds` (1–600) or `--context-kib` (64–2048, optional) per coding invocation. Repeat custom limits when resuming. An invalid summary or exhausted budget pauses the session. In the source build, OneTool compares recent cycles of one to three tool calls and their captured results. It warns on the second identical cycle and stops on the third. A changed project snapshot clears the cycle history. The guard starts fresh on resume; disposable runs compare command results only.
+**Limits.** Set `--turns` (1–512), `--command-seconds` (1–600) or `--context-kib` (64–2048, optional) per coding invocation. Repeat custom limits when resuming. An invalid summary or exhausted budget pauses the session. OneTool compares recent cycles of one to three tool calls and their captured results. It warns on the second identical cycle and stops on the third. A changed project snapshot clears the cycle history. The guard starts fresh on resume; disposable runs compare command results only.
 
-**Results and totals (source build).** `RESULT` reports the current task's tool calls and failures. `answered` means the answer was delivered, not that tests passed. A paused task retains its last checkpoint; `delivery pending` means a saved answer needs publication or output recovery. Disposable runs cannot be resumed. `TOTAL` and `/status` count reported input plus output across the session, including compaction. Cached and reasoning counts are subsets. Totals persist at checkpoints, start with this build for older sessions and exclude interrupted streams without a completion. They are not a billing estimate.
+**Results and totals.** `RESULT` reports the current task's tool calls and failures. `answered` means the answer was delivered, not that tests passed. A paused task retains its last checkpoint; `delivery pending` means a saved answer needs publication or output recovery. Disposable runs cannot be resumed. `TOTAL` and `/status` count reported input plus output across the session, including compaction. Cached and reasoning counts are subsets. Totals persist at checkpoints, start with this build for older sessions and exclude interrupted streams without a completion. They are not a billing estimate.
 
 **Privacy.** Prompts and tool results go to OpenAI. Bash can print anything it can read, so never share secrets. Credentials in `~/.onetool/session.json` and project checkpoints and archives in `~/.onetool/sessions/session-NAME/` are unencrypted. Keep these files private. Logging out does not delete projects.
 
 ## Model contract
 
-In the source build, new coding sessions use four strict functions in the same `shell` namespace. Only one call per completed response is allowed (`parallel_tool_calls: false`). Unknown fields, invalid arguments and reused call IDs are rejected before execution. Existing Bash-only checkpoints keep their saved tools; `run` remains Bash-only.
+New coding sessions use four strict functions in the same `shell` namespace. Only one call per completed response is allowed (`parallel_tool_calls: false`). Unknown fields, invalid arguments and reused call IDs are rejected before execution. Existing Bash-only checkpoints keep their saved tools; `run` remains Bash-only.
 
 | Function | Required arguments | Behavior |
 |---|---|---|
@@ -227,7 +227,8 @@ In the source build, new coding sessions use four strict functions in the same `
 | `apply_patch` | `path`, `old_text`, `new_text` | Replace one unique exact match in an existing UTF-8 file (8 KiB per text). Missing, stale or ambiguous anchors return an error without editing. |
 
 File tools operate on eligible checkpointed files in the sandbox, not the host. Paths are relative to `/work` and use forward slashes. Links are not followed. File tool replies are bounded to 8 KiB. Reads and searches do not edit files. Successful patches use the same snapshot and guarded publication path as Bash. `/output` shows Bash history only.
- On Windows, PowerShell starts the CLI; the model still runs Bash inside offline Linux Docker, never the host shell. In the source build, stdout and stderr each retain up to 8 KiB of original bytes. For longer output, OneTool keeps the first and last 4 KiB and reports the omitted byte count so test summaries remain visible.
+
+On Windows, PowerShell starts the CLI; the model still runs Bash inside offline Linux Docker, never the host shell. Stdout and stderr each retain up to 8 KiB of original bytes. For longer output, OneTool keeps the first and last 4 KiB and reports the omitted byte count so test summaries remain visible.
 
 **Coding instructions** ([source](src/session.rs)):
 
@@ -263,9 +264,9 @@ The complete `run` tools array follows. New coding sessions extend this namespac
 ]
 ```
 
-## Install v0.0.3
+## Install v0.0.4
 
-Use the installer for your platform or download a binary and `SHA256SUMS` from the [GitHub release](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.3). No Rust toolchain is required.
+Use the installer for your platform or download a binary and `SHA256SUMS` from the [GitHub release](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.4). No Rust toolchain is required.
 
 | Platform | Architecture | Installer requirements |
 | --- | --- | --- |
@@ -277,7 +278,7 @@ Use the [one-command installers](#use-the-release) or, if you already cloned the
 
 **Offline install:** Place the matching binary and `SHA256SUMS` beside the installer, then run `.\install.ps1 -ReleaseDir .` or `sh install.sh '' .`. To choose another directory, use `-InstallDir DIR` or pass `DIR` as the first argument to the shell script.
 
-The original v0.0.3 release scripts ([Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.0.3/install.ps1), [Unix](https://github.com/ersinkoc/OneTool/releases/download/v0.0.3/install.sh)) predate automatic PATH setup. Use the [GitHub commands above](#use-the-release) instead.
+For a version-pinned install, download the v0.0.4 script for [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.0.4/install.ps1) or [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.0.4/install.sh). Both configure PATH.
 
 Installers check `SHA256SUMS` and `--version` before replacement. Checksums detect corruption, not publisher identity. Binaries are not publisher-signed or notarized. On mismatch, stop and download a fresh copy. Do not bypass local security controls.
 
@@ -286,7 +287,7 @@ Installers check `SHA256SUMS` and `--version` before replacement. Checksums dete
 | Symptom | What to check |
 | --- | --- |
 | `onetool` not found | Open a new terminal or rerun the [installer](#use-the-release). |
-| No prompt or `--resume` option | Check `--version` using the full executable path. The v0.0.1 release has no coding sessions. Use the 0.0.3 binary. |
+| No prompt or `--resume` option | Check `--version` using the full executable path. The v0.0.1 release has no coding sessions. Use the 0.0.4 binary. |
 | Docker won't start | `docker info --format '{{.OSType}}'` should print `linux`. Check Docker Desktop file sharing for your temporary directory. |
 | Login expired | Close the active prompt, then run `onetool login` again. |
 | Export failed | Choose a new path under an existing writable parent. Export again from the checkpoint. |
