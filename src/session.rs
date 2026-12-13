@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::{
     collections::VecDeque,
     fs,
-    io::{self, Read, Write},
+    io::{Read, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -38,6 +38,60 @@ pub struct Options {
     /// Reopen the last saved checkpoint and continue unfinished work
     #[arg(long)]
     resume: bool,
+    /// A single prompt; omit to enter interactive mode
+    prompt: Option<String>,
+    #[command(flatten)]
+    input: Input,
+}
+
+#[derive(clap::Args)]
+pub struct Quick {
+    /// Name the new project (default: generated and printed)
+    #[arg(long, conflicts_with = "resume")]
+    name: Option<String>,
+    /// Continue a saved project, including any unfinished queue
+    #[arg(long, value_name = "NAME")]
+    resume: Option<String>,
+    /// A single quoted task; omit to enter interactive mode
+    #[arg(value_parser = quick_prompt)]
+    prompt: Option<String>,
+    #[command(flatten)]
+    input: Input,
+}
+
+// With root options present, clap otherwise treats e.g. `--name demo logout`
+// as a task to send to the provider rather than a misplaced command.
+fn quick_prompt(text: &str) -> Result<String> {
+    use clap::Subcommand;
+    ensure!(
+        !crate::Action::has_subcommand(text),
+        "put the subcommand before its options"
+    );
+    validate(text)?;
+    Ok(text.to_owned())
+}
+
+impl From<Quick> for Options {
+    fn from(quick: Quick) -> Self {
+        let resume = quick.resume.is_some();
+        let name = quick
+            .resume
+            .or(quick.name)
+            .unwrap_or_else(|| format!("work-{:08x}", uuid::Uuid::new_v4().as_fields().0));
+        Self {
+            name,
+            resume,
+            prompt: quick.prompt,
+            input: quick.input,
+        }
+    }
+}
+
+#[derive(clap::Args)]
+struct Input {
+    /// Stay at the prompt after the initial task or queue. Use /export there.
+    #[arg(short, long, conflicts_with = "export")]
+    interactive: bool,
     /// UTF-8 prompt chain separated by lines containing only ---
     #[arg(long, conflicts_with = "prompt")]
     file: Option<PathBuf>,
@@ -50,8 +104,6 @@ pub struct Options {
     /// Reasoning effort for a new session
     #[arg(short,long,conflicts_with="resume",value_parser=["none","minimal","low","medium","high","xhigh"])]
     effort: Option<String>,
-    /// A single prompt; omit to enter interactive mode
-    prompt: Option<String>,
     #[command(flatten)]
     limits: Limits,
 }
@@ -230,31 +282,53 @@ impl Session {
     }
 }
 
-async fn interactive() -> Result<Option<String>> {
-    loop {
-        eprint!("onetool> ");
-        io::stderr().flush()?;
-        // Blocking stdin must not prevent Ctrl+C or the session deadline.
-        let (send, recv) = tokio::sync::oneshot::channel();
-        std::thread::spawn(move || {
-            let mut line = String::new();
-            use std::io::BufRead;
-            let result = io::stdin()
-                .lock()
-                .take(16387)
-                .read_line(&mut line)
-                .map(|size| (size, line));
-            let _ = send.send(result);
-        });
-        let (size, line) = recv.await??;
-        ensure!(size < 16387, "interactive input exceeds 16384 bytes");
-        if size == 0 || line.trim() == "/exit" {
-            return Ok(None);
+mod repl;
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
+impl Session {
+    fn enqueue(&mut self, queue: VecDeque<String>) -> Result<()> {
+        ensure!(
+            self.active.is_none() && self.pending.is_empty(),
+            "unfinished chain; resume without another prompt first"
+        );
+        self.pending = queue;
+        Ok(())
+    }
+
+    async fn drain(
+        &mut self,
+        name: &str,
+        dir: &Path,
+        shell: &mut Shell,
+        limits: &Limits,
+        mut respond: impl AsyncFnMut(&Value) -> Result<Vec<Value>>,
+    ) -> Result<()> {
+        while self.next(dir)? {
+            eprintln!(
+                "session={name} prompt={} queued={}",
+                self.completed + 1,
+                self.pending.len()
+            );
+            let text = timeout(
+                Duration::from_secs(3600),
+                self.task(dir, shell, limits, &mut respond),
+            )
+            .await
+            .context("prompt deadline reached; resume to continue")??;
+            shell.close().await?;
+            println!(
+                "{}",
+                text.replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "")
+            );
         }
-        if !line.trim().is_empty() {
-            validate(line.trim())?;
-            return Ok(Some(line.trim().into()));
-        }
+        Ok(())
     }
 }
 
@@ -265,57 +339,73 @@ pub async fn run(
     shell: &mut Shell,
 ) -> Result<()> {
     let Options {
-        name,
+        mut name,
         resume,
+        prompt,
+        input,
+    } = options;
+    let Input {
+        interactive,
         file,
         export,
         model,
         effort,
-        prompt,
         limits,
-    } = options;
-    ensure!(
-        !name.is_empty()
-            && name.len() <= 64
-            && name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')),
-        "invalid session name"
-    );
-    let dir = login.session_root().join(format!("session-{name}"));
-    let chat = file.is_none() && prompt.is_none() && export.is_none();
+    } = input;
+    ensure!(valid_name(&name), "invalid session name");
+    let root = login.session_root();
+    let mut dir = root.join(format!("session-{name}"));
     let mut queue = if let Some(path) = file {
         chain(&path)?
     } else {
         prompt.into_iter().collect()
     };
     let mut session = if resume {
-        let mut saved = Session::load(&dir)?;
+        let saved = Session::load(&dir)?;
         if queue.is_empty()
             && let Some(dest) = &export
         {
             return saved.project.export(dest);
         }
-        if !queue.is_empty() {
-            ensure!(
-                saved.active.is_none() && saved.pending.is_empty(),
-                "unfinished chain; resume without another prompt first"
-            );
-            saved.pending = queue;
-        }
-        saved
+        Some(saved)
     } else {
         ensure!(
             !dir.try_exists()?,
-            "session exists; use --resume or choose another name"
+            "session exists; use --resume {name} or choose another name"
         );
-        if queue.is_empty() {
-            ensure!(chat, "start with a prompt or --file before exporting");
-            let Some(first) = interactive().await? else {
-                return Ok(());
-            };
-            queue.push_back(first);
+        ensure!(
+            !queue.is_empty() || export.is_none(),
+            "start with a prompt or --file before exporting"
+        );
+        None
+    };
+    // Preserve unattended resume: a paused chain exits after draining unless -i was given.
+    let chat = interactive
+        || (queue.is_empty()
+            && session
+                .as_ref()
+                .is_none_or(|s| s.active.is_none() && s.pending.is_empty()));
+    if chat {
+        eprintln!("OneTool | Bash in offline Docker | /help for commands | /exit to quit");
+    }
+    // No model lookup or new checkpoint until the user actually submits a task.
+    if session.is_none() && queue.is_empty() {
+        match repl::read(&name, &root, None).await? {
+            repl::Event::Exit => return Ok(()),
+            repl::Event::Tasks(tasks) => queue = tasks,
+            repl::Event::Resume(next, saved) => {
+                name = next;
+                dir = root.join(format!("session-{name}"));
+                session = Some(*saved);
+            }
         }
+    }
+    let mut session = if let Some(mut saved) = session {
+        if !queue.is_empty() {
+            saved.enqueue(queue)?;
+        }
+        saved
+    } else {
         let bearer = login.access(http).await?;
         let model = match model {
             Some(m) if api::valid_slug(&m) => m,
@@ -327,42 +417,30 @@ pub async fn run(
                 .context("no available ChatGPT models")?,
         };
         let state = Session::new(model, effort, queue)?;
-        fs::create_dir_all(login.session_root())?;
+        fs::create_dir_all(&root)?;
         fs::create_dir(&dir)?;
         state.save(&dir)?;
         state
     };
-    let continue_chat =
-        chat && (!resume || (session.active.is_none() && session.pending.is_empty()));
     loop {
-        if !session.next(&dir)? {
-            if !continue_chat {
-                break;
-            }
-            let Some(prompt) = interactive().await? else {
-                break;
-            };
-            session.pending.push_back(prompt);
-            continue;
-        }
-        eprintln!(
-            "session={name} prompt={} queued={}",
-            session.completed + 1,
-            session.pending.len()
-        );
-        let text = timeout(
-            Duration::from_secs(3600),
-            session.task(&dir, shell, &limits, async |request| {
+        eprintln!("Continue later: onetool --resume {name}");
+        session
+            .drain(&name, &dir, shell, &limits, async |request| {
                 api::respond(http, login.access(http).await?, request).await
-            }),
-        )
-        .await
-        .context("prompt deadline reached; resume to continue")??;
-        shell.close().await?;
-        println!(
-            "{}",
-            text.replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "")
-        );
+            })
+            .await?;
+        if !chat {
+            break;
+        }
+        match repl::read(&name, &root, Some(&session)).await? {
+            repl::Event::Exit => break,
+            repl::Event::Tasks(tasks) => session.enqueue(tasks)?,
+            repl::Event::Resume(next, saved) => {
+                name = next;
+                dir = root.join(format!("session-{name}"));
+                session = *saved;
+            }
+        }
     }
     if let Some(dest) = export {
         session.project.export(&dest)?;

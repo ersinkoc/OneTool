@@ -4,6 +4,7 @@ Releases follow [Semantic Versioning](https://semver.org/). Dates are in UTC.
 
 ## Unreleased
 
+- Open a coding prompt with `onetool`, start from a quoted task or `--file`, and use `-i` for follow-ups. List, resume and export saved projects from the prompt.
 - Add named coding sessions with interactive and file-based prompt chains, automatic context summarization, local checkpoints, resume and export to a new directory. Coding sessions use an offline Rust development image; `run` stays disposable.
 
 - Install in `~/.onetool/bin` instead of `.local/bin`, reject destinations on PATH and print full-path login and help commands. Existing installations are not moved.

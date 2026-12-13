@@ -13,18 +13,22 @@ use tokio::time::timeout;
 #[derive(Parser)]
 #[command(
     version,
-    about = "Run a task with ChatGPT and one tool: Bash in an offline Docker container.",
-    after_help = "First run (use the full executable path printed by the installer):
-  1. login                   Sign in with an eligible ChatGPT account; no API key.
-  2. models                  List model IDs available to this account.
-  3. run 'Use Bash to calculate 137 * 29 and return only the number.'
+    about = "Code with ChatGPT and one tool: Bash in offline Docker. No arguments opens the prompt.",
+    args_conflicts_with_subcommands = true,
+    after_help = "First sign in with onetool login and start Docker with Linux containers.
+  onetool                                  Start typing; /help lists local commands
+  onetool --name calc -i 'Build a Rust CLI'  Start with a task, then keep chatting
+  onetool --resume calc 'Add tests'         Continue a saved project
+  onetool --file tasks.md --export ./app   Run prompts separated by --- lines
 
-Start Docker with Linux containers before running a task. Bash runs without
-approval prompts. See run --help for examples, file sharing and limits."
+Projects start empty. Bash runs without approvals. Prompts and tool results go
+to OpenAI. For a disposable task or read-only file sharing see run --help."
 )]
 struct Cli {
     #[command(subcommand)]
-    action: Action,
+    action: Option<Action>,
+    #[command(flatten)]
+    quick: session::Quick,
 }
 
 #[derive(Subcommand)]
@@ -64,7 +68,8 @@ Limits: 24 turns, 15 minutes per task, 30 seconds per Bash call. Ctrl+C cancels.
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
-    let action = Cli::parse().action;
+    let Cli { action, quick } = Cli::parse();
+    let action = action.unwrap_or_else(|| Action::Session(quick.into()));
     let http = reqwest::Client::builder()
         .user_agent(concat!("OneTool/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::none())

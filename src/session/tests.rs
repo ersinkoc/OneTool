@@ -17,6 +17,37 @@ fn bash(id: &str, command: &str) -> Vec<Value> {
 }
 
 #[test]
+fn quick_cli_accepts_prompts_and_rejects_mixed_modes() {
+    use clap::Parser;
+    for args in [
+        vec![],
+        vec!["build a calculator"],
+        vec!["--name", "demo", "-i", "--file", "tasks.md"],
+        vec!["--resume", "demo", "add tests"],
+        vec!["--model", "demo", "--effort", "low", "--", "-task"],
+        vec!["session", "demo", "--resume", "-i"],
+    ] {
+        crate::Cli::try_parse_from(["onetool"].into_iter().chain(args))
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
+    for args in [
+        "--name a --resume b",
+        "--resume a --model b",
+        "--file tasks.md extra",
+        "--turns 0",
+        "--name a logout",
+        "-i --export out",
+        "--resume a --effort high",
+    ] {
+        assert!(
+            crate::Cli::try_parse_from(["onetool"].into_iter().chain(args.split_whitespace()))
+                .is_err(),
+            "{args}"
+        );
+    }
+}
+
+#[test]
 fn session_cli_rejects_ambiguous_or_unbounded_work() {
     use clap::Parser;
     for args in [
@@ -180,6 +211,91 @@ async fn invalid_compaction_cannot_execute_or_replace_saved_history() -> Result<
         .await;
     assert!(error.is_err());
     assert_eq!(Session::load(tmp.path())?.agent.assembled()?, before);
+    Ok(())
+}
+
+#[tokio::test]
+async fn repl_resumes_paused_queue_then_accepts_follow_ups() -> Result<()> {
+    use super::repl::{Event, command};
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let dir = root.join("session-demo");
+    fs::create_dir(&dir)?;
+    let file = root.join("tasks Ω.md");
+    fs::write(&file, "first\r\n---\r\nsecond\r\n")?;
+    let Some(Event::Tasks(tasks)) = command(&format!("/tasks {}", file.display()), root, None)?
+    else {
+        anyhow::bail!("expected a queue")
+    };
+    let mut session = Session::new("demo".into(), None, tasks)?;
+    session.save(&dir)?;
+    let mut shell = Shell::default();
+    let limits = Limits {
+        turns: 2,
+        command_seconds: 30,
+        context_kib: 64,
+    };
+    let error = session
+        .drain("demo", &dir, &mut shell, &limits, async |req| {
+            if req["input"][0]["content"] == "first" && !req.to_string().contains("second") {
+                return Ok(answer("first done"));
+            }
+            anyhow::bail!("provider interrupted")
+        })
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("interrupted"));
+    let Some(Event::Resume(name, mut restored)) = command("/resume demo", root, None)? else {
+        anyhow::bail!("expected a checkpoint")
+    };
+    assert_eq!(name, "demo");
+    assert_eq!(restored.completed, 1);
+    assert_eq!(restored.active.as_deref(), Some("second"));
+    assert!(restored.enqueue(["replace".into()].into()).is_err());
+    restored
+        .drain(&name, &dir, &mut shell, &limits, async |req| {
+            ensure!(
+                req["input"][1]["content"] == "first done"
+                    && req["input"][2]["content"] == "second",
+                "lost history"
+            );
+            Ok(answer("second done"))
+        })
+        .await?;
+    let Some(Event::Tasks(next)) = command("follow up", root, Some(&restored))? else {
+        anyhow::bail!("expected follow up")
+    };
+    restored.enqueue(next)?;
+    restored
+        .drain(&name, &dir, &mut shell, &limits, async |req| {
+            ensure!(
+                req["input"][3]["content"] == "second done"
+                    && req["input"][4]["content"] == "follow up",
+                "wrong task order"
+            );
+            Ok(answer("done"))
+        })
+        .await?;
+    assert_eq!(Session::load(&dir)?.completed, 3);
+    Ok(())
+}
+
+#[test]
+fn repl_commands_stay_local() -> Result<()> {
+    use super::repl::{Event, command};
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    for input in ["", "/help", "/sessions", "/status"] {
+        assert!(command(input, root, None)?.is_none());
+    }
+    for input in ["/resume ../demo", "/tasks", "/typo", "/export somewhere"] {
+        assert!(command(input, root, None).is_err());
+    }
+    assert!(matches!(command("/exit", root, None)?, Some(Event::Exit)));
+    assert!(
+        matches!(command("//work is empty",root,None)?, Some(Event::Tasks(tasks)) if tasks == ["/work is empty"])
+    );
+    assert_eq!(fs::read_dir(root)?.count(), 0);
     Ok(())
 }
 
