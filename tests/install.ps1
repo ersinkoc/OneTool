@@ -30,7 +30,7 @@ try {
     & $installer -InstallDir $dir -ReleaseDir $root
     if ($env:Path -cne $beforePath) { throw 'Installer changed PATH' }
     $version = & $exe --version
-    if ($LASTEXITCODE -ne 0 -or $version -ne 'onetool 0.0.2') { throw 'Incorrect release version' }
+    if ($LASTEXITCODE -ne 0 -or $version -ne 'onetool 0.0.3') { throw 'Incorrect release version' }
     $before = (Get-FileHash -LiteralPath $exe).Hash
     try {
         Set-Content -LiteralPath (Join-Path $root $asset) -Value 'damaged'

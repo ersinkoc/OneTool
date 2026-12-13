@@ -11,6 +11,7 @@ use std::{
 const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /sessions      List saved session names
   /resume NAME   Switch to a checkpoint and continue unfinished tasks
+  /last          Print the last completed answer again
   /status        Show this session's progress
   /tasks FILE    Run a UTF-8 prompt list (separate tasks with --- lines)
   /export DIR    Copy project files to a new directory
@@ -32,6 +33,9 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
         ("", _) => (),
         ("/exit" | "/quit", "") => return Ok(Some(Event::Exit)),
         ("/help", "") => eprintln!("{HELP}"),
+        ("/last", "") => session
+            .context("no completed answer yet")?
+            .print_last(&mut io::stdout())?,
         ("/status", "") => match session {
             Some(s) => eprintln!("Answered: {}  Compactions: {}", s.completed, s.compactions),
             None => eprintln!("New session. Send a task to create its first checkpoint."),

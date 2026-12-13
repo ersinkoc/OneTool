@@ -2,6 +2,13 @@
 
 Releases follow [Semantic Versioning](https://semver.org/). Dates are in UTC.
 
+## 0.0.3 — Unreleased
+
+- Resume pending answer delivery before the next task, including sync retries from 0.0.2. Do not replay completed prompts.
+- Add `/last` to print the latest answer locally.
+- Release the newly created session name if the first checkpoint cannot be saved.
+- Report ignored Unix executable flag changes and document the existing permissions policy.
+
 ## [0.0.2](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.2) — 2026-12-13
 
 **Upgrade note:** New coding sessions read the current directory and automatically apply eligible file additions and edits after each answer. Start with `onetool --isolated` for a blank workspace without write-back. `onetool run` remains disposable.
@@ -16,7 +23,7 @@ Releases follow [Semantic Versioning](https://semver.org/). Dates are in UTC.
 
 - `onetool models` displays context windows. OneTool uses a local **828,000-token** override for `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6.1-sol`. Other models use catalog values. `--context-kib` is optional.
 - Install into `~/.onetool/bin` instead of `.local/bin`, reject destinations on PATH and print full-path login and help commands. Existing installations are not moved.
-- Expand CLI and installer help and document [installation](README.md#install-v002), [automatic synchronization](README.md#automatic-synchronization) and the [model contract](README.md#model-contract).
+- Expand CLI and installer help and document [installation](README.md#install-v003), [automatic synchronization](README.md#automatic-synchronization) and the [model contract](README.md#model-contract).
 
 ## [0.0.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.1) — 2026-12-13
 

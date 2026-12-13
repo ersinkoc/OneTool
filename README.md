@@ -2,9 +2,9 @@
 
 OneTool is a Rust coding agent for the terminal. Sign in with ChatGPT, describe a project, and the model uses **one tool, Bash**, to write code, run tests and fix failures. You can continue at the prompt, queue tasks from a file, or reopen a saved project later.
 
-**OneTool 0.0.2** adds interactive coding, resumable task lists and automatic synchronization. New sessions update eligible files in the current directory. Use `--isolated` to try the agent without writing back to your project.
+**OneTool 0.0.3** recovers pending answers on resume and adds `/last` to display the latest answer again. New sessions update eligible files in the current directory. Use `--isolated` to try the agent without writing back to your project.
 
-[Quick start](#quick-start) · [Task lists](#task-lists) · [Install v0.0.2](#install-v002) · [Model contract](#model-contract) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[Quick start](#quick-start) · [Task lists](#task-lists) · [Install v0.0.3](#install-v003) · [Model contract](#model-contract) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
 
 ## Quick start
 
@@ -12,7 +12,7 @@ You need an [eligible ChatGPT account](https://developers.openai.com/siwc/token-
 
 ### Use the release
 
-[Install v0.0.2](#install-v002), then define a shortcut for the current terminal. The installers leave PATH unchanged.
+[Install v0.0.3](#install-v003), then define a shortcut for the current terminal. The installers leave PATH unchanged.
 
 **Windows PowerShell**
 
@@ -26,7 +26,7 @@ Set-Alias onetool "$HOME\.onetool\bin\onetool.exe"
 onetool() { "$HOME/.onetool/bin/onetool" "$@"; }
 ```
 
-Check `onetool --version` for `onetool 0.0.2`, then [start a project](#start-a-project). To try the prompt without syncing files, use `onetool --isolated`. Type `/help` or `/exit` at the prompt.
+Check `onetool --version` for `onetool 0.0.3`, then [start a project](#start-a-project). To try the prompt without syncing files, use `onetool --isolated`. Type `/help` or `/exit` at the prompt.
 
 ### Build from source
 
@@ -87,9 +87,11 @@ local-data/
 
 OneTool skips dotfiles and hidden directories (including `.git` and `.env`), symbolic links, Windows junctions, common build and dependency directories, and [sensitive filename patterns](src/project/sync.rs). Hard-linked inputs are skipped on Unix and stop import on Windows; exclude them with `.onetoolignore`. These filters are not a secret scanner. Bash can print any imported file to the model. Never use a home directory, drive root or untrusted shared directory. Use version control and review edits before running them locally.
 
+**Unix permissions:** Sync preserves the ordinary permission bits of existing files. It reports but does not apply changes to their executable flags. New executable files use mode `0700`, other new files `0600`. Export uses the saved project’s executable flags, so an exported copy can differ from the host.
+
 **When sync stops:** conflicting edits, missing originals, protected destinations, deletion, rename or emptying a nonempty file block publication and pause the queue. Writes are atomic per file, not across the whole batch. A late I/O error can leave some files applied. Avoid simultaneous writers during publication. Backups are pre-edit snapshots in `~/.onetool/sessions/session-NAME/before-N.json` (Base64 contents and executable flag per path).
 
-Resume from the original directory with `onetool --resume NAME`. After a publication failure it retries the saved changes without repeating the completed prompt. To keep a conflicting local version, recover the sandbox copy with `onetool --resume NAME --export ../recovered` and merge manually instead. Export always requires a new directory. Older saved sessions and new `--isolated` sessions never acquire a project binding.
+Resume from the original directory with `onetool --resume NAME`. After a publication failure it retries the saved changes without repeating the completed prompt. After sync succeeds, the pending answer is printed before the next task. A crash between printing and saving the delivery marker may print that answer again on resume. To keep a conflicting local version, recover the sandbox copy with `onetool --resume NAME --export ../recovered` and merge manually instead. Export always requires a new directory. Older saved sessions and new `--isolated` sessions never acquire a project binding.
 
 ### Prompt commands
 
@@ -98,6 +100,7 @@ Resume from the original directory with `onetool --resume NAME`. After a publica
 | `/help` | Show available commands. |
 | `/sessions` | List saved project names. |
 | `/resume NAME` | Switch to a project and continue any unfinished tasks. |
+| `/last` | Print the latest completed answer locally without calling the model. |
 | `/status` | Show answered prompts and compactions. |
 | `/tasks FILE` | Run an ordered task list, then return to the prompt. |
 | `/export DIR` | Copy saved project files without overwriting an existing directory. |
@@ -220,9 +223,9 @@ The complete `run` tools array follows. Coding sessions change only the namespac
 ]
 ```
 
-## Install v0.0.2
+## Install v0.0.3
 
-Use the installer for your platform or download a binary and `SHA256SUMS` from the [GitHub release](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.2). No Rust toolchain is required.
+Use the installer for your platform or download a binary and `SHA256SUMS` from the [GitHub release](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.3). No Rust toolchain is required.
 
 | Platform | Architecture | Installer requirements |
 | --- | --- | --- |
@@ -235,19 +238,19 @@ Both installers default to `~/.onetool/bin`, reject destinations already on PATH
 **Local installation (optional).** From the directory containing the matching platform binary, installer and `SHA256SUMS`, select a separate test directory to avoid replacing an existing installation:
 
 ```powershell
-.\install.ps1 -ReleaseDir . -InstallDir "$HOME\.onetool\test-0.0.2"
+.\install.ps1 -ReleaseDir . -InstallDir "$HOME\.onetool\test-0.0.3"
 ```
 
 ```sh
-sh install.sh "$HOME/.onetool/test-0.0.2" .
+sh install.sh "$HOME/.onetool/test-0.0.3" .
 ```
 
-**Online installation.** From a checkout run `.\install.ps1` or `sh install.sh`. Without a checkout, review the pinned [Windows](https://github.com/ersinkoc/OneTool/blob/v0.0.2/install.ps1) or [Unix](https://github.com/ersinkoc/OneTool/blob/v0.0.2/install.sh) installer before running the relevant command below.
+**Online installation.** From a checkout run `.\install.ps1` or `sh install.sh`. Without a checkout, review the pinned [Windows](https://github.com/ersinkoc/OneTool/blob/v0.0.3/install.ps1) or [Unix](https://github.com/ersinkoc/OneTool/blob/v0.0.3/install.sh) installer before running the relevant command below.
 
 **Windows PowerShell**
 
 ```powershell
-& { $f = Join-Path $env:TEMP "onetool-$([guid]::NewGuid()).ps1"; try { Invoke-WebRequest -UseBasicParsing https://github.com/ersinkoc/OneTool/releases/download/v0.0.2/install.ps1 -OutFile $f -ErrorAction Stop; & $f -InstallDir "$HOME\.onetool\bin" } finally { [IO.File]::Delete($f) } }
+& { $f = Join-Path $env:TEMP "onetool-$([guid]::NewGuid()).ps1"; try { Invoke-WebRequest -UseBasicParsing https://github.com/ersinkoc/OneTool/releases/download/v0.0.3/install.ps1 -OutFile $f -ErrorAction Stop; & $f -InstallDir "$HOME\.onetool\bin" } finally { [IO.File]::Delete($f) } }
 & "$HOME\.onetool\bin\onetool.exe" login
 & "$HOME\.onetool\bin\onetool.exe" run 'Use Bash to sum 1 through 100.'
 ```
@@ -255,7 +258,7 @@ sh install.sh "$HOME/.onetool/test-0.0.2" .
 **Linux and macOS**
 
 ```sh
-(f=$(mktemp) || exit 1; trap 'rm -f "$f"' EXIT; curl -fsSL https://github.com/ersinkoc/OneTool/releases/download/v0.0.2/install.sh -o "$f" && sh "$f" "$HOME/.onetool/bin")
+(f=$(mktemp) || exit 1; trap 'rm -f "$f"' EXIT; curl -fsSL https://github.com/ersinkoc/OneTool/releases/download/v0.0.3/install.sh -o "$f" && sh "$f" "$HOME/.onetool/bin")
 "$HOME/.onetool/bin/onetool" login
 "$HOME/.onetool/bin/onetool" run 'Use Bash to sum 1 through 100.'
 ```
@@ -267,7 +270,7 @@ Installers check `SHA256SUMS` and `--version` before replacement. Checksums dete
 | Symptom | What to check |
 | --- | --- |
 | `onetool` not found | Use the full path or the [terminal shortcut](#use-the-release) for your installation. |
-| No prompt or `--resume` option | Check `--version` using the full executable path. The v0.0.1 release has no coding sessions. Use the 0.0.2 binary. |
+| No prompt or `--resume` option | Check `--version` using the full executable path. The v0.0.1 release has no coding sessions. Use the 0.0.3 binary. |
 | Docker won't start | `docker info --format '{{.OSType}}'` should print `linux`. Check Docker Desktop file sharing for your temporary directory. |
 | Login expired | Close the active prompt, then run `onetool login` again. |
 | Export failed | Choose a new path under an existing writable parent. Export again from the checkpoint. |

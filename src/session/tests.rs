@@ -239,7 +239,7 @@ async fn repl_resumes_paused_queue_then_accepts_follow_ups() -> Result<()> {
         context_kib: Some(64),
     };
     let error = session
-        .drain("demo", &dir, &mut shell, &limits, async |req| {
+        .drain("demo", &mut Vec::new(), &dir, &mut shell, &limits, async |req| {
             if req["input"][0]["content"] == "first" && !req.to_string().contains("second") {
                 return Ok(answer("first done"));
             }
@@ -256,7 +256,7 @@ async fn repl_resumes_paused_queue_then_accepts_follow_ups() -> Result<()> {
     assert_eq!(restored.active.as_deref(), Some("second"));
     assert!(restored.enqueue(["replace".into()].into()).is_err());
     restored
-        .drain(&name, &dir, &mut shell, &limits, async |req| {
+        .drain(&name, &mut Vec::new(), &dir, &mut shell, &limits, async |req| {
             ensure!(
                 req["input"][1]["content"] == "first done"
                     && req["input"][2]["content"] == "second",
@@ -270,7 +270,7 @@ async fn repl_resumes_paused_queue_then_accepts_follow_ups() -> Result<()> {
     };
     restored.enqueue(next)?;
     restored
-        .drain(&name, &dir, &mut shell, &limits, async |req| {
+        .drain(&name, &mut Vec::new(), &dir, &mut shell, &limits, async |req| {
             ensure!(
                 req["input"][3]["content"] == "second done"
                     && req["input"][4]["content"] == "follow up",
@@ -291,7 +291,7 @@ fn repl_commands_stay_local() -> Result<()> {
     for input in ["", "/help", "/sessions", "/status"] {
         assert!(command(input, root, None)?.is_none());
     }
-    for input in ["/resume ../demo", "/tasks", "/typo", "/export somewhere"] {
+    for input in ["/last", "/last arg", "/resume ../demo", "/tasks", "/typo", "/export somewhere"] {
         assert!(command(input, root, None).is_err());
     }
     assert!(matches!(command("/exit", root, None)?, Some(Event::Exit)));
@@ -332,7 +332,7 @@ async fn synced_docker_task_survives_interruption_then_publishes_and_refreshes()
         context_kib: None,
     };
     let mut shell = Shell::default();
-    let stopped = state.drain("demo", &dir, &mut shell, &limits, async |_| {
+    let stopped = state.drain("demo", &mut Vec::new(), &dir, &mut shell, &limits, async |_| {
         Ok(bash("edit", "test ! -e .env && grep -q original source.txt && printf edited > source.txt && mkdir src && printf added > src/new.txt && echo READY"))
     }).await;
     shell.close().await?;
@@ -341,7 +341,7 @@ async fn synced_docker_task_survives_interruption_then_publishes_and_refreshes()
     assert!(!host.join("src").exists());
     let mut state = Session::load(&dir)?;
     state
-        .drain("demo", &dir, &mut shell, &limits, async |req| {
+        .drain("demo", &mut Vec::new(), &dir, &mut shell, &limits, async |req| {
             ensure!(
                 req["input"][2]["output"]
                     .as_str()
@@ -364,7 +364,7 @@ async fn synced_docker_task_survives_interruption_then_publishes_and_refreshes()
     state.enqueue(["continue".into()].into())?;
     limits.turns = 2;
     let result = state
-        .drain("demo", &dir, &mut shell, &limits, async |req| {
+        .drain("demo", &mut Vec::new(), &dir, &mut shell, &limits, async |req| {
             if req.to_string().contains("refresh-id") {
                 return Ok(answer("done"));
             }
@@ -402,20 +402,27 @@ async fn sync_conflict_keeps_answer_and_queue_for_publish_only_retry() -> Result
         context_kib: None,
     };
     let mut shell = Shell::default();
+    let mut output = Vec::new();
     let err = state
-        .drain("demo", &dir, &mut shell, &limits, async |_| {
+        .drain("demo", &mut output, &dir, &mut shell, &limits, async |_| {
             Ok(answer("done"))
         })
         .await
         .unwrap_err();
     assert!(format!("{err:#}").contains("conflict"));
     assert_eq!(fs::read_to_string(&file)?, "other");
+    assert!(output.is_empty());
+    // Simulate resuming a v0.0.2 checkpoint without the delivery flag.
+    let path = dir.join("state.json");
+    let mut old: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    old.as_object_mut().unwrap().remove("answer_pending");
+    fs::write(&path, serde_json::to_vec(&old)?)?;
     let mut saved = Session::load(&dir)?;
     assert_eq!(saved.completed, 1);
     assert_eq!(saved.pending, ["second"]);
     fs::write(&file, "one")?;
     saved
-        .drain("demo", &dir, &mut shell, &limits, async |req| {
+        .drain("demo", &mut output, &dir, &mut shell, &limits, async |req| {
             ensure!(
                 req["input"][2]["content"] == "second" && fs::read_to_string(&file)? == "two",
                 "replayed first prompt or advanced before sync"
@@ -424,6 +431,8 @@ async fn sync_conflict_keeps_answer_and_queue_for_publish_only_retry() -> Result
         })
         .await?;
     assert_eq!(saved.completed, 2);
+    assert_eq!(output, b"done\nok\n");
+    assert!(!Session::load(&dir)?.answer_pending);
     Ok(())
 }
 
@@ -462,5 +471,57 @@ async fn project_restores_after_container_replacement() -> Result<()> {
     shell.close().await?;
     let output = second?;
     assert!(output.contains("stdout:\nhello"), "{output}");
+    Ok(())
+}
+
+#[test]
+fn initial_save_failure_releases_only_the_new_name() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().join("session-demo");
+    let mut state = Session::new("demo".into(), None, ["task".into()].into())?;
+    // JSON escapes each NUL into six bytes, exceeding the real checkpoint limit.
+    state.pending.push_back("\0".repeat(6 * 1024 * 1024));
+    let err = state.create(&dir).unwrap_err();
+    assert!(err.to_string().contains("checkpoint exceeds"));
+    assert!(!dir.exists());
+    state.pending.clear();
+    state.create(&dir)?;
+    assert!(state.create(&dir).is_err());
+    assert_eq!(Session::load(&dir)?.active.as_deref(), Some("task"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_output_resumes_once_without_inference_and_last_is_local() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    let mut state = Session::new("demo".into(), None, ["task".into()].into())?;
+    let limits = Limits {
+        turns: 1,
+        command_seconds: 30,
+        context_kib: None,
+    };
+    let mut shell = Shell::default();
+    let mut full = &mut [][..];
+    let result = state
+        .drain("demo", &mut full, dir, &mut shell, &limits, async |_| {
+            Ok(answer("done\x1b\tOK"))
+        })
+        .await;
+    assert!(result.is_err());
+    let mut saved = Session::load(dir)?;
+    assert!(saved.answer_pending);
+    let mut output = Vec::new();
+    saved
+        .drain("demo", &mut output, dir, &mut shell, &limits, async |_| {
+            anyhow::bail!("completed task replayed")
+        })
+        .await?;
+    let mut saved = Session::load(dir)?;
+    saved.publish(dir, &mut output)?;
+    assert_eq!(output, b"done\tOK\n");
+    let checkpoint = fs::read(dir.join("state.json"))?;
+    assert!(super::repl::command("/last", dir, Some(&saved))?.is_none());
+    assert_eq!(fs::read(dir.join("state.json"))?, checkpoint);
     Ok(())
 }

@@ -96,7 +96,12 @@ impl Workspace {
                 names.insert(path.to_lowercase()),
                 "ambiguous case in project: {path}"
             );
-            let original = before.0.get(path).map(|v| &v.0);
+            let previous = before.0.get(path);
+            #[cfg(unix)]
+            if previous.is_some_and(|(_, old)| old != _executable) {
+                eprintln!("Sync: keeping host permissions for {path:?}; executable flag ignored");
+            }
+            let original = previous.map(|v| &v.0);
             if original == Some(content) {
                 continue;
             }

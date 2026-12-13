@@ -183,6 +183,9 @@ struct Session {
     workspace: Option<Workspace>,
     active: Option<String>,
     pending: VecDeque<String>,
+    // The final answer is already in agent.turns. Only persist its delivery status.
+    #[serde(default)]
+    answer_pending: bool,
     completed: u64,
     compactions: u64,
 }
@@ -215,6 +218,7 @@ impl Session {
             workspace: None,
             active: Some(goal),
             pending: queue,
+            answer_pending: false,
             completed: 0,
             compactions: 0,
         })
@@ -227,7 +231,7 @@ impl Session {
             file.metadata()?.len() <= 32 * 1024 * 1024,
             "oversized checkpoint"
         );
-        let saved: Self = serde_json::from_slice(&{
+        let mut saved: Self = serde_json::from_slice(&{
             let mut buf = Vec::new();
             file.take(32 * 1024 * 1024 + 1).read_to_end(&mut buf)?;
             buf
@@ -235,7 +239,23 @@ impl Session {
         .map_err(|_| anyhow::anyhow!("unreadable session checkpoint"))?;
         ensure!(saved.version == 1, "unsupported checkpoint version");
         saved.project.validate()?;
+        // v0.0.2 printed only after sync, so a failed publication still owes an answer.
+        if saved.active.is_none() && saved.workspace.as_ref().is_some_and(Workspace::pending) {
+            saved.answer_pending = true;
+        }
         Ok(saved)
+    }
+
+    fn create(&self, dir: &Path) -> Result<()> {
+        fs::create_dir(dir)?;
+        if let Err(error) = self.save(dir) {
+            // Never remove a pre-existing directory or anyone else's files.
+            fs::remove_dir(dir).with_context(|| {
+                format!("first checkpoint failed ({error:#}); could not remove {dir:?}")
+            })?;
+            return Err(error);
+        }
+        Ok(())
     }
 
     fn save(&self, dir: &Path) -> Result<()> {
@@ -280,6 +300,7 @@ impl Session {
                         .push_back(vec![json!({"role":"assistant","content":text})]);
                     self.active = None;
                     self.completed += 1;
+                    self.answer_pending = true;
                     self.save(dir)?;
                     return Ok(text);
                 }
@@ -323,48 +344,62 @@ impl Session {
         Ok(())
     }
 
-    // A saved answer with an outstanding baseline is a durable publication
-    // intent. Resume it before any further inference, never replay the task.
-    fn publish(&mut self, dir: &Path) -> Result<()> {
-        if self.active.is_none()
-            && let Some(workspace) = &mut self.workspace
+    fn print_last(&self, out: &mut impl Write) -> Result<()> {
+        let text = self
+            .agent
+            .turns
+            .back()
+            .and_then(|group| group.last())
+            .filter(|item| item["role"] == "assistant")
+            .and_then(|item| item["content"].as_str())
+            .context("no completed answer yet")?;
+        let clean = text.replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "");
+        writeln!(out, "{clean}")?;
+        out.flush()?;
+        Ok(())
+    }
+
+    // At-least-once delivery: never acknowledge before both publication and flush.
+    fn publish(&mut self, dir: &Path, out: &mut impl Write) -> Result<()> {
+        if !self.answer_pending {
+            return Ok(());
+        }
+        if let Some(workspace) = &mut self.workspace
             && workspace.pending()
         {
             let filename = format!("before-{}.json", self.completed);
             workspace.publish(&self.project, |before| write_json(dir, &filename, before))
                 .context("sync paused; checkpoint retained. Use --resume NAME --export NEW_DIR for a separate copy")?;
-            self.save(dir)?;
         }
-        Ok(())
+        self.print_last(out)?;
+        self.answer_pending = false;
+        self.save(dir)
     }
 
     async fn drain(
         &mut self,
         name: &str,
+        out: &mut impl Write,
         dir: &Path,
         shell: &mut Shell,
         limits: &Limits,
         mut respond: impl AsyncFnMut(&Value) -> Result<Vec<Value>>,
     ) -> Result<()> {
-        self.publish(dir)?;
+        self.publish(dir, out)?;
         while self.next(dir)? {
             eprintln!(
                 "session={name} prompt={} queued={}",
                 self.completed + 1,
                 self.pending.len()
             );
-            let text = timeout(
+            timeout(
                 Duration::from_secs(3600),
                 self.task(dir, shell, limits, &mut respond),
             )
             .await
             .context("prompt deadline reached; resume to continue")??;
             shell.close().await?;
-            self.publish(dir)?;
-            println!(
-                "{}",
-                text.replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "")
-            );
+            self.publish(dir, out)?;
         }
         Ok(())
     }
@@ -423,13 +458,9 @@ pub async fn run(
     // Preserve unattended resume: a paused chain exits after draining unless -i was given.
     let chat = interactive
         || (queue.is_empty()
-            && !session
-                .as_ref()
-                .and_then(|s| s.workspace.as_ref())
-                .is_some_and(Workspace::pending)
-            && session
-                .as_ref()
-                .is_none_or(|s| s.active.is_none() && s.pending.is_empty()));
+            && session.as_ref().is_none_or(|s| {
+                !s.answer_pending && s.active.is_none() && s.pending.is_empty()
+            }));
     if chat {
         eprintln!("OneTool | Bash in offline Docker | /help for commands | /exit to quit");
         if !isolated && !resume {
@@ -472,15 +503,17 @@ pub async fn run(
             );
         }
         fs::create_dir_all(&root)?;
-        fs::create_dir(&dir)?;
-        state.save(&dir)?;
+        state.create(&dir)?;
         state
     };
+    let mut out = std::io::stdout();
     loop {
         if let Some(workspace) = &session.workspace {
             ensure!(!isolated, "--isolated cannot open a synchronized session");
             workspace.check(&cwd, account)?;
         }
+        // Recover the previous answer even if the next model lookup is unavailable.
+        session.publish(&dir, &mut out)?;
         if session.agent.budget.is_none()
             && (session.active.is_some() || !session.pending.is_empty())
         {
@@ -492,7 +525,7 @@ pub async fn run(
         }
         eprintln!("Continue later: onetool --resume {name}");
         session
-            .drain(&name, &dir, shell, &limits, async |request| {
+            .drain(&name, &mut out, &dir, shell, &limits, async |request| {
                 api::respond(http, login.access(http).await?, request).await
             })
             .await?;

@@ -6,3 +6,5 @@ acp-sessions/
 /.wrongstack/*
 !/.wrongstack/
 !/.wrongstack/project.json
+
+work/

@@ -141,3 +141,32 @@ fn sync_rejects_linked_parents_and_skips_them_during_import() -> Result<()> {
     assert!(!outside.join("file").exists());
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn sync_keeps_existing_modes_and_honors_new_executables() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let (_tmp, mut sync) = fixture()?;
+    let root = sync.root.clone();
+    let mode = |name: &str| -> Result<u32> {
+        Ok(fs::metadata(root.join(name))?.permissions().mode() & 0o777)
+    };
+    for (name, bits) in [("same", 0o640), ("edited", 0o750)] {
+        fs::write(root.join(name), "old")?;
+        fs::set_permissions(root.join(name), fs::Permissions::from_mode(bits))?;
+    }
+    let mut project = Project::default();
+    sync.begin(&mut project)?;
+    project.0.get_mut("same").unwrap().1 = true;
+    sync.publish(&project, |_| anyhow::bail!("mode-only edit triggered backup"))?;
+    assert_eq!(mode("same")?, 0o640);
+    sync.begin(&mut project)?;
+    put(&mut project, "edited", "updated");
+    put(&mut project, "script", "run");
+    project.0.get_mut("script").unwrap().1 = true;
+    sync.publish(&project, |_| Ok(()))?;
+    assert_eq!(fs::read_to_string(root.join("edited"))?, "updated");
+    assert_eq!(mode("edited")?, 0o750);
+    assert_eq!(mode("script")?, 0o700);
+    Ok(())
+}
