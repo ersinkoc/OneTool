@@ -6,6 +6,9 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 export HOME="$root/home Ω" SHELL=/bin/bash
 unset ZDOTDIR
+export XDG_CONFIG_HOME="$root/config Ω" XDG_DATA_HOME="$root/data" XDG_CACHE_HOME="$root/cache"
+failed=0
+fail() { printf 'FAIL: %s\n' "$1" >&2; failed=1; }
 mkdir "$HOME"
 dir="$root/test path Ω's bin"
 asset=$(basename "$1")
@@ -43,6 +46,67 @@ cmp "$root/zsh-before" "$HOME/.zshrc"
     [ "$(command -v onetool)" = "$dir/onetool" ]
     [ "$(onetool --version)" = 'onetool 0.0.3' ]
 )
+# A temporary PATH does not prove a future shell will find this installation.
+mkdir "$root/old" "$root/fresh"
+printf '#!/bin/sh\nexit 42\n' > "$root/old/onetool"
+chmod +x "$root/old/onetool"
+HOME="$root/fresh" SHELL=/bin/sh PATH="$dir:$PATH" sh "$installer" "$dir" "$root"
+if [ ! -f "$root/fresh/.profile" ]; then
+    fail 'temporary PATH prevented persistent setup'
+else
+    PATH="$root/old:$PATH" sh -ec '. "$1"; test "$(command -v onetool)" = "$2/onetool"' sh "$root/fresh/.profile" "$dir"
+fi
+export EXPECTED_BIN="$dir"
+for shell in sh bash zsh; do
+    if command -v "$shell" >/dev/null; then
+        PATH="$root/old:$dir:$PATH:$dir" "$shell" -ec '
+            . "$HOME/.zshrc"; . "$HOME/.zshrc"
+            test "$PATH" = "$EXPECTED_BIN:$1"
+            test "$(command -v onetool)" = "$EXPECTED_BIN/onetool"
+            test "$(onetool --version)" = "onetool 0.0.3"
+        ' test "$root/old:$PATH" || fail "$shell: earlier copy wins or duplicate entry"
+    fi
+done
+
+fish_config="$XDG_CONFIG_HOME/fish/config.fish"
+SHELL=/bin/fish sh "$installer" "$dir" "$root"
+if [ ! -s "$fish_config" ]; then
+    fail 'missing Fish configuration'
+else
+    cp "$fish_config" "$root/fish-before"
+    SHELL=/bin/fish sh "$installer" "$dir" "$root"
+    cmp "$fish_config" "$root/fish-before"
+    if command -v fish >/dev/null; then
+        # Fish decodes the Unicode HOME and XDG paths using its startup locale.
+        case $(uname -s) in Darwin) utf8=en_US.UTF-8 ;; *) utf8=C.UTF-8 ;; esac
+        LC_ALL=$utf8 PATH="$root/old:$dir:$PATH" fish -c '
+            test (command -s onetool) = "$EXPECTED_BIN/onetool"; or exit 1
+            test (onetool --version) = "onetool 0.0.3"; or exit 1
+            test (count (string match -- "$EXPECTED_BIN" $PATH)) -eq 1
+        ' || fail 'Fish did not prefer the installed binary'
+    fi
+fi
+
+# Switching back to a previously used directory must restore its precedence.
+sh "$installer" "$root/second" "$root" >/dev/null
+sh "$installer" "$dir" "$root" >/dev/null
+sh -ec '. "$HOME/.zshrc"; test "$(command -v onetool)" = "$EXPECTED_BIN/onetool"' || fail 'reinstall did not restore precedence'
+
+mkdir "$root/blocked" "$root/blocked/.profile"
+if HOME="$root/blocked" SHELL=sh sh "$installer" "$dir" "$root" > "$root/log" 2>&1; then
+    fail 'profile failure was ignored'
+fi
+if grep -q '^Installed ' "$root/log"; then fail 'reported success before profile update'; fi
+
+# Run the documented bootstrap against a partial transfer, never the network.
+bootstrap=$(grep 'raw.githubusercontent.com/ersinkoc/OneTool/main/install.sh' "$(dirname "$installer")/README.md" | tr -d '\r')
+[ -n "$bootstrap" ]
+printf '%s\n' '#!/bin/sh' 'echo "echo partial-script-ran"' 'exit 18' > "$root/old/curl"
+chmod +x "$root/old/curl"
+if PATH="$root/old:$PATH" sh -c "$bootstrap" > "$root/log"; then fail 'download error hidden'; fi
+if grep -q partial-script-ran "$root/log"; then fail 'partial download executed'; fi
+[ "$failed" = 0 ] || exit 1
+
 printf 'damaged' > "$root/$asset"
 if SHELL=/bin/sh sh "$installer" "$dir" "$root" 2>"$root/error"; then
     echo 'Corrupt asset accepted' >&2

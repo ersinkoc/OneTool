@@ -26,15 +26,41 @@ try {
     $message = & $install -InstallDir $dir -ReleaseDir $root | Out-String
     if (!$message.Contains($exe) -or $message -notmatch 'onetool login') { throw 'Missing next command' }
     if ($store.Path -cne "$dir;C:\Existing" -or $env:Path -cne "$dir;$beforePath") { throw 'Incorrect PATH' }
-    if ((Get-Command onetool.exe -CommandType Application).Source -ne $exe) { throw 'Not discoverable' }
+    if ((Get-Command onetool.exe).Source -ne $exe) { throw 'Not discoverable' }
     $version = & onetool.exe --version
     if ($LASTEXITCODE -ne 0 -or $version -ne 'onetool 0.0.3') { throw 'Incorrect release version' }
-    $store.Path = "C:\Existing;$($dir.ToUpperInvariant())\"
-    $existing = $store.Path
+    # A previous installation wins unless we move (not just find) the new entry.
+    $old = Join-Path $root 'old'
+    [void][IO.Directory]::CreateDirectory($old)
+    Copy-Item -LiteralPath $exe -Destination $old
+    $variant = $dir.ToUpperInvariant() + '\'
+    $relative = '.\' + (Split-Path -Leaf $dir)
+    $store.Path = "$old;$variant;C:\Existing;$dir;$relative"
+    $previousDir = [Environment]::CurrentDirectory
+    try {
+        [Environment]::CurrentDirectory = [IO.Path]::GetDirectoryName($dir)
+        $env:Path = "$old;$variant;$beforePath"
+        & $install -InstallDir $dir -ReleaseDir $root
+        & $install -InstallDir $dir -ReleaseDir $root
+    } finally {
+        [Environment]::CurrentDirectory = $previousDir
+    }
+    if ($store.Path -cne "$dir;$old;C:\Existing;$relative" -or $env:Path -cne "$dir;$old;$beforePath") {
+        throw 'New installation must be first and unique on both PATHs'
+    }
+    if ((Get-Command onetool.exe).Source -ne $exe) { throw 'Old copy wins' }
+
+    $store.Path = ''
     $env:Path = $beforePath
-    & $install -InstallDir $dir -ReleaseDir $root
-    & $install -InstallDir $dir -ReleaseDir $root
-    if ($store.Path -cne $existing -or $env:Path -cne "$dir;$beforePath") { throw 'Duplicate PATH entry' }
+    $blocked = [scriptblock]::Create($source.Replace('$store.Path = $updated', "throw 'PATH write denied'"))
+    $messages = @()
+    try {
+        & $blocked -InstallDir $dir -ReleaseDir $root | ForEach-Object { $messages += $_ }
+        throw 'Missing PATH failure'
+    } catch {
+        if ($_.Exception.Message -notlike '*PATH write denied*') { throw }
+    }
+    if ($messages -match 'Installed|Next:' -or $env:Path -cne $beforePath) { throw 'False success on PATH failure' }
     $before = (Get-FileHash -LiteralPath $exe).Hash
     $env:Path = $beforePath
     $store.Path = ''

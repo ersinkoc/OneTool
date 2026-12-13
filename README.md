@@ -23,7 +23,7 @@ Install directly from GitHub without cloning the repository. Run one command for
 **Linux or macOS** — open a new terminal after installation.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.sh | sh
+sh -c 'installer=$(curl -qfsSL https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.sh) && sh -c "$installer"'
 ```
 
 Check `onetool --version` for `onetool 0.0.3`, then [start a project](#start-a-project). To try the prompt without syncing files, use `onetool --isolated`. Type `/help` or `/exit` at the prompt.
@@ -251,7 +251,7 @@ Use the installer for your platform or download a binary and `SHA256SUMS` from t
 | macOS | Apple Silicon or Intel | `curl`, `shasum` |
 | Linux | x64 or ARM64 | glibc, OpenSSL 3, `curl`, `sha256sum` or `shasum` |
 
-Use the [one-command installers](#use-the-release) or, if you already cloned the repository, run `.\install.ps1` or `sh install.sh`. Windows updates the current PowerShell process and your user PATH. On Unix, if the directory is missing from PATH, the installer updates Zsh's `.zshrc`, Bash's `.bashrc` and login profile, or `.profile` for other POSIX shells. Reinstalling does not duplicate entries.
+Use the [one-command installers](#use-the-release) or, if you already cloned the repository, run `.\install.ps1` or `sh install.sh`. Windows puts the install directory first on the current PowerShell and user PATHs. A machine-wide installation can still take priority in new windows. On Unix the installer configures the selected shell even if the directory is temporarily on PATH. It updates Bash's `.bashrc` and login profile, Zsh's `.zshrc`, Fish 3.2+ `config.fish` (respecting `XDG_CONFIG_HOME`), or `.profile` for other POSIX shells. Reinstalling does not duplicate entries.
 
 **Offline install:** Place the matching binary and `SHA256SUMS` beside the installer, then run `.\install.ps1 -ReleaseDir .` or `sh install.sh '' .`. To choose another directory, use `-InstallDir DIR` or pass `DIR` as the first argument to the shell script.
 

@@ -36,17 +36,6 @@ case $dir in /*) ;; *) dir=$PWD/$dir ;; esac
 case $dir in *:*|*'
 '*|*"$(printf '\r')"*) die 'Invalid install directory for PATH.' ;; esac
 mkdir -p "$dir"
-# Compare directories by identity, including symlinks and relative PATH entries.
-on_path=false
-search=${PATH-}:
-while [ -n "$search" ]; do
-    entry=${search%%:*}
-    search=${search#*:}
-    if [ "$dir" -ef "${entry:-.}" ]; then
-        on_path=true
-        break
-    fi
-done
 target=$dir/onetool
 [ ! -L "$target" ] && { [ ! -e "$target" ] || [ -f "$target" ]; } || die "Not a regular file: $target"
 # Stage on the destination filesystem so the final rename is atomic.
@@ -77,24 +66,45 @@ chmod 755 "$file"
 result=$("$file" --version) || die 'Binary failed to start. Check the platform requirements in the README.'
 [ "$result" = "onetool $version" ] || die 'Unexpected binary version.'
 mv -f "$file" "$target"
-printf 'Installed %s at %s\n' "$result" "$target"
-if "$on_path"; then
-    printf 'Next: onetool login\n'
-    exit 0
-fi
-
-# Quote the directory as data. The guard also covers profiles that source each other.
-quoted=$(printf '%s' "$dir" | sed "s/'/'\\\\''/g")
-line="case \":\$PATH:\" in *:'$quoted':*) ;; *) export PATH='$quoted':\"\$PATH\" ;; esac # OneTool"
+# Configure future shells even when this invocation inherited a temporary PATH.
+# Move the target to the front, preserving the order of all other entries.
+case ${SHELL-} in
+    */fish|fish)
+        fish_dir=${XDG_CONFIG_HOME:-$HOME/.config}/fish
+        mkdir -p "$fish_dir"
+        quoted=$(printf '%s' "$dir" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g")
+        marker="fish_add_path --path --move --prepend '$quoted' # OneTool"
+        block=$marker ;;
+    *)
+        quoted=$(printf '%s' "$dir" | sed "s/'/'\\\\''/g")
+        marker="_onetool_bin='$quoted' # OneTool"
+        block=$(printf '%s\n' "$marker"; cat <<'PROFILE'
+_onetool_rest=${PATH:+$PATH:}
+_onetool_path=$_onetool_bin
+while [ -n "$_onetool_rest" ]; do
+    _onetool_entry=${_onetool_rest%%:*}
+    _onetool_rest=${_onetool_rest#*:}
+    if [ "${_onetool_entry%/}" != "${_onetool_bin%/}" ]; then
+        _onetool_path=$_onetool_path:$_onetool_entry
+    fi
+done
+export PATH="$_onetool_path"
+unset _onetool_bin _onetool_entry _onetool_rest _onetool_path
+PROFILE
+        ) ;;
+esac
 add_path() {
     profile=$1
     if [ -e "$profile" ] || [ -L "$profile" ]; then
         [ -f "$profile" ] && [ -r "$profile" ] || die "Cannot read profile: $profile"
-        if grep -Fqx "$line" "$profile"; then return; fi
+        # Only the last installer block wins when switching install directories.
+        last=$(awk '/ # OneTool$/ { line = $0 } END { print line }' "$profile")
+        if [ "$last" = "$marker" ]; then return; fi
     fi
-    printf '\n%s\n' "$line" >> "$profile" || die "Cannot update profile: $profile"
+    printf '\n%s\n' "$block" >> "$profile" || die "Cannot update profile: $profile"
 }
 case ${SHELL-} in
+    */fish|fish) add_path "$fish_dir/config.fish" ;;
     */zsh|zsh) add_path "${ZDOTDIR:-$HOME}/.zshrc" ;;
     */bash|bash)
         add_path "$HOME/.bashrc"
@@ -107,4 +117,5 @@ case ${SHELL-} in
         done ;;
     *) add_path "$HOME/.profile" ;;
 esac
+printf 'Installed %s at %s\n' "$result" "$target"
 printf 'Open a new terminal, then run: onetool login\n'

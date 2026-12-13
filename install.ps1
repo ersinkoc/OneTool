@@ -37,18 +37,26 @@ if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or $arch -ne 'X64') {
 $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)
 if ($dir.Contains(';')) { throw 'The install directory cannot contain a PATH separator (;).' }
 function Add-PathEntry([string] $Current, [string] $Directory) {
-    foreach ($entry in ($Current -split ';')) {
-        $entry = [Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"'))
-        if (!$entry) { continue }
-        try {
-            $searchDir = [IO.Path]::GetFullPath($entry)
-        } catch [ArgumentException], [NotSupportedException] {
-            continue
-        }
-        if ($Directory.TrimEnd('\') -eq $searchDir.TrimEnd('\')) { return $Current }
-    }
     if (!$Current) { return $Directory }
-    return "$Directory;$Current"
+    # Compare normalized paths, but preserve all unrelated entries verbatim.
+    $entries = [Collections.Generic.List[string]]::new()
+    $entries.Add($Directory)
+    foreach ($raw in ($Current -split ';')) {
+        $entry = [Environment]::ExpandEnvironmentVariables($raw.Trim().Trim('"'))
+        # A relative entry may resolve differently in the next terminal.
+        if ($entry -match '^(?:[A-Za-z]:[\\/]|[\\/]{2})') {
+            try {
+                $entry = [IO.Path]::GetFullPath($entry)
+            } catch [ArgumentException], [NotSupportedException] {
+                # Preserve unrecognized PATH entries instead of dropping them.
+                $entries.Add($raw)
+                continue
+            }
+            if ($Directory.TrimEnd('\') -eq $entry.TrimEnd('\')) { continue }
+        }
+        $entries.Add($raw)
+    }
+    return $entries -join ';'
 }
 [void][IO.Directory]::CreateDirectory($dir)
 $target = Join-Path $dir 'onetool.exe'
@@ -89,12 +97,16 @@ try {
     if ([IO.File]::Exists($stage)) { [IO.File]::Delete($stage) }
 }
 
-Write-Output "Installed $result at $target"
 # Never persist the combined machine and process PATH as the user's PATH.
-$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-$updated = Add-PathEntry $userPath $dir
-if ($updated -cne $userPath) {
-    [Environment]::SetEnvironmentVariable('Path', $updated, 'User')
+try {
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $updated = Add-PathEntry $userPath $dir
+    if ($updated -cne $userPath) {
+        [Environment]::SetEnvironmentVariable('Path', $updated, 'User')
+    }
+    $env:Path = Add-PathEntry $env:Path $dir
+} catch {
+    throw "Binary saved at $target but PATH setup failed. Add $dir to your user PATH. $($_.Exception.Message)"
 }
-$env:Path = Add-PathEntry $env:Path $dir
+Write-Output "Installed $result at $target"
 Write-Output 'Next: onetool login'
