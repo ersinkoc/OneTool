@@ -6,7 +6,20 @@ base="https://github.com/ersinkoc/OneTool/releases/download/v$version"
 
 die() { printf 'OneTool: %s\n' "$*" >&2; exit 1; }
 case ${1-} in
-    -h|--help) echo 'Usage: sh install.sh [install-directory [release-directory]]'; exit 0 ;;
+    -h|--help)
+        cat <<'HELP'
+Usage: sh install.sh [install-directory [release-directory]]
+
+Install OneTool for Linux or macOS (x64 or ARM64). No sudo or PATH edits.
+  install-directory  Destination outside PATH (default: $HOME/.onetool/bin).
+  release-directory  Use a local binary and SHA256SUMS instead of GitHub.
+  -h, --help         Print help without downloading or installing anything.
+
+The SHA-256 and version are checked before replacement. Re-run to reinstall.
+Next: "$HOME/.onetool/bin/onetool" login
+HELP
+        exit 0 ;;
+    -*) die 'Unknown option. Run sh install.sh --help for usage.' ;;
 esac
 [ "$#" -le 2 ] || die 'Run sh install.sh --help for usage.'
 case "$(uname -s)-$(uname -m)" in
@@ -17,11 +30,21 @@ case "$(uname -s)-$(uname -m)" in
     *) die 'Unsupported platform. See the README for source builds.' ;;
 esac
 
-dir=${1:-"$HOME/.local/bin"}
+umask 077
+dir=${1:-"${HOME:?Set HOME or specify an install directory}/.onetool/bin"}
 case $dir in /*) ;; *) dir=$PWD/$dir ;; esac
+mkdir -p "$dir"
+# Compare directories by identity, including symlinks and relative PATH entries.
+search=${PATH-}:
+while [ -n "$search" ]; do
+    entry=${search%%:*}
+    search=${search#*:}
+    if [ "$dir" -ef "${entry:-.}" ]; then
+        die "Directory already on PATH: $dir. Choose another install directory."
+    fi
+done
 target=$dir/onetool
 [ ! -L "$target" ] && { [ ! -e "$target" ] || [ -f "$target" ]; } || die "Not a regular file: $target"
-mkdir -p "$dir"
 # Stage on the destination filesystem so the final rename is atomic.
 stage=$(mktemp -d "$dir/.onetool.XXXXXXXX")
 trap 'rm -f "$stage/onetool" "$stage/SHA256SUMS"; rmdir "$stage"' EXIT
@@ -51,7 +74,5 @@ result=$("$file" --version) || die 'Binary failed to start. Check the platform r
 [ "$result" = "onetool $version" ] || die 'Unexpected binary version.'
 mv -f "$file" "$target"
 printf 'Installed %s at %s\n' "$result" "$target"
-case :${PATH-}: in
-    *:"$dir":*) echo 'Next: onetool login' ;;
-    *) printf 'Use the full path above or add %s to PATH.\n' "$dir" ;;
-esac
+quoted=$(printf '%s' "$target" | sed "s/'/'\\\\''/g")
+printf "Next: '%s' login\nHelp: '%s' --help\n" "$quoted" "$quoted"

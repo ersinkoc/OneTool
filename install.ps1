@@ -3,10 +3,26 @@
 [CmdletBinding()]
 param(
     [ValidateNotNullOrEmpty()]
-    [string] $InstallDir = (Join-Path $HOME '.local\bin'),
+    [string] $InstallDir = (Join-Path $HOME '.onetool\bin'),
     [ValidateNotNullOrEmpty()]
-    [string] $ReleaseDir
+    [string] $ReleaseDir,
+    [switch] $Help
 )
+
+if ($Help) {
+    @'
+Usage: .\install.ps1 [-InstallDir DIR] [-ReleaseDir DIR] [-Help]
+
+Install OneTool for x64 Windows. No administrator rights or PATH edits.
+  -InstallDir  Destination outside PATH (default: $HOME\.onetool\bin).
+  -ReleaseDir  Use a local binary and SHA256SUMS instead of GitHub.
+  -Help        Print this help without downloading or installing anything.
+
+The SHA-256 and version are checked before replacement. Re-run to reinstall.
+Next: & "$HOME\.onetool\bin\onetool.exe" login
+'@
+    return
+}
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -19,6 +35,18 @@ if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or $arch -ne 'X64') {
 }
 
 $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)
+foreach ($entry in ($env:Path -split ';')) {
+    $entry = [Environment]::ExpandEnvironmentVariables($entry.Trim().Trim('"'))
+    if (!$entry) { continue }
+    try {
+        $searchDir = [IO.Path]::GetFullPath($entry)
+    } catch [ArgumentException], [NotSupportedException] {
+        continue # Not a valid filesystem path.
+    }
+    if ($dir.TrimEnd('\') -eq $searchDir.TrimEnd('\')) {
+        throw "Directory already on PATH: $dir. Choose another -InstallDir."
+    }
+}
 [void][IO.Directory]::CreateDirectory($dir)
 $target = Join-Path $dir 'onetool.exe'
 if (Test-Path -LiteralPath $target) {
@@ -59,8 +87,6 @@ try {
 }
 
 Write-Output "Installed $result at $target"
-if (($env:Path -split ';') -contains $dir) {
-    Write-Output 'Next: onetool login'
-} else {
-    Write-Output "Use the full path above or add $dir to PATH."
-}
+$quoted = $target.Replace("'", "''")
+Write-Output "Next: & '$quoted' login"
+Write-Output "Help: & '$quoted' --help"

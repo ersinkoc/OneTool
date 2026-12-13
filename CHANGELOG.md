@@ -4,6 +4,9 @@ Releases follow [Semantic Versioning](https://semver.org/). Dates are in UTC.
 
 ## Unreleased
 
+- Install in `~/.onetool/bin` instead of `.local/bin`, reject destinations on PATH and print full-path login and help commands. Existing installations are not moved.
+- Expand CLI and installer help, document one-command installation and show the exact Bash schema and system prompt.
+
 ## [0.0.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.1) — 2026-12-13
 
 First public release, under the [MIT License](https://github.com/ersinkoc/OneTool/blob/v0.0.1/LICENSE). OneTool runs one task per invocation and gives the model exactly one tool: Bash.

@@ -9,7 +9,17 @@ use std::{path::PathBuf, time::Duration};
 use tokio::time::timeout;
 
 #[derive(Parser)]
-#[command(version, about = "OneTool — one automatic, isolated Bash tool")]
+#[command(
+    version,
+    about = "Run a task with ChatGPT and one tool: Bash in an offline Docker container.",
+    after_help = "First run (use the full executable path printed by the installer):
+  1. login                   Sign in with an eligible ChatGPT account; no API key.
+  2. models                  List model IDs available to this account.
+  3. run 'Use Bash to calculate 137 * 29 and return only the number.'
+
+Start Docker with Linux containers before running a task. Bash runs without
+approval prompts. See run --help for examples, file sharing and limits."
+)]
 struct Cli {
     #[command(subcommand)]
     action: Action,
@@ -23,17 +33,27 @@ enum Action {
     Logout,
     /// List ChatGPT models for this account
     Models,
-    /// Run one task; print the answer to stdout
+    /// Run one task. The answer goes to stdout; usage and timing go to stderr.
+    #[command(after_help = "Examples (arguments after the executable):
+  run 'Use Bash to sum the integers from 1 to 100.'
+  run --source ./src 'Count lines by file in /input.'
+  run --model gpt-6.2-sol --effort low 'Use Bash to calculate 137 * 29.'
+
+Use a model listed by the models command. No files are shared by default.
+Bash runs automatically in offline Docker. Files in /tmp last for one task.
+Prompts and tool results go to OpenAI. Never include secrets.
+Limits: 24 turns, 15 minutes per task, 30 seconds per Bash call. Ctrl+C cancels.")]
     Run {
-        /// Model slug from `onetool models` (default: first listed)
+        /// Model ID from the models command (default: first listed)
         #[arg(short, long)]
         model: Option<String>,
-        /// Reasoning effort (default: model default)
+        /// Reasoning effort; support and default depend on the selected model
         #[arg(short, long, value_parser=["none","minimal","low","medium","high","xhigh"])]
         effort: Option<String>,
-        /// Optional directory of non-secret input files to expose read-only
-        #[arg(long)]
+        /// Share a read-only snapshot at /input (32 MiB, 4096 entries; skips dotfiles and links)
+        #[arg(long, value_name = "DIR")]
         source: Option<PathBuf>,
+        /// One quoted task, up to 16384 bytes. Use -- before a leading dash.
         prompt: String,
     },
 }
@@ -63,6 +83,24 @@ fn finish<T>(task: Result<T>, cleanup: Result<()>) -> Result<T> {
         }
         (Ok(_), Err(cleanup)) => Err(cleanup),
         (task, Ok(())) => task,
+    }
+}
+
+#[test]
+fn help_explains_startup_and_file_sharing() {
+    for (args, terms) in [
+        (vec!["onetool", "--help"], ["login", "Docker", "run --help"]),
+        (
+            vec!["onetool", "run", "--help"],
+            ["/input", "--effort", "OpenAI"],
+        ),
+    ] {
+        let error = Cli::try_parse_from(args).err().expect("help should exit");
+        assert_eq!(error.kind(), clap::error::ErrorKind::DisplayHelp);
+        let help = error.to_string();
+        for term in terms {
+            assert!(help.contains(term), "missing {term}: {help}");
+        }
     }
 }
 

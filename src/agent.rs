@@ -143,6 +143,27 @@ mod tests {
     }
 
     #[test]
+    fn readme_matches_model_request() -> Result<()> {
+        let request = agent().request()?;
+        let readme = include_str!("../README.md");
+        let prompt = request["instructions"]
+            .as_str()
+            .context("missing instructions")?;
+        assert!(
+            readme
+                .lines()
+                .any(|line| line.strip_prefix("> ") == Some(prompt))
+        );
+        let (_, block) = readme
+            .split_once("```json")
+            .context("missing tool schema")?;
+        let (schema, _) = block.split_once("```").context("unclosed schema")?;
+        assert_eq!(serde_json::from_str::<Value>(schema)?, request["tools"]);
+        assert_eq!(request["parallel_tool_calls"], false);
+        Ok(())
+    }
+
+    #[test]
     fn stable_prefix_and_pair_eviction() -> Result<()> {
         let mut a = agent();
         let start = a.request()?;
