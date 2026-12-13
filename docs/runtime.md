@@ -8,7 +8,7 @@
 | Environment | Rust, Cargo, Python 3 and GCC | Minimal Debian with Bash |
 | Sandbox | 1 CPU, 1 GiB RAM, 256 MiB `/work` | 0.5 CPU, 128 MiB RAM, 64 MiB `/tmp` |
 | Time | 1 hour per prompt, 24 hours per invocation | 15 minutes per task |
-| Turns / Bash timeout | No default turn cap in source (96 in v0.0.4) / 120 seconds by default | 24 per task / 30 seconds |
+| Turns / Bash timeout | No default turn cap / 120 seconds by default | 24 per task / 30 seconds |
 | Context | Summarize older history near 80% of the local budget | Drop oldest complete exchanges when over budget |
 
 **Sandbox.** Bash runs as a non-root user in offline Docker, never on the host. There are no writable host mounts or online package downloads. Every call starts a new shell: files survive between calls, shell variables do not. Each coding prompt gets a fresh container when a tool is first needed. All four tools share its working files. The CLI itself runs on the host and connects to OpenAI. Docker may pull images before startup; the running tools have no internet access (`--network=none`).
@@ -27,6 +27,6 @@
 
 ## Turn limits and pauses
 
-**Coding turns (source build).** By default, the loop continues until the model answers, you cancel, or a deadline, error or no-progress guard pauses it. More turns can consume more quota. Set `--turns N` to cap each prompt for this invocation (positive integer, including the final answer). If the last allowed turn runs a tool, its result is checkpointed before pausing. Resume without the flag to continue uncapped or supply a fresh allowance. Turn numbering includes saved tool calls and proposed answers withheld for repair; a new task starts at 1. Engine checks do not consume model turns. This is separate from the one-hour prompt deadline and does not change disposable `run`.
+**Coding turns.** By default, the loop continues until the model answers, you cancel, or a deadline, error or no-progress guard pauses it. More turns can consume more quota. Set `--turns N` to cap each prompt for this invocation (positive integer, including the final answer). If the last allowed turn runs a tool, its result is checkpointed before pausing. Resume without the flag to continue uncapped or supply a fresh allowance. Turn numbering includes saved tool calls and proposed answers withheld for repair; a new task starts at 1. Engine checks do not consume model turns. This is separate from the one-hour prompt deadline and does not change disposable `run`.
 
 **Limits.** Set `--command-seconds` (1–600) or `--context-kib` (64–2048, optional) per coding invocation. Repeat custom limits when resuming. An invalid summary or exhausted budget pauses the session. OneTool compares recent cycles of one to three tool calls and their captured results. It warns on the second matching cycle and stops on the third. Four-tool sessions also match equivalent literal `cat` reads and whitespace variants of simple Cargo and Python test commands. This comparison never changes the command executed. A changed project snapshot clears the cycle history. The guard starts fresh on resume; disposable runs compare command results only.

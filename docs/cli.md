@@ -2,7 +2,7 @@
 
 [Quick start](../README.md#quick-start) · [Sync and recovery](workspace.md) · [Runtime limits](runtime.md)
 
-Commands apply to v0.0.4 unless marked **source build**. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
+Commands apply to v0.0.7. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
 
 ## Start from the command line
 
@@ -64,12 +64,12 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 | `/sessions` | List saved project names. |
 | `/resume NAME` | Switch to a project and continue any unfinished tasks. |
 | `/last` | Print the latest completed answer locally without calling the model. |
-| `/plan` | Source build: show the saved workflow, steps, criteria, milestone and check results. |
-| `/verify [COMMAND]` | Source build: rerun selected suites or run one Bash check against a disposable copy of the saved snapshot. |
+| `/plan` | Show the saved workflow, steps, criteria, milestone and check results. |
+| `/verify [COMMAND]` | Rerun selected suites or run one Bash check against a disposable copy of the saved snapshot. |
 | `/changes` | List the last task’s net sandbox changes (`A` added, `M` modified, `D` removed) without file contents. |
 | `/diff [PATH]` | Preview changed lines on stderr. Use `/diff src/main.rs` to focus on one exact project-relative path. May display private text. |
 | `/status` | Show model, sync mode, task counts, compactions and the local context meter. |
-| `/history [N]` | Source build: list the 10 most recent retained tool inputs, or preview input and output for one exchange (`/history 1` is newest). Includes all four tools. Local only; indices shift and compaction can remove older exchanges. |
+| `/history [N]` | List the 10 most recent retained tool inputs, or preview input and output for one exchange (`/history 1` is newest). Includes all four tools. Local only; indices shift and compaction can remove older exchanges. |
 | `/output list` | List the 10 most recent retained Bash results by exit code, without printing scripts or output. |
 | `/output [N]` | Preview a retained Bash result on stderr. `/output` shows the newest; `/output 2` shows the previous one. Numbers shift as commands run. Previews may show private project data. |
 | `/tasks FILE` | Run an ordered task list, then return to the prompt. |
@@ -80,7 +80,7 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 
 These are local controls, not tools for the model. Enter paths with spaces **without quotes** here. To send a prompt beginning with `/`, type `//` instead.
 
-## Planning and verification (source build)
+## Planning and verification
 
 Four-tool sessions choose a workflow from the prompt without a planning request. The `PLAN` line shows that choice. Prompt recognition is heuristic: use `Read-only:` when writes must be blocked. Use `Edit:` for an ambiguous change request. Older Bash-only sessions and `run` keep their original behavior.
 
@@ -102,9 +102,9 @@ For repairable failures OneTool withholds the proposed answer and sends a bounde
 
 ## Following a task
 
-Progress goes to stderr, leaving stdout for answers. Each model and tool step shows its turn and elapsed time. OneTool updates one timer line in a terminal; redirected logs and `TERM=dumb` use plain lines every five seconds. Set `NO_COLOR` to disable accents. The Bash exit code comes from Docker. A failed command goes back to the model for repair; it does not by itself end the prompt. The Bash summary gives stdout and stderr byte counts and marks truncated streams. In v0.0.4, scripts and output are hidden during execution. Use `/output` locally for the first 6 and last 14 lines of longer retained results, limited to 96 characters per line. Compaction may remove older results.
+Progress goes to stderr, leaving stdout for answers. Each model and tool step shows its turn and elapsed time. OneTool updates one timer line in a terminal; redirected logs and `TERM=dumb` use plain lines every five seconds. Set `NO_COLOR` to disable accents. The Bash exit code comes from Docker. A failed command goes back to the model for repair; it does not by itself end the prompt. The Bash summary gives stdout and stderr byte counts and marks truncated streams. Use `/output` locally for the first 6 and last 14 lines of longer retained results, limited to 96 characters per line. Compaction may remove older results.
 
-**Source build: tool details.** In coding sessions, short `IN` and `OUT` lines show the command, query, line range or patch and the result. The default `--tool-details auto` shows these on interactive stderr only. Use `--tool-details off` for screen sharing or `--tool-details on` to include them in redirected logs. Previews escape terminal controls but can reveal private text; they are not secret redaction. These settings do not change what the model sees or what is saved.
+**Tool details.** In coding sessions, short `IN` and `OUT` lines show the command, query, line range or patch and the result. The default `--tool-details auto` shows these on interactive stderr only. Use `--tool-details off` for screen sharing or `--tool-details on` to include them in redirected logs. Previews escape terminal controls but can reveal private text; they are not secret redaction. These settings do not change what the model sees or what is saved.
 
 `CONTEXT` measures the assembled request in KiB against the local byte budget. The meter flags the 80% compaction threshold; a reopened session shows its size without a percentage until model selection. `TOKENS` shows only the counts reported for each response; cached input and reasoning output are subsets, not extra tokens.
 

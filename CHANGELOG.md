@@ -4,6 +4,10 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.0.7](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.7) — 2026-12-13
+
+**Upgrade from v0.0.4:** v0.0.5 and v0.0.6 were development milestones, not published binaries. Existing sessions keep their saved tools. Use a four-tool session for planning and verification. Use `--isolated` to prevent write-back: failed or unavailable checks do not block synchronization.
+
 ### Added
 
 - Inspect recent tool calls locally with `/history [N]`. Control input and output previews with `--tool-details auto|on|off`. The default shows previews only on interactive stderr. Use `off` when sharing your screen.
@@ -69,7 +73,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 - `onetool models` displays context windows. OneTool uses a local **828,000-token** override for `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6.1-sol`. Other models use catalog values. `--context-kib` is optional.
 - Install into `~/.onetool/bin` instead of `.local/bin`, reject destinations on PATH and print full-path login and help commands. Existing installations are not moved.
-- Expand CLI and installer help and document [installation](README.md#install-v004), [automatic synchronization](README.md#automatic-synchronization) and the [model contract](README.md#model-contract).
+- Expand CLI and installer help and document [installation](README.md#install-v007), [automatic synchronization](README.md#automatic-synchronization) and the [model contract](README.md#model-contract).
 
 ## [0.0.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.1) — 2026-12-13
 

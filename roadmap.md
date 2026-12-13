@@ -2,7 +2,9 @@
 
 **One binary. Four tools. One intelligent coding agent.**
 
-Last reviewed: 2026-12-13 · Released: [v0.0.4](CHANGELOG.md) · In source: **v0.0.6 workflows** · **v0.0.5 measurement backlog remains open**
+Last reviewed: 2026-12-13 · Released: [v0.0.7](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.7) · Next: **measurement backlog and context intelligence**
+
+v0.0.7 ships the long-task and tool visibility work from §5.1 and the verified workflows from §6. The milestone numbers below describe the original plan; v0.0.5 and v0.0.6 were not separate releases. Remaining measurement and context work stays open so it can be evaluated against the shipped workflow.
 
 Measure whether a task achieved the requested result, then explain its cost. Compare verified outcomes, model calls, time and bytes written on the same tasks before changing the agent, context or storage. Keep exploratory proposals in [ideas.md](ideas.md); the milestones below define the work and its acceptance checks.
 
@@ -67,7 +69,7 @@ Measure whether a task achieved the requested result, then explain its cost. Com
 
 ### 6.1 Adaptive workflows and persistent state
 
-- [x] Enforce read-only inspection in the runtime for questions and reviews. Answer simple questions without a planning call. Verify small edits directly; reproduce bugs when possible and add a regression case. For features and refactors, establish a baseline and verify milestones. [Docker workflow tests](src/acceptance/workflow.rs) · [Routing and explicit read-only prompts](docs/cli.md#planning-and-verification-source-build)
+- [x] Enforce read-only inspection in the runtime for questions and reviews. Answer simple questions without a planning call. Verify small edits directly; reproduce bugs when possible and add a regression case. For features and refactors, establish a baseline and verify milestones. [Docker workflow tests](src/acceptance/workflow.rs) · [Routing and explicit read-only prompts](docs/cli.md#planning-and-verification)
 - [x] Track goals, constraints, ordered steps and observable acceptance criteria. Expose the current plan through `/plan`. Persist the active phase, milestone, remaining criteria and pause or failure reason across compaction, cancellation and resume. Test transitions without requiring every task to visit every phase. [Plan and recovery tests](src/session/workflow/tests.rs)
 
 ### 6.2 Offline readiness, verification and repair
@@ -80,7 +82,7 @@ Measure whether a task achieved the requested result, then explain its cost. Com
 
 **Exit criteria:** Demonstrate a failed test, repair and passing rerun. Missing dependencies and skipped checks never produce a verified result. An interrupted repair resumes without repeating completed edits.
 
-## v0.0.7 — Context Intelligence & Tool Efficiency
+## Deferred from v0.0.7 — Context Intelligence & Tool Efficiency
 
 **Outcome:** Preserve requirements over long sessions and reduce unnecessary reads.
 

@@ -158,7 +158,9 @@ fn sync_keeps_existing_modes_and_honors_new_executables() -> Result<()> {
     let mut project = Project::default();
     sync.begin(&mut project)?;
     project.0.get_mut("same").unwrap().1 = true;
-    sync.publish(&project, |_| anyhow::bail!("mode-only edit triggered backup"))?;
+    sync.publish(&project, |_| {
+        anyhow::bail!("mode-only edit triggered backup")
+    })?;
     assert_eq!(mode("same")?, 0o640);
     sync.begin(&mut project)?;
     put(&mut project, "edited", "updated");

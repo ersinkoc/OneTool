@@ -10,7 +10,7 @@ Include the affected version or commit, operating system, impact and a minimal e
 
 - The CLI sends prompts and tool results to OpenAI. A tool can print any file in the imported snapshot. Offline Docker limits the tools’ network access, not the CLI’s.
 - Login and model access require connectivity. Docker may download pinned images before starting a container.
-- `/diff`, `/output` and source-build tool previews can expose file contents on screen or in logs. `--tool-details off` in a source build hides previews, not model input or saved data.
+- `/diff`, `/output`, `/history`, `/plan`, `/verify` and tool previews can expose private data on screen or in logs. `--tool-details off` hides automatic previews, not model input or saved data.
 
 ## What stays on disk
 
