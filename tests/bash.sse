@@ -1,0 +1,6 @@
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","delta":"{\"command\":\""}
+
+event: response.completed
+data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"reasoning","summary":[],"encrypted_content":"fixture"},{"type":"function_call","namespace":"shell","name":"bash","status":"completed","call_id":"call_1","arguments":"{\"command\":\"echo 'echo $((6 * 7))' > product.sh; bash product.sh\"}"}]}}
+
