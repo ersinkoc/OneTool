@@ -249,7 +249,7 @@ Use the installer for your platform or download a binary and `SHA256SUMS` from t
 
 | Platform | Architecture | Installer requirements |
 | --- | --- | --- |
-| Windows | x64 | Windows PowerShell 5.1 or PowerShell 7 |
+| Windows | x64, or Windows 11 on Arm with x64 emulation | Windows PowerShell 5.1 or PowerShell 7 |
 | macOS | Apple Silicon or Intel | `curl`, `shasum` |
 | Linux | x64 or ARM64 | glibc, OpenSSL 3, `curl`, `sha256sum` or `shasum` |
 

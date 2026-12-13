@@ -30,6 +30,8 @@ try {
         }
         $payload = $source.Replace('Join-Path $HOME', 'Join-Path $root')
         if ($payload -ceq $source) { throw 'Test home not redirected' }
+        # Simulate the OS label on Windows on Arm. The real x64 release must still run.
+        $payload = $payload.Replace('[Runtime.InteropServices.RuntimeInformation]::OSArchitecture', "'Arm64'")
         function Invoke-RestMethod($Uri) {
             if ($Uri -cne $url) { throw 'Unexpected installer URL' }
             $payload
@@ -58,6 +60,17 @@ try {
     $help = & $install -Help | Out-String
     if ($help -notmatch 'PATH' -or $help -notmatch 'ReleaseDir') { throw 'Incomplete help' }
     if ($store.Path -cne 'C:\Existing' -or $env:Path -cne $beforePath) { throw 'Help changed PATH' }
+    # An unsupported OS must fail before creating the destination or touching PATH.
+    $win32 = [scriptblock]::Create($source.Replace('[Environment]::Is64BitOperatingSystem', '$false'))
+    try {
+        & $win32 -InstallDir $dir -ReleaseDir $root
+        throw '32-bit Windows accepted'
+    } catch {
+        if ($_.Exception.Message -notlike '*requires 64-bit Windows*') { throw }
+    }
+    if ((Test-Path -LiteralPath $dir) -or $store.Path -cne 'C:\Existing' -or $env:Path -cne $beforePath) {
+        throw 'Unsupported OS changed installation state'
+    }
     $message = & $install -InstallDir $dir -ReleaseDir $root | Out-String
     if (!$message.Contains($exe) -or $message -notmatch 'onetool login') { throw 'Missing next command' }
     if ($store.Path -cne "$dir;C:\Existing" -or $env:Path -cne "$dir;$beforePath") { throw 'Incorrect PATH' }

@@ -15,7 +15,8 @@ if ($Help) {
     @'
 Usage: .\install.ps1 [-InstallDir DIR] [-ReleaseDir DIR] [-Help]
 
-Install OneTool for x64 Windows and add it to your PATH. No administrator required.
+Install the x64 OneTool binary on 64-bit Windows and add it to your PATH.
+Windows on Arm requires x64 emulation. No administrator required.
   -InstallDir  Destination (default: $HOME\.onetool\bin).
   -ReleaseDir  Use a local binary and SHA256SUMS instead of GitHub.
   -Help        Print this help without downloading or installing anything.
@@ -31,9 +32,8 @@ $ProgressPreference = 'SilentlyContinue'
 $version = '0.0.3'
 $asset = 'onetool-windows-x86_64.exe'
 $base = "https://github.com/ersinkoc/OneTool/releases/download/v$version"
-$arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
-if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or $arch -ne 'X64') {
-    throw 'This installer requires x64 Windows. See the README for source builds.'
+if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or ![Environment]::Is64BitOperatingSystem) {
+    throw 'The Windows release requires 64-bit Windows. See the README for source builds.'
 }
 
 $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)
@@ -85,7 +85,12 @@ try {
     if ($entries.Count -ne 1 -or $entries[0].TrimEnd() -ne "$hash  $asset") {
         throw 'SHA-256 mismatch; existing installation unchanged.'
     }
-    $result = & $stage --version
+    # The OS architecture label alone cannot tell us whether x64 emulation works.
+    try {
+        $result = & $stage --version
+    } catch {
+        throw "Could not start the verified x64 binary. Windows on Arm needs x64 emulation. See the README for source builds. $($_.Exception.Message)"
+    }
     if ($LASTEXITCODE -ne 0 -or $result -ne "onetool $version") {
         throw 'Unexpected binary version or startup failure.'
     }
