@@ -19,10 +19,11 @@ use tokio::time::timeout;
   onetool                                  Start typing; /help lists local commands
   onetool --name calc -i 'Build a Rust CLI'  Start with a task, then keep chatting
   onetool --resume calc 'Add tests'         Continue a saved project
-  onetool --file tasks.md --export ./app   Run prompts separated by --- lines
+  onetool --file tasks.md                  Run prompts separated by --- lines
 
-Projects start empty. Bash runs without approvals. Prompts and tool results go
-to OpenAI. For a disposable task or read-only file sharing see run --help."
+New sessions sync eligible files here after each answer. Use --isolated for an
+empty project without write-back. Bash runs without approvals. Prompts and tool
+results go to OpenAI. For disposable tasks or read-only sharing see run --help."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -136,7 +137,7 @@ async fn execute(action: Action, http: &reqwest::Client, shell: &mut shell::Shel
         Action::Logout => login.logout(http).await,
         Action::Models => {
             for model in api::models(http, login.access(http).await?).await? {
-                println!("{model}");
+                println!("{}", model.describe());
             }
             Ok(())
         }
@@ -151,17 +152,10 @@ async fn execute(action: Action, http: &reqwest::Client, shell: &mut shell::Shel
                 "expected a prompt of 1–16384 bytes"
             );
             let bearer = login.access(http).await?;
-            let model = match model {
-                Some(m) if api::valid_slug(&m) => m,
-                Some(_) => bail!("invalid model slug"),
-                None => api::models(http, bearer)
-                    .await?
-                    .into_iter()
-                    .next()
-                    .context("no available ChatGPT models")?,
-            };
+            let model = api::select_model(http, bearer, model.as_deref()).await?;
             shell.source = source;
-            let agent = agent::Agent::new(model, effort, prompt);
+            let mut agent = agent::Agent::new(model.slug, effort, prompt);
+            agent.budget = model.budget;
             let text = run_task(agent, shell, async |request| {
                 api::respond(http, login.access(http).await?, request).await
             })

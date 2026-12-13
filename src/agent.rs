@@ -21,6 +21,8 @@ pub struct Agent {
     pub(crate) base: Value,
     pub(crate) turns: VecDeque<Vec<Value>>,
     seen: HashSet<String>,
+    #[serde(skip)]
+    pub(crate) budget: Option<usize>,
 }
 
 impl Agent {
@@ -41,6 +43,7 @@ impl Agent {
             base,
             turns: VecDeque::new(),
             seen: HashSet::new(),
+            budget: None,
         }
     }
 
@@ -57,7 +60,7 @@ impl Agent {
     pub fn request(&mut self) -> Result<Value> {
         loop {
             let request = self.assembled()?;
-            if serde_json::to_vec(&request)?.len() <= CONTEXT {
+            if serde_json::to_vec(&request)?.len() <= self.budget.map_or(CONTEXT, |b| b * 4 / 5) {
                 return Ok(request);
             }
             ensure!(self.turns.len() > 1, "last exchange exceeds context limit");

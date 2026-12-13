@@ -2,13 +2,21 @@
 
 Releases follow [Semantic Versioning](https://semver.org/). Dates are in UTC.
 
-## Unreleased
+## [0.0.2](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.2) — 2026-12-13
 
-- Open a coding prompt with `onetool`, start from a quoted task or `--file`, and use `-i` for follow-ups. List, resume and export saved projects from the prompt.
-- Add named coding sessions with interactive and file-based prompt chains, automatic context summarization, local checkpoints, resume and export to a new directory. Coding sessions use an offline Rust development image; `run` stays disposable.
+**Upgrade note:** New coding sessions read the current directory and automatically apply eligible file additions and edits after each answer. Start with `onetool --isolated` for a blank workspace without write-back. `onetool run` remains disposable.
 
-- Install in `~/.onetool/bin` instead of `.local/bin`, reject destinations on PATH and print full-path login and help commands. Existing installations are not moved.
-- Expand CLI and installer help, document one-command installation and show the exact Bash schema and system prompt.
+### Added
+
+- Open the interactive prompt with `onetool`, pass a quoted task, or queue tasks with `--file`. Add `-i` to keep chatting after the queue finishes.
+- Resume named projects from local checkpoints, summarize older context automatically and export a copy to a new directory. Existing unbound checkpoints stay isolated.
+- Build and test in offline Docker with Rust, Python and GCC. Bash remains the only tool. The host checks ignore rules, keeps backups and pauses on conflicts or disallowed changes. Docker has no writable host mount.
+
+### Changed
+
+- `onetool models` displays context windows. OneTool uses a local **828,000-token** override for `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6.1-sol`. Other models use catalog values. `--context-kib` is optional.
+- Install into `~/.onetool/bin` instead of `.local/bin`, reject destinations on PATH and print full-path login and help commands. Existing installations are not moved.
+- Expand CLI and installer help and document [installation](README.md#install-v002), [automatic synchronization](README.md#automatic-synchronization) and the [model contract](README.md#model-contract).
 
 ## [0.0.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.1) — 2026-12-13
 

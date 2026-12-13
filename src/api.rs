@@ -11,7 +11,49 @@ pub fn valid_slug(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"-._:".contains(&c))
 }
 
-pub async fn models(http: &Client, bearer: &str) -> Result<Vec<String>> {
+#[derive(Clone, Debug)]
+pub struct Model {
+    pub slug: String,
+    pub window: Option<u64>,
+    pub budget: Option<usize>,
+}
+
+impl Model {
+    fn from_metadata(slug: &str, row: &Value) -> Self {
+        let positive = |key: &str| row[key].as_u64().filter(|n| *n > 0);
+        let window = match slug {
+            "gpt-6.3-astra" | "gpt-6.2-sol" | "gpt-6.2-astra" | "gpt-6.1-terra" | "gpt-6.1-sol" => {
+                Some(828_000)
+            }
+            _ => positive("context_window")
+                .or_else(|| positive("context_window_size"))
+                .or_else(|| positive("context_length")),
+        };
+        let budget = window.map(|n| {
+            let percent = positive("effective_context_window_percent")
+                .filter(|p| *p <= 100)
+                .unwrap_or(100);
+            let usable = n.saturating_mul(percent) / 100;
+            let capped = usable.min(positive("auto_compact_token_limit").unwrap_or(usable));
+            // One serialized byte per available token before the 80% threshold.
+            usize::try_from(capped.min(2 * 1024 * 1024)).unwrap_or(0)
+        });
+        Self {
+            slug: slug.into(),
+            window,
+            budget,
+        }
+    }
+
+    pub fn describe(&self) -> String {
+        match self.window {
+            Some(tokens) => format!("{}\t{tokens} tokens", self.slug),
+            None => format!("{}\tcontext unknown", self.slug),
+        }
+    }
+}
+
+pub async fn models(http: &Client, bearer: &str) -> Result<Vec<Model>> {
     let body: Value = http
         .get("https://api.openai.com/v1/models")
         .bearer_auth(bearer)
@@ -20,15 +62,87 @@ pub async fn models(http: &Client, bearer: &str) -> Result<Vec<String>> {
         .error_for_status()?
         .json()
         .await?;
-    Ok(body["models"]
+    catalog(&body)
+}
+
+fn catalog(body: &Value) -> Result<Vec<Model>> {
+    let rows = body["models"]
         .as_array()
-        .context("missing ChatGPT model catalog")?
+        .or_else(|| body["data"].as_array())
+        .context("missing ChatGPT model catalog")?;
+    Ok(rows
         .iter()
-        .filter(|m| m["visibility"] == "list")
-        .filter_map(|m| m["slug"].as_str())
-        .filter(|s| valid_slug(s))
-        .map(str::to_owned)
+        .filter_map(|row| {
+            if !row["visibility"].is_null() && row["visibility"] != "list" {
+                return None;
+            }
+            let slug = row["slug"]
+                .as_str()
+                .or_else(|| row["id"].as_str())
+                .filter(|s| valid_slug(s))?;
+            Some(Model::from_metadata(slug, row))
+        })
         .collect())
+}
+
+pub async fn select_model(http: &Client, bearer: &str, requested: Option<&str>) -> Result<Model> {
+    if let Some(slug) = requested {
+        ensure!(valid_slug(slug), "invalid model slug");
+    }
+    let catalog = models(http, bearer).await;
+    let model = if let Some(slug) = requested {
+        catalog
+            .unwrap_or_default()
+            .into_iter()
+            .find(|m| m.slug == slug)
+            .unwrap_or_else(|| Model::from_metadata(slug, &Value::Null))
+    } else {
+        catalog?
+            .into_iter()
+            .next()
+            .context("no available ChatGPT models")?
+    };
+    eprintln!("{}", model.describe());
+    Ok(model)
+}
+
+#[test]
+fn corrected_windows_drive_display_and_budget() -> Result<()> {
+    let rows = catalog(&serde_json::json!({"models":[
+        {"slug":"gpt-6.3-astra","context_window":272000},
+        {"slug":"gpt-6.2-sol","context_window":500000},
+        {"id":"gpt-6.2-astra","context_length":272000},
+        {"slug":"gpt-6.1-terra","context_window_size":500000},
+        {"slug":"gpt-6.1-sol"},
+        {"slug":"gpt-6.2-sol-preview","context_window":500000}
+    ]}))?;
+    assert_eq!(rows.len(), 6);
+    for model in &rows[..5] {
+        assert_eq!(model.describe(), format!("{}\t828000 tokens", model.slug));
+        assert_eq!(model.budget, Some(828_000));
+    }
+    assert_eq!(rows[5].window, Some(500_000));
+    Ok(())
+}
+
+#[test]
+fn model_windows_are_per_slug_and_never_guessed() -> Result<()> {
+    let rows = catalog(&serde_json::json!({"models":[
+        {"slug":"a","visibility":"list","context_window":400000,"effective_context_window_percent":95},
+        {"slug":"b","context_window":1000000,"auto_compact_token_limit":800000},
+        {"slug":"hidden","visibility":"hide","context_window":1},
+        {"slug":"c","context_window":0}
+    ]}))?;
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].window, Some(400000));
+    assert_eq!(rows[0].budget, Some(380000));
+    assert_eq!(rows[1].budget, Some(800000));
+    assert_eq!(rows[2].budget, None);
+    assert_eq!(
+        catalog(&serde_json::json!({"data":[{"id":"plain"}]}))?[0].window,
+        None
+    );
+    Ok(())
 }
 
 fn retry_after(r: &Response) -> Option<Duration> {

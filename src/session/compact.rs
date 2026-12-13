@@ -15,6 +15,7 @@ impl Session {
         budget: usize,
         mut respond: impl AsyncFnMut(&Value) -> Result<Vec<Value>>,
     ) -> Result<Value> {
+        ensure!(budget >= 4096, "model context budget too small");
         let full = self.agent.assembled()?;
         let before = serde_json::to_vec(&full)?.len();
         if before < budget * 4 / 5 || (before <= budget && self.agent.turns.len() < 2) {

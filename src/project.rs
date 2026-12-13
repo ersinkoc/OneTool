@@ -4,6 +4,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::Write, path::Path};
 
+pub mod sync;
+
 pub const MAX_WIRE: u64 = 14 * 1024 * 1024;
 
 // Only the container runs Python. Isolated mode ignores imports from the project.
@@ -33,7 +35,7 @@ for path, (data, executable) in json.load(sys.stdin).items():
     if executable: os.chmod(path, 0o700)
 "#;
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Project(BTreeMap<String, (String, bool)>);
 
 impl Project {

@@ -3,7 +3,7 @@ use crate::{
     agent::{Agent, Step},
     api,
     auth::Login,
-    project::Project,
+    project::{Project, sync::Workspace},
     shell::Shell,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -26,12 +26,13 @@ mod tests;
 #[command(after_help = "Examples:
   session calculator
   session calculator --resume 'Add tests and run them.'
-  session demo --file tasks.md --export ./demo
-  session demo --resume --export ./another-copy
+  session demo --file tasks.md
+  session trial --isolated --file tasks.md --export ./trial
 
 No prompt: interactive, one prompt per line, /exit to save and quit.
-A new session starts empty. Code runs offline in Docker. Prompts, results and
-files are saved locally. Never include secrets. Export only to a new directory.")]
+New sessions sync eligible files in the current directory after each answer.
+Use --isolated for a blank project. Code runs offline in Docker. Prompts, results
+and files are saved locally. Never include secrets. Export only to a new directory.")]
 pub struct Options {
     /// A local session name (letters, digits, hyphens and underscores)
     name: String,
@@ -89,6 +90,9 @@ impl From<Quick> for Options {
 
 #[derive(clap::Args)]
 struct Input {
+    /// Start empty and never sync to this directory. Use --export for a copy.
+    #[arg(long, conflicts_with = "resume")]
+    isolated: bool,
     /// Stay at the prompt after the initial task or queue. Use /export there.
     #[arg(short, long, conflicts_with = "export")]
     interactive: bool,
@@ -116,9 +120,20 @@ struct Limits {
     /// Maximum duration of a Bash command in seconds
     #[arg(long,default_value_t=120,value_parser=clap::value_parser!(u64).range(1..=600))]
     command_seconds: u64,
-    /// Serialized request budget; summarize older exchanges at 80 percent
-    #[arg(long,default_value_t=128,value_parser=clap::value_parser!(u32).range(64..=512))]
-    context_kib: u32,
+    /// Optional serialized request cap in KiB; defaults to the model-derived budget
+    #[arg(long,value_parser=clap::value_parser!(u32).range(64..=2048))]
+    context_kib: Option<u32>,
+}
+
+impl Limits {
+    fn budget(&self, model: Option<usize>) -> usize {
+        let cap = self.context_kib.map(|n| n as usize * 1024);
+        match (model, cap) {
+            (Some(window), Some(limit)) => window.min(limit),
+            (None, None) => 96 * 1024,
+            (Some(n), None) | (None, Some(n)) => n,
+        }
+    }
 }
 
 fn validate(prompt: &str) -> Result<()> {
@@ -163,6 +178,9 @@ struct Session {
     version: u8,
     agent: Agent,
     project: Project,
+    // Older checkpoints have no binding and must never acquire one on resume.
+    #[serde(default)]
+    workspace: Option<Workspace>,
     active: Option<String>,
     pending: VecDeque<String>,
     completed: u64,
@@ -194,6 +212,7 @@ impl Session {
             version: 1,
             agent,
             project: Project::default(),
+            workspace: None,
             active: Some(goal),
             pending: queue,
             completed: 0,
@@ -233,6 +252,9 @@ impl Session {
                 .turns
                 .push_back(vec![json!({"role":"user","content":prompt})]);
             self.active = Some(prompt);
+            if let Some(workspace) = &mut self.workspace {
+                workspace.begin(&mut self.project)?;
+            }
             self.save(dir)?;
         }
         Ok(true)
@@ -248,9 +270,8 @@ impl Session {
         let mut last = None;
         let mut repeated = 0;
         for _ in 0..limits.turns {
-            let request = self
-                .request(dir, limits.context_kib as usize * 1024, &mut respond)
-                .await?;
+            let budget = limits.budget(self.agent.budget);
+            let request = self.request(dir, budget, &mut respond).await?;
             let items = respond(&request).await?;
             match self.agent.accept(items)? {
                 Step::Answer(text) => {
@@ -302,6 +323,21 @@ impl Session {
         Ok(())
     }
 
+    // A saved answer with an outstanding baseline is a durable publication
+    // intent. Resume it before any further inference, never replay the task.
+    fn publish(&mut self, dir: &Path) -> Result<()> {
+        if self.active.is_none()
+            && let Some(workspace) = &mut self.workspace
+            && workspace.pending()
+        {
+            let filename = format!("before-{}.json", self.completed);
+            workspace.publish(&self.project, |before| write_json(dir, &filename, before))
+                .context("sync paused; checkpoint retained. Use --resume NAME --export NEW_DIR for a separate copy")?;
+            self.save(dir)?;
+        }
+        Ok(())
+    }
+
     async fn drain(
         &mut self,
         name: &str,
@@ -310,6 +346,7 @@ impl Session {
         limits: &Limits,
         mut respond: impl AsyncFnMut(&Value) -> Result<Vec<Value>>,
     ) -> Result<()> {
+        self.publish(dir)?;
         while self.next(dir)? {
             eprintln!(
                 "session={name} prompt={} queued={}",
@@ -323,6 +360,7 @@ impl Session {
             .await
             .context("prompt deadline reached; resume to continue")??;
             shell.close().await?;
+            self.publish(dir)?;
             println!(
                 "{}",
                 text.replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "")
@@ -345,6 +383,7 @@ pub async fn run(
         input,
     } = options;
     let Input {
+        isolated,
         interactive,
         file,
         export,
@@ -354,6 +393,8 @@ pub async fn run(
     } = input;
     ensure!(valid_name(&name), "invalid session name");
     let root = login.session_root();
+    let account = root.parent().context("missing account directory")?;
+    let cwd = std::env::current_dir()?;
     let mut dir = root.join(format!("session-{name}"));
     let mut queue = if let Some(path) = file {
         chain(&path)?
@@ -382,11 +423,20 @@ pub async fn run(
     // Preserve unattended resume: a paused chain exits after draining unless -i was given.
     let chat = interactive
         || (queue.is_empty()
+            && !session
+                .as_ref()
+                .and_then(|s| s.workspace.as_ref())
+                .is_some_and(Workspace::pending)
             && session
                 .as_ref()
                 .is_none_or(|s| s.active.is_none() && s.pending.is_empty()));
     if chat {
         eprintln!("OneTool | Bash in offline Docker | /help for commands | /exit to quit");
+        if !isolated && !resume {
+            eprintln!(
+                "New tasks sync eligible files in {cwd:?}. For no host changes, restart with --isolated."
+            );
+        }
     }
     // No model lookup or new checkpoint until the user actually submits a task.
     if session.is_none() && queue.is_empty() {
@@ -406,23 +456,40 @@ pub async fn run(
         }
         saved
     } else {
-        let bearer = login.access(http).await?;
-        let model = match model {
-            Some(m) if api::valid_slug(&m) => m,
-            Some(_) => bail!("invalid model slug"),
-            None => api::models(http, bearer)
-                .await?
-                .into_iter()
-                .next()
-                .context("no available ChatGPT models")?,
+        let workspace = if isolated {
+            None
+        } else {
+            Some(Workspace::bind(&cwd, account)?)
         };
-        let state = Session::new(model, effort, queue)?;
+        let selected = api::select_model(http, login.access(http).await?, model.as_deref()).await?;
+        let mut state = Session::new(selected.slug, effort, queue)?;
+        state.agent.budget = selected.budget.or(Some(limits.budget(None)));
+        state.workspace = workspace;
+        if let Some(workspace) = &mut state.workspace {
+            workspace.begin(&mut state.project)?;
+            state.agent.base["tools"][0]["description"] = json!(
+                "Offline Debian with Rust, Python 3 and GCC. /work is a filtered project copy. Inspect first. Eligible regular file creations and edits sync after your answer. No deletes, renames, dotfiles or secrets. Use target/ for build output. 8 MiB project limit. No network or new packages."
+            );
+        }
         fs::create_dir_all(&root)?;
         fs::create_dir(&dir)?;
         state.save(&dir)?;
         state
     };
     loop {
+        if let Some(workspace) = &session.workspace {
+            ensure!(!isolated, "--isolated cannot open a synchronized session");
+            workspace.check(&cwd, account)?;
+        }
+        if session.agent.budget.is_none()
+            && (session.active.is_some() || !session.pending.is_empty())
+        {
+            let slug = session.agent.base["model"]
+                .as_str()
+                .context("missing session model")?;
+            let selected = api::select_model(http, login.access(http).await?, Some(slug)).await?;
+            session.agent.budget = Some(limits.budget(selected.budget));
+        }
         eprintln!("Continue later: onetool --resume {name}");
         session
             .drain(&name, &dir, shell, &limits, async |request| {

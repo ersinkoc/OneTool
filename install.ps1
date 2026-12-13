@@ -26,7 +26,7 @@ Next: & "$HOME\.onetool\bin\onetool.exe" login
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$version = '0.0.1'
+$version = '0.0.2'
 $asset = 'onetool-windows-x86_64.exe'
 $base = "https://github.com/ersinkoc/OneTool/releases/download/v$version"
 $arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture

@@ -22,6 +22,8 @@ fn quick_cli_accepts_prompts_and_rejects_mixed_modes() {
     for args in [
         vec![],
         vec!["build a calculator"],
+        vec!["--isolated", "build a calculator"],
+        vec!["session", "draft", "--isolated"],
         vec!["--name", "demo", "-i", "--file", "tasks.md"],
         vec!["--resume", "demo", "add tests"],
         vec!["--model", "demo", "--effort", "low", "--", "-task"],
@@ -32,6 +34,7 @@ fn quick_cli_accepts_prompts_and_rejects_mixed_modes() {
     }
     for args in [
         "--name a --resume b",
+        "--isolated --resume a",
         "--resume a --model b",
         "--file tasks.md extra",
         "--turns 0",
@@ -80,7 +83,7 @@ async fn chain_resumes_failed_test_fixes_build_and_exports() -> Result<()> {
     let mut limits = Limits {
         turns: 1,
         command_seconds: 30,
-        context_kib: 64,
+        context_kib: Some(64),
     };
     let failed=session.task(dir,&mut shell,&limits,async |req| {
         ensure!(!req.to_string().contains("Verify its API"),"future task leaked");
@@ -233,7 +236,7 @@ async fn repl_resumes_paused_queue_then_accepts_follow_ups() -> Result<()> {
     let limits = Limits {
         turns: 2,
         command_seconds: 30,
-        context_kib: 64,
+        context_kib: Some(64),
     };
     let error = session
         .drain("demo", &dir, &mut shell, &limits, async |req| {
@@ -307,6 +310,135 @@ fn rejects_empty_steps_and_malformed_checkpoint() -> Result<()> {
     assert!(chain(&path).is_err());
     assert!(Session::load(dir.path()).is_err());
     Ok(())
+}
+
+#[tokio::test]
+async fn synced_docker_task_survives_interruption_then_publishes_and_refreshes() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let host = tmp.path().join("project Ω");
+    let dir = tmp.path().join("checkpoints");
+    fs::create_dir(&host)?;
+    fs::create_dir(&dir)?;
+    fs::write(host.join("source.txt"), "original")?;
+    fs::write(host.join(".env"), "excluded")?;
+    let mut state = Session::new("demo".into(), None, ["edit".into()].into())?;
+    let mut sync = super::Workspace::bind(&host, &dir)?;
+    sync.begin(&mut state.project)?;
+    state.workspace = Some(sync);
+    state.save(&dir)?;
+    let mut limits = Limits {
+        turns: 1,
+        command_seconds: 30,
+        context_kib: None,
+    };
+    let mut shell = Shell::default();
+    let stopped = state.drain("demo", &dir, &mut shell, &limits, async |_| {
+        Ok(bash("edit", "test ! -e .env && grep -q original source.txt && printf edited > source.txt && mkdir src && printf added > src/new.txt && echo READY"))
+    }).await;
+    shell.close().await?;
+    assert!(stopped.unwrap_err().to_string().contains("turn budget"));
+    assert_eq!(fs::read_to_string(host.join("source.txt"))?, "original");
+    assert!(!host.join("src").exists());
+    let mut state = Session::load(&dir)?;
+    state
+        .drain("demo", &dir, &mut shell, &limits, async |req| {
+            ensure!(
+                req["input"][2]["output"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("READY")),
+                "missing tool result"
+            );
+            Ok(answer("edited"))
+        })
+        .await?;
+    assert_eq!(fs::read_to_string(host.join("source.txt"))?, "edited");
+    assert_eq!(fs::read_to_string(host.join("src/new.txt"))?, "added");
+    assert_eq!(fs::read_to_string(host.join(".env"))?, "excluded");
+    let backup: Project = serde_json::from_slice(&fs::read(dir.join("before-1.json"))?)?;
+    backup.export(&tmp.path().join("backup"))?;
+    assert_eq!(
+        fs::read_to_string(tmp.path().join("backup/source.txt"))?,
+        "original"
+    );
+    fs::write(host.join("source.txt"), "editor")?;
+    state.enqueue(["continue".into()].into())?;
+    limits.turns = 2;
+    let result = state
+        .drain("demo", &dir, &mut shell, &limits, async |req| {
+            if req.to_string().contains("refresh-id") {
+                return Ok(answer("done"));
+            }
+            Ok(bash("refresh-id", "cat source.txt > src/new.txt"))
+        })
+        .await;
+    shell.close().await?;
+    result?;
+    assert_eq!(fs::read_to_string(host.join("src/new.txt"))?, "editor");
+    Ok(())
+}
+
+#[tokio::test]
+async fn sync_conflict_keeps_answer_and_queue_for_publish_only_retry() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let host = tmp.path().join("host");
+    let dir = tmp.path().join("account");
+    fs::create_dir(&host)?;
+    fs::create_dir(&dir)?;
+    let file = host.join("a");
+    fs::write(&file, "one")?;
+    let mut state = Session::new(
+        "demo".into(),
+        None,
+        ["first".into(), "second".into()].into(),
+    )?;
+    let mut sync = super::Workspace::bind(&host, &dir)?;
+    sync.begin(&mut state.project)?;
+    state.workspace = Some(sync);
+    state.project = serde_json::from_value(json!({"a":["dHdv",false]}))?;
+    fs::write(&file, "other")?;
+    let limits = Limits {
+        turns: 1,
+        command_seconds: 30,
+        context_kib: None,
+    };
+    let mut shell = Shell::default();
+    let err = state
+        .drain("demo", &dir, &mut shell, &limits, async |_| {
+            Ok(answer("done"))
+        })
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("conflict"));
+    assert_eq!(fs::read_to_string(&file)?, "other");
+    let mut saved = Session::load(&dir)?;
+    assert_eq!(saved.completed, 1);
+    assert_eq!(saved.pending, ["second"]);
+    fs::write(&file, "one")?;
+    saved
+        .drain("demo", &dir, &mut shell, &limits, async |req| {
+            ensure!(
+                req["input"][2]["content"] == "second" && fs::read_to_string(&file)? == "two",
+                "replayed first prompt or advanced before sync"
+            );
+            Ok(answer("ok"))
+        })
+        .await?;
+    assert_eq!(saved.completed, 2);
+    Ok(())
+}
+
+#[test]
+fn context_cap_never_enlarges_reported_model_budget() {
+    let mut limits = Limits {
+        turns: 2,
+        command_seconds: 30,
+        context_kib: None,
+    };
+    assert_eq!(limits.budget(Some(500000)), 500000);
+    assert_eq!(limits.budget(Some(272000)), 272000);
+    limits.context_kib = Some(64);
+    assert_eq!(limits.budget(Some(500000)), 65536);
+    assert_eq!(limits.budget(Some(32000)), 32000);
 }
 
 #[tokio::test]

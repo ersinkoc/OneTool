@@ -24,7 +24,7 @@ grep -q 'PATH' "$root/error"
 [ ! -e "$dir/onetool" ]
 sh "$installer" "$dir" "$root"
 sh "$installer" "$dir" "$root"
-[ "$("$dir/onetool" --version)" = 'onetool 0.0.1' ]
+[ "$("$dir/onetool" --version)" = 'onetool 0.0.2' ]
 printf 'damaged' > "$root/$asset"
 if sh "$installer" "$dir" "$root" 2>"$root/error"; then
     echo 'Corrupt asset accepted' >&2
