@@ -111,7 +111,7 @@ export function CopyCode() {
   }}>{status}</button>;
 }
 
-function Snippet({ text }: { text: string }) {
+export function Snippet({ text }: { text: string }) {
   return <div className="snippet"><code>{text}</code><CopyCode/></div>;
 }
 

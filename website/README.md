@@ -30,7 +30,9 @@ The setup command copies only `github-setup/templates/workflows/pages.yml` to `.
 
 3. Review the intended files and commit both the workflow and website. Do not commit `website/out/`, `node_modules/`, `.next/`, `next-env.d.ts` or `*.tsbuildinfo`. Keep `package-lock.json` tracked. Merge to `main` and follow **Actions → Publish OneTool website**. Use **Run workflow** on `main` for a manual retry.
 
-The workflow reads the actual `base_path` from GitHub Pages, builds from the full checkout, validates the exported HTML links, and deploys only `website/out`. Updates to the website, documentation and release notes trigger a rebuild. No personal token or `gh-pages` branch is needed.
+The production workflow reads the actual `base_path` from GitHub Pages, builds from the full checkout, validates the exported HTML links, and deploys only `website/out`. Updates to the website, documentation and release notes trigger a rebuild. No personal token or `gh-pages` branch is needed.
+
+Pull requests to `main` run the export and link checks at `/OneTool` without uploading or deploying a site. To include the workflow in your first commit, run `git add .github/workflows/pages.yml` from the repository root after `setup:pages`. If a different workflow already exists, review `git diff --no-index .github/workflows/pages.yml github-setup/templates/workflows/pages.yml` and merge the changes manually.
 
 ## Local server checks
 

@@ -348,7 +348,8 @@ async fn repl_resumes_paused_queue_then_accepts_follow_ups() -> Result<()> {
         .await
         .unwrap_err();
     assert!(error.to_string().contains("interrupted"));
-    let Some(Event::Resume(name, mut restored)) = command("/resume demo", root, None)? else {
+    let Some(Event::Resume(name, mut restored, _owner)) = command("/resume demo", root, None)?
+    else {
         anyhow::bail!("expected a checkpoint")
     };
     assert_eq!(name, "demo");
@@ -600,6 +601,31 @@ async fn sync_conflict_keeps_answer_and_queue_for_publish_only_retry() -> Result
     assert!(format!("{err:#}").contains("conflict"));
     assert_eq!(fs::read_to_string(&file)?, "other");
     assert!(output.is_empty());
+
+    // Cancel a resume while another session owns the publication window.
+    // The pending answer must survive and the next owner must recheck the host.
+    let checkpoint = dir.join("state.json");
+    let before = fs::read(&checkpoint)?;
+    {
+        let publisher = fs::File::create(tmp.path().join("publish.lock"))?;
+        publisher.try_lock()?;
+        let _owner = super::claim(tmp.path(), "demo")?;
+        let mut saved = Session::load(&dir)?;
+        tokio::select! {
+            biased;
+            _ = saved.publish(&dir, &mut output) => anyhow::bail!("did not wait for publisher"),
+            _ = tokio::task::yield_now() => (),
+        }
+        fs::write(&file, "other session")?;
+    }
+    let _owner = super::claim(tmp.path(), "demo")?;
+    let mut waiting = Session::load(&dir)?;
+    let conflict = waiting.publish(&dir, &mut output).await.unwrap_err();
+    assert!(format!("{conflict:#}").contains("conflict"));
+    assert_eq!(fs::read_to_string(&file)?, "other session");
+    assert_eq!(fs::read(&checkpoint)?, before);
+    assert!(output.is_empty());
+
     // Simulate resuming a v0.0.2 checkpoint without the delivery flag.
     let path = dir.join("state.json");
     let mut old: Value = serde_json::from_slice(&fs::read(&path)?)?;
@@ -719,7 +745,7 @@ async fn failed_output_resumes_once_without_inference_and_last_is_local() -> Res
         })
         .await?;
     let mut saved = Session::load(dir)?;
-    saved.publish(dir, &mut output)?;
+    saved.publish(dir, &mut output).await?;
     assert_eq!(output, b"done\tOK\n");
     let checkpoint = fs::read(dir.join("state.json"))?;
     assert!(super::repl::command("/last", dir, Some(&saved))?.is_none());

@@ -1,6 +1,6 @@
 # OneTool: engineering ideas and roadmap
 
-**Baseline:** [OneTool 0.0.4](Cargo.toml) · **Status:** proposals, not a release commitment or a compliance claim.
+**Baseline:** [OneTool 0.0.7](Cargo.toml) · **Status:** proposals, not a release commitment or a compliance claim.
 
 OneTool should finish more real coding tasks correctly, with fewer unnecessary model calls and less work for the developer. Keep one Rust executable, four core tools, offline code execution and resumable local sessions. Start by measuring whether a task succeeded, not by adding more tools.
 
@@ -26,7 +26,7 @@ The first release gate is simple: a passing test result must refer to the curren
 
 - A coding snapshot holds up to **8 MiB and 4,096 files**. A checkpoint is limited to **32 MiB**. Two 8 MiB snapshots encoded in Base64 take about 21.3 MiB before paths, JSON, conversation and queue data. This is a size estimate, not a measured bottleneck.
 - `Session::save` serializes the whole session, syncs a temporary file and persists it after each tool exchange. `Shell::snapshot` captures project state after Bash and successful patches. Measure these costs separately, including read-only turns.
-- The default prompt budget is 96 turns (maximum 512), with a one-hour deadline. Bash defaults to 120 seconds. Chains allow 128 prompts. File-tool output is bounded to 8 KiB. Keep resource limits explicit and explain how to resume.
+- Coding sessions have no default turn cap; `--turns N` is optional. Timeouts and repetition guards still apply. Keep disposable `run` separate and explain how to resume paused work.
 - Context is measured in serialized bytes, **not tokens**. Compaction normally starts near 80% of the local budget. The fallback is 96 KiB without model metadata or an explicit cap. Summarizer input can lose middle sections when oversized.
 - Publication preflights all changes but applies them atomically **per file**, not as a batch. A late I/O failure can leave a partially updated directory. Review currently describes the last task's sandbox changes, not subsequent host edits.
 - `--isolated` starts with an empty project. It is not a read-only view of the current repository. New synced sessions currently publish eligible changes automatically.
@@ -37,7 +37,7 @@ See the [README](README.md) for current commands and limits. New commands, schem
 
 ### 1. Separate answering, verification and publication
 
-`Session::task` currently accepts a final model answer, increments the completed count and marks the answer pending. Model instructions request checks, but the runtime does not make verification a separate completion criterion. Preserve successful answer recovery while adding independent fields:
+The [v0.0.7 workflow](src/session/workflow.rs) already runs selected checks and bounded repairs. Failed or unavailable checks do not block automatic sync. Derive a single task result from persisted evidence, not the wording of the answer. Show it as a terminal card, `/status`, `/checks` and an exportable Markdown or JSON report:
 
 | Dimension | Example values | Question answered |
 |---|---|---|
@@ -50,7 +50,28 @@ Record each check's scope, command, exit result, elapsed time, snapshot identity
 
 For example, after a successful unit test run followed by an edit and an unavailable integration suite, show **verification incomplete**, identify the stale result and offer a targeted rerun. Do not silently change the existing publication policy when rolling out reports. In a future strict mode, require the requested checks before publishing.
 
+#### Verification that survives noisy output
+
+The [current classifier](src/session/verify.rs) scans the whole output for words such as `skipped`, while failure comparison uses only the last 2 KiB. A passing test named `skipped_items_are_reported_correctly` and two distinct failures with identical log tails are useful controls.
+
+- Parse Cargo suite summaries and unittest totals before shortening output. Retain the process result separately. Unknown counts are not zero; a successful custom command does not establish how many tests ran.
+- Match failures by runner, suite, test or compiler diagnostic ID and normalized message. Ignore timing, not meaningful assertion differences. Compare sets on equivalent scopes; missing identity or incomplete discovery means **unknown**, not resolved.
+- Compare discovered tests and test edits with the starting snapshot. Flag deleted tests, new ignores and changed assertions for review, not automatic rejection. When compatible, run the original regression cases against the final implementation in a disposable copy.
+
+#### Publication policy
+
+| Proposed `--publish` | When eligible changes reach the host |
+|---|---|
+| `always` | Preserve current automatic sync, even if checks are unavailable or failed. |
+| `verified` | Only after all required checks pass on the exact pending snapshot. Hold on missing, stale, partial, skipped or failed evidence, including no selected checks. |
+| `ask` | After approval of the previewed snapshot. Invalidate approval after another edit. |
+| `never` | Keep changes in the session for review or explicit export. |
+
+Never override read-only or isolated operation, eligibility checks or conflicts. Reject contradictory flags rather than broadening permissions. For held work, show the reason and the next available action, such as `/diff`, `/verify` or `/export`.
+
 ### 2. Make task execution adaptive
+
+Separate **intent** (what the user wants), **permission** (what may change) and **complexity** (how much planning helps). [Current routing](src/session/workflow.rs) treats a question mark as inspection and falls back to edit. Contrast “Bu hatayı düzeltebilir misin?” with “Projeyi analiz et”. Test equivalent English prompts, mixed requests and explicit no-edit instructions. A polite question can request a fix; an analysis request need not end in `?`. Prefer explicit constraints and clarify ambiguous write requests before editing.
 
 - **Question:** discover relevant files and answer with evidence. No edits or mandatory planning call.
 - **Small edit:** inspect, change, check the affected behavior and report.
@@ -59,7 +80,11 @@ For example, after a successful unit test run followed by an edit and an unavail
 
 Persist the active milestone and remaining criteria across compaction, cancellation and resume. Bound repair attempts by time, turns and new evidence. Extend `LoopGuard` rather than removing its exact-cycle checks: normalize repeated diagnostics across different commands, distinguish missing tools or dependencies from compilation failures, and stop with a useful next action when the environment cannot support the check. Test that genuinely new output or relevant edits permit progress.
 
+For large tasks, link milestones by prerequisites and record relevant files, attempts and acceptance evidence. Resume the next eligible step, not the entire plan. Compare repair traces with 25 → 3 failures against 25 → 25 identical failures. Continue only within hard limits; change strategy or pause when the same failures recur. Fewer failures after fewer tests ran is not proof of progress.
+
 ### 3. Understand the project before spending model calls
+
+Expose ranked paths via `/map`. For a verification change, distinguish directly edited files from likely callers and suggested regression suites. A read-only project review could group findings by architecture, performance, maintainability and tests, with source locations, confidence and estimated effort. Label predicted impact separately from observed failures.
 
 Build a short, deterministic map from eligible files: languages, manifests, entry points, module names, test locations, build commands and available tools. Label inferred commands as suggestions, not successful runs. Cache by file identity; refresh changed entries between tasks. Start with manifests and paths. Only add symbol parsing, dependency graphs or a Tree-sitter index if retrieval benchmarks justify the cost. No vector database is required for the first version.
 
@@ -70,6 +95,8 @@ Support scoped [AGENTS.md](https://agents.md/) instructions. Application rules a
 Keep these categories separate: goal, active task, acceptance criteria, scoped instructions, current plan, decisions, project map, working files, check evidence, recent exchanges and older notes. Pin requirements outside lossy summaries. Preserve whole tool exchanges, prefer current file versions and replace repeated unchanged output with references only when the model still has the referenced information. Keep error locations and failing test names when shortening logs.
 
 Use a stable prompt prefix where possible. Measure actual provider usage separately from byte estimates. Add `/context` for category sizes and `/compact` for explicit compaction. Test long tasks with a critical decision in the middle, repeated file edits, Unicode, oversized logs and failed summary requests. Compare requirement retention and successful-task cost to the existing compactor.
+
+Keep a task-local ledger separate from optional cross-session memory. Tag facts as user requirements, file observations, check results or agent decisions. Store the source and file digest or snapshot where relevant. On edit, invalidate affected observations but retain user constraints. Reuse an unchanged read only when path, digest, range and presence in the active context all match.
 
 ### 5. Make offline readiness actionable
 
@@ -182,11 +209,10 @@ Use SWE-bench Verified, Terminal-Bench and Aider Polyglot as references for repo
 
 | Milestone | What should be demonstrably better? |
 |---|---|
-| 0.0.5 — Foundation | Baseline the first fixtures, measure tool and persistence costs, document CI gates and report unavailable checks honestly. |
-| 0.0.6 — Reliability | Persist task state, verify edits, improve recovery and apply scoped project instructions. |
-| 0.0.7 — Context | Use a project map and structured context to retain requirements with fewer redundant reads. |
-| 0.0.8 — Storage | Demonstrate faster checkpoints, safe migration and interrupted publication recovery. |
-| 0.0.9 — Developer experience | Introduce review controls, configuration, working modes, JSON/JSONL and tested restore operations. |
+| 0.0.8 — Correctness & Measurement | Establish the baseline, route bilingual requests, parse runner reports and distinguish verification from publication. |
+| 0.0.9 — Context Intelligence & Tool Efficiency | Retain requirements, rank files and reduce repeated reads and ineffective repairs. |
+| 0.0.10 — Storage, Performance & Recovery | Measure streaming digests, incremental checkpoints, session disk usage and interrupted publication recovery. |
+| 0.0.11 — Developer Experience & Automation | Introduce publication policies, review controls, budgets, configuration, working modes, JSON/JSONL and tested restore operations. |
 | 0.1.0 — Core release | Qualify offline profiles, platform builds, installers, documentation and compatibility against published gates. |
 | 0.2.x — Project intelligence | Evaluate symbol indexing, project memory and larger workspaces on representative tasks. |
 | 0.3.x — Optional integrations | Consider MCP, reusable skills, IDE adapters and parallel independent reads only with measurable benefits. |

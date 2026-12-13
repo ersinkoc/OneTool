@@ -100,7 +100,7 @@ fn show_output(session: Option<&Session>, arg: &str, out: &mut impl Write) -> Re
 pub(super) enum Event {
     Tasks(VecDeque<String>),
     Verify(String),
-    Resume(String, Box<Session>),
+    Resume(String, Box<Session>, fs::File),
     Exit,
 }
 
@@ -184,8 +184,9 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
         }
         ("/resume", name) => {
             ensure!(valid_name(name), "usage: /resume NAME");
+            let owner = super::claim(root, name)?;
             let saved = Session::load(&root.join(format!("session-{name}")))?;
-            return Ok(Some(Event::Resume(name.into(), Box::new(saved))));
+            return Ok(Some(Event::Resume(name.into(), Box::new(saved), owner)));
         }
         ("/tasks", file) if !file.is_empty() => {
             return Ok(Some(Event::Tasks(chain(Path::new(file))?)));

@@ -1,4 +1,4 @@
-//! Long-lived coding sessions. The login lock serializes access across processes.
+//! Long-lived coding sessions. Each active name has one checkpoint writer.
 use crate::{
     agent::{Agent, Step},
     api,
@@ -453,6 +453,21 @@ impl Session {
 
 mod repl;
 
+// Claim before testing existence or loading. The stable sibling survives both
+// first-checkpoint rollback and atomic state.json replacements.
+fn claim(root: &Path, name: &str) -> Result<fs::File> {
+    ensure!(valid_name(name), "invalid session name");
+    fs::create_dir_all(root)?;
+    let file = crate::locking::open(&root.join(format!("session-{name}.lock")))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => anyhow::bail!(
+            "session {name} is already active; close it with /exit or choose another name"
+        ),
+        Err(fs::TryLockError::Error(e)) => Err(e).context("cannot lock session"),
+    }
+}
+
 fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
@@ -487,13 +502,19 @@ impl Session {
     }
 
     // At-least-once delivery: never acknowledge before both publication and flush.
-    fn publish(&mut self, dir: &Path, out: &mut impl Write) -> Result<()> {
+    async fn publish(&mut self, dir: &Path, out: &mut impl Write) -> Result<()> {
         if !self.answer_pending {
             return Ok(());
         }
         if let Some(workspace) = &mut self.workspace
             && workspace.pending()
         {
+            // Cover the entire check-and-write window, including overlapping project roots.
+            // Never hold this lock during inference, tool calls or stdout delivery.
+            let root = dir.parent().context("missing sessions directory")?;
+            let _publishing = crate::locking::acquire(&root.join("publish.lock"))
+                .await
+                .context("cannot lock workspace publication; checkpoint retained")?;
             eprintln!("Sync: checking workspace changes");
             let filename = format!("before-{}.json", self.completed);
             self.review = workspace.publish(&self.project, |before| write_json(dir, &filename, before))
@@ -525,7 +546,7 @@ impl Session {
         limits: &Limits,
         mut respond: impl AsyncFnMut(&Value) -> Result<api::Completion>,
     ) -> Result<()> {
-        self.publish(dir, out)?;
+        self.publish(dir, out).await?;
         while self.next(dir)? {
             let progress = progress::Prompt::start(name);
             let mut pause = recovery_state::Pause::armed(dir);
@@ -542,7 +563,7 @@ impl Session {
                 .await
                 .context("prompt deadline reached; resume to continue")??;
                 shell.close().await?;
-                self.publish(dir, out).with_context(|| recovery(name))
+                self.publish(dir, out).await.with_context(|| recovery(name))
             }
             .await;
             pause.finish(result.as_ref().err());
@@ -571,7 +592,7 @@ fn recovery(name: &str) -> String {
 pub async fn run(
     options: Options,
     http: &reqwest::Client,
-    login: &mut Login,
+    login: &Login,
     shell: &mut Shell,
 ) -> Result<()> {
     let Options {
@@ -599,6 +620,7 @@ pub async fn run(
     } else {
         prompt.into_iter().collect()
     };
+    let mut _owner = claim(&root, &name)?;
     let mut session = if resume {
         let saved = Session::load(&dir)?;
         if queue.is_empty()
@@ -636,7 +658,8 @@ pub async fn run(
             repl::Event::Exit => return Ok(()),
             repl::Event::Verify(_) => anyhow::bail!("no snapshot yet"),
             repl::Event::Tasks(tasks) => queue = tasks,
-            repl::Event::Resume(next, saved) => {
+            repl::Event::Resume(next, saved, owner) => {
+                _owner = owner;
                 name = next;
                 dir = root.join(format!("session-{name}"));
                 session = Some(*saved);
@@ -655,7 +678,7 @@ pub async fn run(
             Some(Workspace::bind(&cwd, account)?)
         };
         let selected = progress::watch("Selecting model", async {
-            api::select_model(http, login.access(http).await?, model.as_deref()).await
+            api::select_model(http, &login.access(http).await?, model.as_deref()).await
         })
         .await?;
         let mut state = Session::new(selected.slug, effort, queue)?;
@@ -668,7 +691,6 @@ pub async fn run(
                 "Offline Debian with Rust, Python 3 and GCC. /work is a filtered project copy. Inspect first. Eligible regular file creations and edits sync after your answer. No deletes, renames, dotfiles or secrets. Use target/ for build output. 8 MiB project limit. No network or new packages."
             );
         }
-        fs::create_dir_all(&root)?;
         state.start_plan();
         state.create(&dir)?;
         state
@@ -681,7 +703,7 @@ pub async fn run(
         }
         eprintln!("Continue later: onetool --resume {name}");
         // Recover the previous answer even if the next model lookup is unavailable.
-        if let Err(error) = session.publish(&dir, &mut out) {
+        if let Err(error) = session.publish(&dir, &mut out).await {
             session
                 .task_stats
                 .report("delivery pending", &session.usage);
@@ -694,14 +716,14 @@ pub async fn run(
                 .as_str()
                 .context("missing session model")?;
             let selected = progress::watch("Selecting model", async {
-                api::select_model(http, login.access(http).await?, Some(slug)).await
+                api::select_model(http, &login.access(http).await?, Some(slug)).await
             })
             .await?;
             session.agent.budget = Some(limits.budget(selected.budget));
         }
         session
             .drain(&name, &mut out, &dir, shell, &limits, async |request| {
-                api::respond(http, login.access(http).await?, request).await
+                api::respond(http, &login.access(http).await?, request).await
             })
             .await?;
         if !chat {
@@ -715,7 +737,8 @@ pub async fn run(
                 }
             }
             repl::Event::Tasks(tasks) => session.enqueue(tasks)?,
-            repl::Event::Resume(next, saved) => {
+            repl::Event::Resume(next, saved, owner) => {
+                _owner = owner;
                 name = next;
                 dir = root.join(format!("session-{name}"));
                 session = *saved;

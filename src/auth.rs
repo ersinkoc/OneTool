@@ -23,7 +23,7 @@ const NEW: &str = "dynamic_agent_client";
 const SCOPES: &str =
     "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 struct State {
     host: String,
     client: Option<String>,
@@ -31,7 +31,7 @@ struct State {
     grant: Option<Grant>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 struct Grant {
     access: String,
     refresh: String,
@@ -87,7 +87,12 @@ fn now() -> Result<u64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
 }
 
+// A session retains only the directory, never a lock or cached credentials.
 pub struct Login {
+    dir: PathBuf,
+}
+
+struct Account {
     _lock: File,
     dir: PathBuf,
     state: State,
@@ -162,15 +167,14 @@ impl Login {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
         }
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(dir.join("lock"))?;
-        lock.try_lock()
-            .context("another OneTool session is active")?;
-        let file = dir.join("session.json");
+        Ok(Self { dir })
+    }
+
+    async fn account(&self) -> Result<Account> {
+        let lock = crate::locking::acquire(&self.dir.join("lock"))
+            .await.context("account storage busy or unavailable; finish authentication or close older OneTool versions and retry")?;
+        // Read after acquisition: a concurrent refresh or logout may have just committed.
+        let file = self.dir.join("session.json");
         let state = if file.try_exists()? {
             serde_json::from_reader(File::open(file)?)
                 .map_err(|_| anyhow::anyhow!("invalid OneTool account record"))?
@@ -182,13 +186,27 @@ impl Login {
                 grant: None,
             }
         };
-        Ok(Self {
+        Ok(Account {
             _lock: lock,
-            dir,
+            dir: self.dir.clone(),
             state,
         })
     }
 
+    pub fn session_root(&self) -> PathBuf {
+        self.dir.join("sessions")
+    }
+
+    pub async fn access(&self, http: &Client) -> Result<String> {
+        self.account().await?.access(http).await
+    }
+
+    pub async fn logout(&self, http: &Client) -> Result<()> {
+        self.account().await?.logout(http).await
+    }
+}
+
+impl Account {
     fn save(&self) -> Result<()> {
         let mut file = tempfile::NamedTempFile::new_in(&self.dir)?;
         serde_json::to_writer(&mut file, &self.state)?;
@@ -196,20 +214,27 @@ impl Login {
         file.persist(self.dir.join("session.json"))?;
         Ok(())
     }
+}
 
-    pub async fn sign_in(&mut self, http: &Client) -> Result<()> {
-        self.save()?;
+impl Login {
+    pub async fn sign_in(&self, http: &Client) -> Result<()> {
+        // Do not block existing sessions while waiting for the browser.
+        let initial = {
+            let account = self.account().await?;
+            account.save()?;
+            account.state
+        };
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let redirect = format!("http://{}/auth/callback", listener.local_addr()?);
         let state = Uuid::new_v4().to_string();
         let nonce = Uuid::new_v4().to_string();
         let verifier = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-        let saved = self.state.client.as_deref();
+        let saved = initial.client.as_deref();
         let mut url = Url::parse(&format!("{ISSUER}/api/accounts/authorize"))?;
         url.query_pairs_mut().extend_pairs([
             ("client_id", saved.unwrap_or(NEW)),
-            ("ext_agent_host_id", self.state.host.as_str()),
+            ("ext_agent_host_id", initial.host.as_str()),
             ("response_type", "code"),
             ("resource", RESOURCE),
             ("scope", SCOPES),
@@ -229,6 +254,11 @@ impl Login {
         let (client, code) = timeout(Duration::from_secs(300), callback(listener, &state, saved))
             .await
             .context("login timed out")??;
+        let mut account = self.account().await?;
+        ensure!(
+            account.state == initial,
+            "account changed during sign-in; retry onetool login"
+        );
         let reply = exchange(
             http,
             &[
@@ -252,22 +282,20 @@ impl Login {
         let sub = identity(jwt, &keys, &client, &nonce)
             .map_err(|_| anyhow::anyhow!("ChatGPT identity validation failed"))?;
         ensure!(
-            self.state.subject.as_ref().is_none_or(|s| s == &sub),
+            account.state.subject.as_ref().is_none_or(|s| s == &sub),
             "unexpected ChatGPT account"
         );
-        self.state.grant = Some(reply.grant(None)?);
-        self.state.client = Some(client);
-        self.state.subject = Some(sub);
-        self.save()?;
+        account.state.grant = Some(reply.grant(None)?);
+        account.state.client = Some(client);
+        account.state.subject = Some(sub);
+        account.save()?;
         eprintln!("Signed in with ChatGPT.");
         Ok(())
     }
+}
 
-    pub fn session_root(&self) -> PathBuf {
-        self.dir.join("sessions")
-    }
-
-    pub async fn access(&mut self, http: &Client) -> Result<&str> {
+impl Account {
+    async fn access(mut self, http: &Client) -> Result<String> {
         let grant = self
             .state
             .grant
@@ -292,10 +320,10 @@ impl Login {
             self.state.grant = Some(reply.grant(Some(grant))?);
             self.save()?;
         }
-        Ok(&self.state.grant.as_ref().context("missing grant")?.access)
+        Ok(self.state.grant.context("missing grant")?.access)
     }
 
-    pub async fn logout(&mut self, http: &Client) -> Result<()> {
+    async fn logout(&mut self, http: &Client) -> Result<()> {
         if let Some(g) = &self.state.grant {
             let client = self
                 .state
@@ -449,11 +477,17 @@ mod tests {
     #[tokio::test]
     async fn rotation_and_exclusive_storage() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut login = Login::at(dir.path().into())?;
-        let host = login.state.host.clone();
-        assert!(Login::at(dir.path().into()).is_err());
+        let login = Login::at(dir.path().into())?;
+        let other = Login::at(dir.path().into())?;
         let http = Client::new();
         assert!(login.access(&http).await.is_err());
+        let mut account = login.account().await?;
+        let host = account.state.host.clone();
+        assert!(
+            File::open(dir.path().join("lock"))?
+                .try_lock_shared()
+                .is_err()
+        );
         let reply = |scope: Option<String>| Exchange {
             access_token: Uuid::new_v4().to_string(),
             refresh_token: Some(Uuid::new_v4().to_string()),
@@ -467,12 +501,26 @@ mod tests {
         let renewed = reply(None).grant(Some(&first))?;
         assert_ne!(renewed.refresh, first.refresh);
         let expected = renewed.access.clone();
-        login.state.grant = Some(renewed);
-        login.save()?;
-        drop(login);
-        let mut restored = Login::at(dir.path().into())?;
+        account.state.grant = Some(first);
+        account.save()?;
+        // A waiter must not read the previous grant before the writer commits.
+        let waiting = other.access(&http);
+        tokio::pin!(waiting);
+        tokio::select! {
+            biased;
+            _ = &mut waiting => anyhow::bail!("access did not wait for account writer"),
+            _ = tokio::task::yield_now() => (),
+        }
+        account.state.grant = Some(renewed);
+        account.save()?;
+        drop(account);
+        assert!(timeout(Duration::from_secs(2), waiting).await?? == expected);
+        let mut restored = login.account().await?;
         assert_eq!(host, restored.state.host);
-        assert!(restored.access(&http).await? == expected);
+        restored.state.grant = None;
+        restored.save()?;
+        drop(restored);
+        assert!(other.access(&http).await.is_err());
         Ok(())
     }
 }

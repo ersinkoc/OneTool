@@ -1,4 +1,4 @@
-import { Demo, Install } from './controls';
+import { Demo, Install, Snippet } from './controls';
 import { Sculpture } from './sculpture';
 import { Workspace } from './workspace';
 import './studio.css';
@@ -7,6 +7,8 @@ import { release } from './library';
 
 const version = release();
 const guides = [
+  ['Installation', 'Platform support, offline setup and troubleshooting', '/docs/installation'],
+  ['Security & privacy', 'Data sent to OpenAI and stored locally', '/docs/security'],
   ['CLI reference', 'Prompts, task lists and saved sessions', '/docs/cli'],
   ['Workspace', 'File filters, sync conflicts and recovery', '/docs/workspace'],
   ['Runtime', 'Docker resources, context and retries', '/docs/runtime'],
@@ -19,7 +21,7 @@ export default function Home() {
         <div className="intro">
           <a className="release mono" href={sitePath(`/changelog/#v${version}`)}><i/>v{version}<b/>Release notes <span>↗</span></a>
           <h1 id="title">Four tools.<br/><em>One agent.</em></h1>
-          <p>Sign in with your <strong>ChatGPT account</strong>. Ask OneTool to find, edit and test code from your terminal. No API key required.</p>
+          <p>OneTool is a terminal coding agent. Ask it to trace a bug, patch the code and run tests in Docker. Sign in with <strong>ChatGPT</strong> instead of an API key.</p>
           <div className="actions">
             <a className="button primary" href="#install">Get started <span>↓</span></a>
             <a className="button" href="#demo"><svg width="15" height="16" viewBox="0 0 15 16" aria-hidden="true"><path fill="currentColor" d="M3 2 14 8 3 14Z"/></svg>View demo</a>
@@ -60,8 +62,23 @@ export default function Home() {
         </div>
         <Install/>
       </section>
+      <section id="first-task" className="wrap block split" aria-labelledby="task-title">
+        <div><div className="label">04 / First task</div>
+          <h2 id="task-title">Build a calculator.</h2>
+          <p>Start with <code>onetool --isolated</code>. You’ll work in an empty directory in Docker, so you don’t need a project or a local Rust installation.</p>
+          <a className="inline" href={sitePath('/docs/cli/#planning-and-verification')}>How verification works →</a>
+        </div>
+        <div className="installer">
+          <p>At the OneTool prompt, paste this request. Wait for the answer and check the test output.</p>
+          <Snippet text="Create a Rust calculator library with no dependencies. Implement addition and division. Return an error for division by zero. Write and run tests for all three cases."/>
+          <p>Review the changes, including the test for division by zero.</p>
+          <Snippet text="/diff"/>
+          <p>Want to keep the files? Export to a new folder before typing <code>/exit</code>. The destination must not already exist.</p>
+          <Snippet text="/export ../calculator"/>
+        </div>
+      </section>
       <section id="docs" className="wrap block split">
-        <div><div className="label">04 / Resources</div><h2>Go deeper.</h2>
+        <div><div className="label">05 / Resources</div><h2>Find a guide.</h2>
           <p>Resume a session, inspect a change or learn exactly which files OneTool can see.</p>
           <a className="inline" href={sitePath('/changelog/')}>What’s new in v{version} →</a>
         </div>

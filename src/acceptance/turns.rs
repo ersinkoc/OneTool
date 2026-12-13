@@ -11,6 +11,74 @@ pub(super) fn fixture() -> Result<tempfile::TempDir> {
 }
 
 #[tokio::test]
+async fn concurrent_sessions_share_account_not_checkpoints() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let socket = TcpListener::bind("127.0.0.1:0").await?;
+    let mut first = Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "acceptance::coding_workflow",
+            "--nocapture",
+            "--quiet",
+        ])
+        .env(
+            "ONETOOL_TEST_CLI",
+            json!(["--name", "first", "-i", "first task"]).to_string(),
+        )
+        .env("ONETOOL_TEST_PORT", socket.local_addr()?.port().to_string())
+        .env("ONETOOL_TEST_ACCOUNT", root.join(".onetool"))
+        .current_dir(root.join("project Ω"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let mut stderr = BufReader::new(first.stderr.take().context("missing stderr")?);
+    timeout(Duration::from_secs(30), async {
+        serve(socket, &[answer("first answer")], None).await?;
+        let mut log = Vec::new();
+        while !log.ends_with(b"onetool[first]> ") {
+            ensure!(
+                stderr.read_until(b' ', &mut log).await? != 0,
+                "first exited before prompt"
+            );
+        }
+        let saved = root.join(".onetool/sessions/session-first/state.json");
+        let before = fs::read(&saved)?;
+        let second = invoke(
+            root,
+            &["--name", "second", "-i", "another task"],
+            "/resume first\n/last\n/exit\n",
+            &[answer("second answer")],
+            true,
+        )
+        .await?;
+        assert!(second.stderr.contains("session first is already active"));
+        assert_eq!(second.stdout.matches("second answer").count(), 2);
+        for args in [["--resume", "first"], ["--name", "first"]] {
+            let denied = invoke(root, &args, "", &[], false).await?;
+            assert!(denied.stderr.contains("session first is already active"));
+        }
+        assert_eq!(fs::read(&saved)?, before);
+        first
+            .stdin
+            .as_mut()
+            .context("missing stdin")?
+            .write_all(b"/resume second\n/last\n/exit\n")
+            .await?;
+        let output = first.wait_with_output().await?;
+        ensure!(output.status.success(), "first failed");
+        assert!(String::from_utf8(output.stdout)?.contains("second answer"));
+        let reopened = invoke(root, &["--resume", "first"], "/last\n/exit\n", &[], true).await?;
+        assert!(reopened.stdout.contains("first answer"));
+        Ok::<_, anyhow::Error>(())
+    })
+    .await??;
+    Ok(())
+}
+
+#[tokio::test]
 async fn default_reaches_answer_after_96_completed_exchanges() -> Result<()> {
     let tmp = fixture()?;
     // Distinct paths avoid loop detection; missing files have a fast, deterministic reply.

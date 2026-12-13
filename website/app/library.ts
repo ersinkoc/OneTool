@@ -47,6 +47,7 @@ export function destinations(): Destination[] {
     { name: 'Interactive demo', group: 'OneTool', href: sitePath('/#demo') },
     { name: 'Compare workspace modes', group: 'OneTool', href: sitePath('/#workspace') },
     { name: 'Install OneTool', group: 'OneTool', href: sitePath('/#install') },
+    { name: 'First task · Build a calculator', group: 'OneTool', href: sitePath('/#first-task') },
     ...library.flatMap(g => [
       { name: g.title, group: 'Reference', href: g.href },
       ...g.sections.map(s => ({ name: s.name, group: g.title, href: `${g.href}#${s.id}` })),

@@ -4,6 +4,7 @@ mod agent;
 mod api;
 mod auth;
 mod doctor;
+mod locking;
 mod progress;
 mod project;
 mod session;
@@ -146,13 +147,11 @@ fn cleanup_preserves_task_failure() {
 async fn execute(action: Action, http: &reqwest::Client, shell: &mut shell::Shell) -> Result<()> {
     match action {
         Action::Doctor => doctor::run().await,
-        Action::Session(options) => {
-            session::run(options, http, &mut auth::Login::open()?, shell).await
-        }
+        Action::Session(options) => session::run(options, http, &auth::Login::open()?, shell).await,
         Action::Login => auth::Login::open()?.sign_in(http).await,
         Action::Logout => auth::Login::open()?.logout(http).await,
         Action::Models => {
-            for model in api::models(http, auth::Login::open()?.access(http).await?).await? {
+            for model in api::models(http, &auth::Login::open()?.access(http).await?).await? {
                 println!("{}", model.describe());
             }
             Ok(())
@@ -167,14 +166,14 @@ async fn execute(action: Action, http: &reqwest::Client, shell: &mut shell::Shel
                 !prompt.trim().is_empty() && prompt.len() <= 16384,
                 "expected a prompt of 1–16384 bytes"
             );
-            let mut login = auth::Login::open()?;
+            let login = auth::Login::open()?;
             let bearer = login.access(http).await?;
-            let model = api::select_model(http, bearer, model.as_deref()).await?;
+            let model = api::select_model(http, &bearer, model.as_deref()).await?;
             shell.source = source;
             let mut agent = agent::Agent::new(model.slug, effort, prompt);
             agent.budget = model.budget;
             let text = run_task(agent, shell, async |request| {
-                api::respond(http, login.access(http).await?, request).await
+                api::respond(http, &login.access(http).await?, request).await
             })
             .await?;
             println!(

@@ -21,7 +21,15 @@ onetool --resume calc
 
 - Omit `--name` to generate one. Custom names accept 1–64 ASCII letters, digits, hyphens or underscores. The longer forms `onetool session calc` and `onetool session calc --resume` also work.
 - Choose `--model` from `onetool models` or use the first listed model. `--effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh`, depending on the model. A saved session keeps both settings.
-- Answers go to stdout. The prompt, resume instructions, usage and timings go to stderr. Press Ctrl+C to cancel. Only one OneTool process can use the same local account directory at a time.
+- Answers go to stdout. The prompt, resume instructions, usage and timings go to stderr. Press Ctrl+C to cancel.
+
+## Concurrent sessions (source build)
+
+Start `onetool --name backend` in one terminal and `onetool --name frontend` in another, or omit `--name` to generate distinct names. Both can use the same sign-in. Close older binaries first: the published v0.0.7 holds the account lock for its whole session and does not check the new session locks.
+
+Only one process can own a session name at a time. Use `/exit` in its terminal before opening that checkpoint elsewhere. Lock files may remain after exit; do not delete them. Signing out affects all sessions on their next account access, not requests already in flight.
+
+Sessions can work in the same project. OneTool serializes the final sync checks and writes, not model calls or Docker work. If two edits conflict, sync pauses and retains the checkpoint for [recovery](workspace.md). Use separate worktrees to avoid overlapping edits.
 
 ## Task lists
 
