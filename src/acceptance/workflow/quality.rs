@@ -225,3 +225,5 @@ async fn later_edit_invalidates_a_passing_milestone() -> Result<()> {
     assert!(!run.stdout.contains("All green"));
     Ok(())
 }
+
+mod accounting;

@@ -81,9 +81,24 @@ The comparator requires at least four distinct successful baseline batches of th
 
 ### 5.3 Timing, usage and outcomes
 
-- [ ] Time tool execution, snapshot listing and transfer, checkpoint encoding and durable writes, and host publication separately. Define which durations overlap.
-- [ ] Count model attempts, retries, completed responses and compaction calls separately from tool calls. Preserve totals across resume without counting a delivered result twice.
-- [ ] Provide `/usage` with task and session totals, missing usage markers, input/output tokens and cached/reasoning subsets. Reconcile against [existing accounting](src/stats.rs).
+- [x] **v0.0.8, test only:** Measure checkpoint encoding, remaining save work and guarded host publication separately. The [session phase probe](src/session/tests/phases.rs) checks byte-identical serialization, reload, backup and successful publication. A conflicting edit must survive with publication still pending and no backup written.
+
+  Run `cargo test --locked -j 1 --bin onetool session::tests::phases::checkpoint_and_guarded_publication -- --exact --test-threads=1 --nocapture`. Read only `PHASES` lines for `session-phases/v1` JSON. Each checkpoint total equals encoding plus storage. Storage includes temporary file setup, writer overhead, write, sync and replacement. Do not add the total to its parts. Host publication runs separately after reload and includes conflict checks and any backup and host writes, not lock acquisition or answer delivery. These isolated timings are not CLI totals.
+
+- [x] **v0.0.8, test only:** Measure [Bash execution, listing, selection, transfer and validation](src/shell/tests/phases.rs) separately. Reconcile the [Docker edit through publication](src/session/tests/phases.rs) for success and conflict. Both runs compare the reloaded snapshot with a normal capture of the same workspace and exclude an ignored file.
+
+  Run `cargo test --locked -j 1 --bin onetool session::tests::phases::docker_edit_through_publication -- --exact --test-threads=1 --nocapture`. Each `PHASES` row (`docker-phases/v1`) measures one continuous interval from container startup and restore through the host publication attempt. The ten sequential `phases_ns` values plus `overhead_ns` (gaps between probes) equal `total_ns`. Count `checkpoint_total_ns` only as a subtotal of encoding and storage. Listing and transfer include Docker calls; their byte counts are response sizes. Host import, the control capture and cleanup are outside the timer. This is a pipeline test, not a CLI or model latency measurement.
+
+- [x] **v0.0.8, test only:** [Count model attempts, retries, completed responses, compactions and tool calls across resume](src/acceptance/workflow/quality/accounting.rs). Check saved usage after interruption, delivery and reopening. Both Docker edits run once; reopening the delivered answer leaves the checkpoint byte-for-byte unchanged.
+
+  Run `cargo test --locked -j 1 --bin onetool acceptance::workflow::quality::accounting:: -- --test-threads=1 --nocapture`. The `ACCOUNTING` row counts 8 loopback Responses POSTs, including 3 automatic retries. The 4 completed responses comprise 2 tool calls, 1 compaction (2 attempts) and 1 answer. Explicit resume starts a new attempt, not an automatic retry. Only completed responses contribute synthetic tokens.
+
+- [ ] Persist model attempt and retry totals across CLI processes alongside the existing usage, compaction and tool counters. The test harness currently tracks attempts and retries outside the checkpoint.
+- [x] **v0.0.8, test only:** [Reconcile per-task usage with saved session totals across a turn-limit pause and resume](src/session/tests/usage.rs) using [existing accounting](src/stats.rs). The test tracks each task separately; the checkpoint stores only cumulative usage.
+
+  Run `cargo test --locked -j 1 --bin onetool session::tests::usage:: -- --test-threads=1 --nocapture`. The two tasks report 28 and 10 synthetic tokens. The session reports 38 (27 input, 11 output), including 14 cached and 6 reasoning tokens, not 58. One response lacks usage: the second task starts with usage unavailable and remains partial after resume.
+
+- [ ] Provide `/usage` with task and session totals, missing usage markers, input/output tokens and cached/reasoning subsets.
 - [ ] Track build and test commands, exit status, duration and the snapshot checked. Distinguish passed, failed, blocked, skipped and not run; an answer alone is not verification.
 - [ ] Report missing compilers, dependencies and offline constraints separately from code failures. Include the failing step, saved progress and a safe recovery command.
 

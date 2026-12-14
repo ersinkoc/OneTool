@@ -489,6 +489,8 @@ async fn stream_summary_counts_drained_bytes_without_growing_output() -> anyhow:
 mod tests {
     use super::*;
 
+    mod phases;
+
     #[tokio::test]
     async fn long_output_keeps_first_and_last_diagnostics() -> Result<()> {
         let data = format!(
