@@ -30,6 +30,8 @@ OneTool skips dotfiles and hidden directories (including `.git` and `.env`), sym
 
 **Sandbox changes.** When a coding command changes the `/work` snapshot, `SANDBOX` shows how many files it added, modified or removed, even if the command failed. These counts include executable-bit changes but exclude build directories such as `target/`. Only `Synced` confirms writes to your local project. Deletions are never published. In synced sessions, Rust checks new sandbox filenames against the same eligibility and nested ignore rules as host import before reading their contents. Excluded files stay in the current container only. Host publication still checks conflicts and protection rules. Isolated sessions keep their own export rules.
 
+**Incremental transfer.** After Bash or a successful patch in a synchronized session, Docker reads all selected files but sends file contents back only for new or changed files. Rust checks SHA-256 digests against the preceding sandbox snapshot, keeps executable-bit changes separately and validates the complete result before replacing it. The original host baseline still governs publication. Initial restore, isolated sessions and on-disk checkpoints still use full snapshots.
+
 **Checkpoints.** After each completed tool exchange, OneTool saves the result and file snapshot together. Only regular files under `/work` persist (8 MiB total, 4,096 files). Links, empty directories, `.git`, `target`, `node_modules`, `__pycache__` and `/tmp` are excluded. Put build artifacts in `target/`. Uncheckpointed edits from a cancelled command are lost.
 
 **Unix permissions:** Sync preserves the ordinary permission bits of existing files. It reports but does not apply changes to their executable flags. New executable files use mode `0700`, other new files `0600`. Export uses the saved project’s executable flags, so an exported copy can differ from the host.
@@ -42,6 +44,14 @@ From the original directory, choose one of these paths:
 
 - **Retry publication** after resolving the cause: `onetool --resume NAME`. OneTool retries saved changes without repeating the completed prompt. After sync, it prints the pending answer before the next task. A crash before the delivery marker is saved can cause a repeat print.
 - **Preserve conflicting edits**: `onetool --resume NAME --export ../recovered`. Compare the exported sandbox with your project and merge manually. Use a new directory under an existing writable parent. Export does not advance the queue.
+
+### Interrupted publication
+
+Before writing the first changed file, OneTool saves the original snapshot in `before-N.json` and records the intended sync in `publish-N.json` next to the checkpoint. The journal binds the answer number, project root and both snapshot hashes to a count of confirmed files in sorted order. Keep both files. A journal is not permission to publish: the current policy still applies, including fresh confirmation for `ask`.
+
+Resume from the original directory with `onetool --resume NAME`. OneTool checks all destinations before continuing. It skips files already matching the target and writes only pending files that still match their originals (or absent new files). A recorded file that was reverted, a conflicting edit, or inconsistent recovery metadata stops the retry. Preserve local changes and use `onetool --resume NAME --export NEW_DIR` to compare a separate copy. Do not delete the journal to bypass a conflict or use an older binary for a partial sync.
+
+Cancellation can take effect between files. If the process exits after replacement but before recording progress, retry uses the current bytes for that file; a revert to the original during this gap is indistinguishable from an untouched file. This is not a batch rollback or a guarantee against power loss.
 
 **Delivery recovery:** OneTool saves a checkpoint after sync and before printing. If printing or saving the delivery acknowledgement fails, `onetool --resume NAME` replays the saved answer without repeating sync, calling the model again for that answer or counting its tokens twice. Edits made after sync stay intact. If the post-sync checkpoint itself fails, resume still checks the original changes for conflicts.
 

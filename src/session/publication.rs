@@ -4,6 +4,8 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{io::Write, path::Path};
 
+mod journal;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Policy {
@@ -145,9 +147,7 @@ impl Session {
                 .await
                 .context("cannot lock workspace publication; checkpoint retained")?;
             eprintln!("Sync: checking workspace changes");
-            let filename = format!("before-{}.json", self.completed);
-            let result =
-                workspace.publish(&self.project, |before| write_json(dir, &filename, before));
+            let result = journal::publish(dir, self.completed, workspace, &self.project).await;
             drop(_publishing);
             if let Err(error) = &result {
                 let conflict = error.is::<crate::project::sync::Conflict>();

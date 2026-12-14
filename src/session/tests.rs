@@ -756,6 +756,7 @@ async fn failed_output_resumes_once_without_inference_and_last_is_local() -> Res
 
 mod delivery;
 mod diagnostics;
+mod journal;
 mod phases;
 mod reads;
 mod structured;

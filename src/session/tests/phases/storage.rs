@@ -6,6 +6,9 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{fs, time::Instant};
 
+mod digest;
+mod objects;
+
 const BYTES: usize = 8 * 1024 * 1024;
 const EDIT: &str = "printf Z | dd of=f0000.txt bs=1 count=1 conv=notrunc status=none";
 const OUTPUT: &str = "printf HEAD; printf '%1048576s' x; printf TAIL";
@@ -20,14 +23,16 @@ async fn full_snapshot_baseline() -> Result<()> {
     ] {
         let mut shell = Shell::default();
         let result = measure(&mut shell, files, command).await;
-        let mut row = crate::finish(result, shell.close().await).context(case)?;
+        let (mut row, mut objects) = crate::finish(result, shell.close().await).context(case)?;
+        objects["case"] = json!(case);
+        eprintln!("OBJECTS {objects}");
         row["case"] = json!(case);
         eprintln!("STORAGE {row}");
     }
     Ok(())
 }
 
-async fn measure(shell: &mut Shell, files: usize, command: &str) -> Result<Value> {
+async fn measure(shell: &mut Shell, files: usize, command: &str) -> Result<(Value, Value)> {
     let tmp = tempfile::tempdir()?;
     let host = tmp.path().join("project Ω");
     let dir = tmp.path().join("session-bench");
@@ -51,7 +56,8 @@ async fn measure(shell: &mut Shell, files: usize, command: &str) -> Result<Value
     state.start_plan();
     state.create(&dir)?;
     let path = dir.join("state.json");
-    let initial_bytes = fs::metadata(&path)?.len();
+    let initial = fs::read(&path)?;
+    let initial_bytes = initial.len();
     state.agent.accept(bash("probe", command).items)?;
     let edit = shell
         .measure_command(
@@ -73,6 +79,9 @@ async fn measure(shell: &mut Shell, files: usize, command: &str) -> Result<Value
         ensure!(edit.output.contains("HEAD") && edit.output.contains("TAIL"));
         ensure!(edit.output.contains("[truncated] 1040392 bytes omitted"));
     }
+    let incremental = shell
+        .compare_transfer(&state.project, &edit.project, edit.transfer_bytes)
+        .await?;
     let output_bytes = edit.output.len();
     state.project = edit.project;
     if modified != 0 {
@@ -107,10 +116,13 @@ async fn measure(shell: &mut Shell, files: usize, command: &str) -> Result<Value
         }
         ensure!(control.manifest(&name)?.context("missing file")?.as_bytes() == payload);
     }
-    Ok(json!({
+    shell.close().await?;
+    let comparison = objects::compare(&initial, &state, files, modified)?;
+    let baseline = json!({
         "fixture": "storage/v1", "project_bytes": BYTES, "files": files,
         "modified_files": modified, "tool_result_bytes": output_bytes,
         "listing_bytes": edit.listing_bytes, "transfer_bytes": edit.transfer_bytes,
+        "incremental": incremental,
         "initial_checkpoint_bytes": initial_bytes, "checkpoint_bytes": checkpoint_bytes,
         "checkpoint_total_ns": save_ns,
         "phases_ns": {
@@ -120,5 +132,6 @@ async fn measure(shell: &mut Shell, files: usize, command: &str) -> Result<Value
             "checkpoint_encode": encode_ns, "checkpoint_storage": storage_ns,
             "checkpoint_reload": reload_ns, "docker_restore": restore_ns,
         },
-    }))
+    });
+    Ok((baseline, comparison))
 }

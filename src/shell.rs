@@ -311,7 +311,7 @@ impl Shell {
         workspace: Option<&crate::project::sync::Workspace>,
     ) -> Result<ToolResult> {
         use crate::project::{Project, SAVE};
-        let selection = if let Some(workspace) = workspace {
+        let transfer = if let Some(workspace) = workspace {
             let listing = self
                 .transfer(SAVE, serde_json::to_vec("list")?)
                 .await
@@ -327,20 +327,24 @@ impl Shell {
                 ));
                 result.output.push_str(&format!("\n[OneTool: {skipped} file(s) excluded from checkpoint and sync by workspace filters]"));
             }
-            Some(paths)
+            Some(project.transfer_for(paths)?)
         } else {
             None
         };
-        let data = self.transfer(SAVE, serde_json::to_vec(&selection)?).await
+        let request = match &transfer {
+            Some(transfer) => transfer.request()?,
+            None => b"null".to_vec(),
+        };
+        let data = self.transfer(SAVE, request).await
             .context("snapshot failed (8 MiB / 4096 files); keep artifacts in target/ or /tmp; last checkpoint retained")?;
-        let next: Project = serde_json::from_slice(&data).context("invalid project snapshot")?;
-        next.validate()?;
-        ensure!(
-            selection
-                .as_ref()
-                .is_none_or(|paths| next.matches_selection(paths)),
-            "sandbox files changed while taking the snapshot; avoid background writers"
-        );
+        let next = if let Some(transfer) = transfer {
+            transfer.finish(&data)?
+        } else {
+            let isolated: Project =
+                serde_json::from_slice(&data).context("invalid project snapshot")?;
+            isolated.validate()?;
+            isolated
+        };
         let changes = next.changes_since(project);
         result.changed = changes != Default::default();
         if result.changed {
@@ -532,6 +536,7 @@ async fn stream_summary_counts_drained_bytes_without_growing_output() -> anyhow:
 mod tests {
     use super::*;
 
+    mod incremental;
     mod phases;
 
     #[tokio::test]

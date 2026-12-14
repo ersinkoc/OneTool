@@ -4,9 +4,22 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-// Project is a BTreeMap. Hash the entire canonical snapshot, including modes.
+// Use the same compact serializer as checkpoints. The BTreeMap determines
+// key order; executable flags remain part of the digest.
 pub(super) fn digest(project: &Project) -> Result<String> {
-    let hash = Sha256::digest(serde_json::to_vec(project)?);
+    struct Sink(Sha256);
+    impl std::io::Write for Sink {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.update(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut sink = Sink(Sha256::new());
+    serde_json::to_writer(&mut sink, project)?;
+    let hash = sink.0.finalize();
     use base64::{Engine, engine::general_purpose::STANDARD};
     Ok(STANDARD.encode(hash))
 }

@@ -4,6 +4,15 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.0.10](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.10) - Release candidate
+
+**Storage, Performance & Recovery.** Close older processes before upgrading. Existing checkpoints remain self-contained; no migration or automatic cleanup runs. Finish interrupted publications with this version before downgrading, since older binaries do not read the journal.
+
+- [Interrupted sync](docs/workspace.md#interrupted-publication) records progress between files. Retry preserves the original backup and stops on conflicting edits, including reverts of confirmed files. Writes remain atomic per file only.
+- Snapshot hashing streams canonical JSON directly into SHA-256 without changing saved digests.
+- [`/storage [NAME]`](docs/cli.md#session-storage) reports local checkpoint, history, backup and journal sizes with a read-only cleanup preview. It never deletes data.
+- Synchronized sessions [transfer only new or changed file contents](docs/workspace.md#automatic-synchronization) back from Docker. The original host snapshot still governs conflict detection.
+
 ## [0.0.9](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.9) - 2026-12-14
 
 **Context Intelligence & Tool Efficiency.** Close older processes before upgrading. Guarded automatic sync remains the default. Do not reopen sessions using restricted publication policies in older versions. Back up session data before downgrading.

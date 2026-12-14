@@ -8,8 +8,11 @@ use std::{
     path::Path,
 };
 
+mod storage;
+
 const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /sessions      List saved session names
+  /storage [NAME] Show saved session sizes and read-only cleanup preview
   /resume NAME   Switch to a checkpoint and continue unfinished tasks
   /last          Print the last completed answer again
   /plan          Show saved workflow, criteria and checks
@@ -241,6 +244,7 @@ fn dispatch(
         }
         ("/history", arg) => super::activity::history(session, arg, &mut io::stderr())?,
         ("/output", arg) => show_output(session, arg, &mut io::stderr())?,
+        ("/storage", name) => storage::report(root, name, &mut io::stderr())?,
         ("/sessions", "") => {
             let mut names = Vec::new();
             if root.try_exists()? {

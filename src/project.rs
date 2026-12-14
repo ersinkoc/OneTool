@@ -7,15 +7,19 @@ use std::{collections::BTreeMap, fs, io::Write, path::Path};
 mod map;
 pub mod review;
 pub mod sync;
+mod transfer;
 
 pub const MAX_WIRE: u64 = 14 * 1024 * 1024;
 
 // Only the container runs Python. Isolated mode ignores imports from the project.
 pub const SAVE: &str = r#"
-import base64, json, os, stat, sys
+import base64, hashlib, json, os, stat, sys
 selection = json.load(sys.stdin)
 listing = selection == 'list'
-allowed = set(selection) if isinstance(selection, list) else None
+# A mapping is the selected paths with optional previous content digests.
+# Lists request full contents for the comparison probe; null is isolated mode.
+incremental = isinstance(selection, dict)
+allowed = set(selection) if isinstance(selection, (list, dict)) else None
 files = {}
 size = 0
 def fail(e): raise e
@@ -40,8 +44,16 @@ for root, dirs, names, parent in os.fwalk('.', onerror=fail, follow_symlinks=Fal
             data = f.read(8388609)
         size += len(data)
         if size > 8388608 or len(files) >= 4096: sys.exit(2)
-        files[path] = [base64.b64encode(data).decode('ascii'),bool(mode & 0o111)]
-json.dump(list(files) if listing else files, sys.stdout)
+        if incremental:
+            digest = base64.b64encode(hashlib.sha256(data).digest()).decode('ascii')
+            body = None if selection[path] == digest else base64.b64encode(data).decode('ascii')
+            files[path] = [path, bool(opened.st_mode & 0o111), digest, body]
+        else:
+            files[path] = [base64.b64encode(data).decode('ascii'),bool(mode & 0o111)]
+if incremental:
+    json.dump(list(files.values()), sys.stdout, separators=(',', ':'), ensure_ascii=False)
+else:
+    json.dump(list(files) if listing else files, sys.stdout)
 "#;
 
 pub const LOAD: &str = r#"
@@ -130,6 +142,7 @@ impl Project {
         )
     }
 
+    #[cfg(test)]
     pub fn matches_selection(&self, paths: &std::collections::BTreeSet<String>) -> bool {
         self.0.keys().eq(paths.iter())
     }

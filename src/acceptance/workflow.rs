@@ -635,4 +635,5 @@ mod publication;
 mod quality;
 mod reads;
 mod results;
+mod storage;
 mod structured;

@@ -2,7 +2,7 @@
 
 **One binary. Four tools. One intelligent coding agent.**
 
-Last reviewed: 2026-12-14 · Released: [v0.0.9](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.9) · Next: **v0.0.10 — Storage, Performance & Recovery**
+Last reviewed: 2026-12-14 · Released: [v0.0.9](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.9) · Release candidate: **v0.0.10 — Storage, Performance & Recovery**
 
 v0.0.7 shipped the long-task and tool visibility work from §5.1 and the verified workflows from §6. The milestone numbers below describe the original plan; v0.0.5 and v0.0.6 were not separate releases. Remaining measurement and context work stays open so it can be evaluated against the shipped workflow.
 
@@ -257,16 +257,51 @@ Use measured failures to prioritize changes. Preserve existing calls and output 
 
   The unchanged and one-byte cases transferred the same number of bytes. Large stdout retained both ends and the omission count in an 8,257-byte Windows tool result. Compare future implementations on the same fixtures before changing limits.
 
-- [ ] Prototype content-addressed file storage with digest validation and explicit executable metadata. Compare it to the full-snapshot baseline before adoption.
-- [ ] Transfer changed content incrementally. Detect additions, removals and mode changes without weakening eligibility or conflict checks.
-- [ ] Publish checkpoint manifests atomically only after referenced data is durable. Retain the last valid checkpoint on interruption or disk failure.
-- [ ] Version persisted data, load previous formats and test migration on copies. Preserve the old checkpoint until restore and export are verified.
-- [ ] Report disk usage by session and define retention rules. Reclaim only data unreferenced by checkpoints, histories, backups and exports.
-- [ ] Journal publication intent and per-file progress before exposing review controls. On retry, skip already applied files, continue unchanged originals and stop on divergent host edits. Do not promise batch atomicity.
-- [ ] Test restore on copies after interrupted migration, disk exhaustion, missing objects and corrupt checkpoints. Include Bash-only and isolated sessions. Test cancellation after the first file of a multi-file publication, then retry with and without a concurrent host edit.
+- [x] **v0.0.10 test only:** [Prototype content-addressed files](src/session/tests/phases/storage/objects.rs) in a private temporary directory. The working snapshot and sync baseline share raw SHA-256 objects. Each path retains its own executable flag. Tests cover binary data, Unicode paths, mode-only edits, bad keys, missing modes, invalid paths, corrupt reuse and missing objects. Both checkpoints round-trip as equivalent session JSON, including tool history.
 
-- [ ] Compare streaming the current canonical JSON into the digest with allocating a full buffer. Require identical hashes, including executable mode changes.
-- [ ] Add local session listing, details and cleanup preview. Distinguish shared storage from reclaimable bytes and preserve all referenced checkpoints.
+  Run `cargo test --locked -j 1 --bin onetool session::tests::phases:: -- --test-threads=1 --nocapture`. Pair `OBJECTS` (`objects/v1`) with `STORAGE` by case. Six phase tests passed. Windows 11 / Rust 1.99.1 test profile on `e775108`, same 8 MiB workloads and container limits as above. Five serial runs after one warm-up, 20/20 comparisons passed. Medians below are for the second save and reload, full snapshot vs prototype. Written bytes count the replacement manifest plus new payloads; retained bytes include earlier objects. These are logical file lengths, not disk blocks or Docker traffic.
+
+  | Case | Full B | Prototype written B | Prototype retained B | Save ms (full / prototype) | Reload ms (full / prototype) |
+  |---|---:|---:|---:|---:|---:|
+  | Unchanged | 22,374,656 | 7,744 | 8,396,352 | 531.6 / 861.4 | 651.7 / 1,057.6 |
+  | One byte edited | 22,374,756 | 532,132 | 8,920,740 | 545.1 / 866.7 | 652.6 / 1,047.3 |
+  | 4,096 files | 22,573,216 | 897,184 | 9,285,792 | 544.8 / 2,015.7 | 681.4 / 1,929.8 |
+  | Large stdout | 22,382,930 | 16,018 | 8,404,626 | 511.0 / 867.6 | 636.3 / 1,065.0 |
+
+  **Decision: keep full checkpoints in production.** A one-byte change wrote one 512 KiB file plus a 7,844-byte manifest, 97.6% fewer bytes than the full save. But the prototype converts the entire session through JSON and revalidates reused objects. Both save and reload were slower in every case. This single-writer experiment does not establish crash durability, migration safety or lower Docker transfer costs.
+
+- [x] **v0.0.10 source:** [Incremental synchronized capture](src/project/transfer.rs) after Bash and successful patches. Keep the eligibility pass and full checkpoint. Reuse bytes only for the same selected path and prior sandbox SHA-256. Check each body, every mode and the complete path set before replacement. [Mixed Docker test](src/shell/tests/incremental.rs) covers additions, same-length edits, removals, ignored files, Unicode, executable-only changes, hard links and oversized data. [Protocol tests](src/project/transfer.rs) reject missing, duplicate, unexpected or mismatched entries. [Publication](src/acceptance/workflow/publication.rs) still checks the original baseline.
+
+  Run `cargo test --release --locked -j 1 --bin onetool full_snapshot_baseline -- --test-threads=1 --nocapture`. The [probe](src/session/tests/phases/storage.rs) takes the full capture first, then checks the incremental result on the same container without replaying the command. Each row counts both request and response bytes for the second pass only. The shared filename listing, initial restore, checkpoint and publication are excluded. Compare `snapshot_transfer + snapshot_validation` with `incremental.elapsed_ns` (includes hashing, transport and reconstruction).
+
+  | 8 MiB project | Full B | Incremental B | Median ms (full / incremental) |
+  |---|---:|---:|---:|
+  | 16 files, unchanged | 11,185,441 | 2,098 | 224.4 / 172.5 |
+  | 16 files, one byte edited | 11,185,441 | 701,148 | 225.5 / 180.0 |
+  | 4,096 files, unchanged | 11,345,921 | 536,578 | 371.6 / 334.5 |
+  | 16 files, large stdout | 11,185,441 | 2,098 | 222.6 / 192.2 |
+
+  Windows 11 / Rust 1.99.1, working tree based on `e775108`, pinned offline Linux Docker image, 1 CPU / 1 GiB. One warm-up then five optimized serial runs: 20/20 comparisons passed. The one-byte edit still sends the entire changed 512 KiB file. A debug run was slower with hashing; these figures are not end-to-end speedups. Full serial suite: 138 binary tests and one integration test passed.
+
+- [x] **v0.0.10 test only — [Atomic manifest publication](src/session/tests/phases/storage/objects.rs):** Validate both snapshots before saving. Sync new objects and verify reused bytes before replacing the manifest with the existing atomic JSON writer. On Unix, sync directory entries before and after replacement, including retries with no new objects. A failure after replacement means durability is unconfirmed, not that the old manifest is still active.
+
+  [Recovery tests](src/session/tests/phases/storage/objects/recovery.rs) check byte-identical prior manifests and reload the prior session on invalid input, partial object batches, injected disk-full or interruption errors before replacement, and an actual Windows sharing violation. Retry reuses completed objects and restores the new files and matching tool history. Windows 11 / Rust 1.99.1: `cargo test --locked -j 1 --bin onetool session::tests::phases:: -- --test-threads=1` passed 10/10 including all four 8 MiB Docker cases. The figures above predate the added validation. The Linux checks below exercise Unix directory sync; physical power loss remains untested. Production still uses self-contained checkpoints.
+
+- [x] **v0.0.10 test only — [Versioned object manifests](src/session/tests/phases/storage/objects.rs):** Keep `object_version: 1` separate from session versions 1 and 2. Accept the earlier untagged synchronized prototype, reject unknown versions and inconsistent publication policies, and retain isolated review snapshots. The production `state.json` format is unchanged.
+
+  [Copy-only migration tests](src/session/tests/phases/storage/objects/migration.rs) use temporary fixtures, not real user sessions. Compare the restored session with the normal loader's result and verify exported bytes. Cover legacy Bash-only sessions, isolated baselines and completed reviews, all four publication policies, a held answer, missing objects, simulated disk exhaustion and an export path collision. The input checkpoint remains byte-identical. Windows 11 / Rust 1.99.1: `cargo test --locked -j 1 --bin onetool session::tests::phases:: -- --test-threads=1` passed 17/17 including seven migration tests and four 8 MiB Docker workloads. The Linux checks below also verify Unix executable permissions on export.
+
+- [x] **v0.0.10 source:** Report logical bytes by session with [`/storage [NAME]`](docs/cli.md#session-storage). Retain checkpoints, histories, pre-sync backups and publication journals regardless of age. Exclude exports, locks, temporary files and unrecognized entries. [Metadata-only scanner](src/session/repl/storage.rs) · [CLI preservation tests](src/acceptance/workflow/storage.rs)
+- [ ] Reclaim only data proven unreferenced by checkpoints, histories, backups and exports. Deferred until there is a production object store and a verified reachability check. No deletion is enabled.
+- [x] **v0.0.10 source:** [Journal publication](src/session/publication/journal.rs) after policy checks and batch preflight. Bind progress to the answer, workspace, original and target digests and ordered delta. Preserve the pre-sync backup. Retry checks all destinations, skips installed content and rejects divergent edits, including reverts of recorded files. [Recovery semantics](docs/workspace.md#interrupted-publication) are per file, not batch atomicity.
+- [x] **v0.0.10 tests:** [Copy-only recovery](src/session/tests/phases/storage/objects/migration.rs) covers interrupted and disk-full prototype writes, missing objects, truncated copies, and recovery from the intact original with matching history and bytes for Bash-only and isolated sessions. [Publication tests](src/session/tests/journal.rs) cancel after file one of three, then check retry with and without host edits, creation before progress update, policy changes and damaged metadata. Windows 11 / Rust 1.99.1: `cargo test --locked --workspace --all-targets --all-features -j 1 -- --test-threads=1` passed 160 binary tests and one integration test. No production migration or automatic repair of corrupt checkpoints.
+
+- [x] **v0.0.10 source:** [Stream canonical project JSON into SHA-256](src/session/verify.rs) instead of allocating a full serialized copy for hashing. [Comparison](src/session/tests/phases/storage/digest.rs) checks empty, Unicode, binary and mode-only cases. Run `cargo test --release --locked -j 1 --bin onetool canonical_digest_comparison -- --test-threads=1 --nocapture`. Windows 11 / Rust 1.99.1, one warm-up and five serial runs, buffered first, 8 MiB inputs: 16 files (11,185,193 serialized bytes) median 13.304 → 7.568 ms; 4,096 files (11,282,433 bytes) 14.467 → 8.027 ms. All ten hash pairs matched. Measures serialization and hashing, not checkpoint writes, total memory or end-to-end speed.
+- [x] **v0.0.10 source:** List sessions and show named details and a read-only cleanup preview. Self-contained checkpoints have no shared object store and no eligible cleanup candidates. [Bounds and input tests](src/session/repl/storage/tests.rs) cover partial reports and direct lookup. Windows 11 / Rust 1.99.1: `cargo test --locked -j 1 --bin onetool -- --test-threads=1 storage_report repl_commands_stay_local concurrent_sessions_share_account help_explains_startup` passed 7/7. The Linux checks below include the Unix symlink test.
+
+- [x] **v0.0.10 Unix verification:** The [native macOS CI step](.github/workflows/ci.yml) selects Docker-free tests for guarded sync, session storage, publication recovery, the object prototype and canonical digests. The [linked metadata test](src/session/tests/journal.rs) cancels after the first file, substitutes a symlink to the correct bytes for either the journal or backup, verifies that no further file is written, then restores the regular file and retries successfully.
+
+  Ubuntu x86-64 under WSL / Rust 1.99.1: the exact release-profile selection passed 29/29 (133 filtered out). The optimized Linux binary passed the isolated [installer checks](tests/install.sh). The Apple Silicon target passed `cargo check --locked --all-targets --all-features -j 1 --target aarch64-apple-darwin`, not native execution. The release candidate requires native macOS and full Linux Docker checks on the same commit in [GitHub Actions](https://github.com/ersinkoc/OneTool/actions/workflows/ci.yml). WSL did not provide Docker integration.
 
 **Exit criteria:** Restore byte-identical projects and tool histories after interruption. Recover partial publication without overwriting concurrent edits. Show lower bytes transferred and written for small edits. Benchmark the current 8 MiB / 4,096-file limit before testing 32 MiB / 16,384 files and 128 MiB / 65,536 files as experiments, not supported limits.
 

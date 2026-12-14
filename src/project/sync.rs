@@ -147,14 +147,8 @@ impl Workspace {
         Ok(selected)
     }
 
-    pub fn publish(
-        &mut self,
-        project: &Project,
-        backup: impl FnOnce(&Project) -> Result<()>,
-    ) -> Result<Option<Project>> {
-        let Some(before) = &self.before else {
-            return Ok(None);
-        };
+    pub(crate) fn prepare<'a>(&'a self, project: &'a Project) -> Result<Batch<'a>> {
+        let before = self.before.as_ref().context("missing sync baseline")?;
         before.validate()?;
         project.validate()?;
         ensure!(
@@ -194,22 +188,93 @@ impl Workspace {
                 #[cfg(unix)]
                 executable: *_executable,
             };
-            if change.check(&self.root, &mut rules, false)?.is_some() {
-                changes.push(change);
-            }
+            let needed = change.check(&self.root, &mut rules, false)?.is_some();
+            // Keep the full sorted delta: skipping already installed files here
+            // would shift the journal cursor on the next attempt.
+            changes.push((change, needed));
         }
-        if !changes.is_empty() {
-            // Preflight the entire batch before making even the first directory.
-            backup(before)?;
-            for change in &changes {
+        Ok(Batch {
+            workspace: self,
+            changes,
+            cursor: 0,
+        })
+    }
+
+    // Synchronous probes measure host writes independently of session journaling.
+    #[cfg(test)]
+    pub fn publish(
+        &mut self,
+        project: &Project,
+        backup: impl FnOnce(&Project) -> Result<()>,
+    ) -> Result<Option<Project>> {
+        if !self.pending() {
+            return Ok(None);
+        }
+        let mut batch = self.prepare(project)?;
+        if batch.needs_writes() {
+            backup(batch.baseline()?)?;
+        }
+        while batch.install_next()?.is_some() {}
+        self.finish_publication().map(Some)
+    }
+
+    pub(crate) fn finish_publication(&mut self) -> Result<Project> {
+        self.before.take().context("missing sync baseline")
+    }
+}
+
+pub(crate) struct Batch<'a> {
+    workspace: &'a Workspace,
+    changes: Vec<(Change<'a>, bool)>,
+    cursor: usize,
+}
+
+impl Batch<'_> {
+    pub(crate) fn baseline(&self) -> Result<&Project> {
+        self.workspace.baseline().context("missing sync baseline")
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.workspace.root
+    }
+    pub(crate) fn len(&self) -> usize {
+        self.changes.len()
+    }
+    pub(crate) fn needs_writes(&self) -> bool {
+        self.changes.iter().any(|(_, needed)| *needed)
+    }
+
+    pub(crate) fn resume(&mut self, completed: usize) -> Result<()> {
+        ensure!(completed <= self.len(), "invalid publication progress");
+        for (change, needed) in self.changes.iter().take(completed) {
+            ensure!(
+                !needed,
+                Conflict(format!("{} changed after publication", change.path))
+            );
+        }
+        self.cursor = completed;
+        Ok(())
+    }
+
+    pub(crate) fn install_next(&mut self) -> Result<Option<usize>> {
+        let Some((change, needed)) = self.changes.get(self.cursor) else {
+            return Ok(None);
+        };
+        if *needed {
+            change
+                .apply(self.root())
+                .with_context(|| format!("publishing {}", change.path))?;
+        } else {
+            // A match at preflight must not turn into permission to rewrite a revert.
+            ensure!(
                 change
-                    .apply(&self.root)
-                    .with_context(|| format!("publishing {}", change.path))?;
-            }
-            eprintln!("Synced {} file(s).", changes.len());
+                    .check(self.root(), &mut Rules::default(), false)?
+                    .is_none(),
+                Conflict(format!("{} changed during publication", change.path))
+            );
         }
-        // Transfer the baseline only after every publication check has succeeded.
-        Ok(self.before.take())
+        self.cursor += 1;
+        Ok(Some(self.cursor))
     }
 }
 
@@ -304,6 +369,20 @@ fn checked_dir(dir: &Path) -> Result<()> {
         "unsafe or changed workspace directory: {dir:?}"
     );
     Ok(())
+}
+
+// Session sidecars must also be bounded, regular, unlinked files. Canonicalize
+// the directory first: session paths on Windows need not use the extended prefix.
+pub(crate) fn sidecar(dir: &Path, name: &str, limit: usize) -> Result<Option<Vec<u8>>> {
+    let path = dir.canonicalize()?.join(name);
+    let Some(meta) = metadata(&path)? else {
+        return Ok(None);
+    };
+    ensure!(
+        meta.is_file() && !linked(&meta),
+        "unsafe publication metadata: {name}"
+    );
+    read(&path, limit).map(Some)
 }
 
 fn read(path: &Path, limit: usize) -> Result<Vec<u8>> {

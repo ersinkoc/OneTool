@@ -2,7 +2,7 @@
 
 [Quick start](../README.md#quick-start) · [Sync and recovery](workspace.md) · [Runtime limits](runtime.md)
 
-Commands apply to v0.0.9. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
+Commands apply to v0.0.10. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
 
 ## Start from the command line
 
@@ -89,6 +89,7 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 | --- | --- |
 | `/help` | Show available commands. |
 | `/sessions` | List saved project names. |
+| `/storage [NAME]` | [List saved session sizes or inspect one session](#session-storage) without resuming it. |
 | `/resume NAME` | Switch to a project and continue any unfinished tasks. |
 | `/last` | Print the latest completed answer locally without calling the model. |
 | `/plan` | Show the saved workflow, steps, criteria, milestone and check results. |
@@ -111,6 +112,14 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 `/changes` and `/diff` compare the last completed task’s starting snapshot with its final sandbox files, including in isolated sessions. They do not read the live project or Git history. Later host edits are not part of this comparison. The checkpoint retains changed originals and added paths until the next task; older sessions without a baseline need a new task first. Both commands limit each preview to 120 lines and 16 KiB, including any truncation notice. They replace terminal control characters. `/diff` shows sizes instead of contents for binary files and text files larger than 256 KiB.
 
 These are local controls, not tools for the model. Enter paths with spaces **without quotes** here. To send a prompt beginning with `/`, type `//` instead.
+
+## Session storage
+
+Use `/storage` to list logical bytes by session name, or `/storage demo` to see the checkpoint size and counts and sizes for histories, backups and publication journals for `demo`. The command works before the first prompt. It prints to stderr, reads metadata only and neither resumes nor locks another session. Active sessions may change during the scan. A listed checkpoint is not a guarantee that its contents are valid.
+
+Only regular `state.json`, `history-N.json`, `before-N.json` and `publish-N.json` entries directly inside a session count. Sizes are per filename, not allocated disk blocks or unique physical bytes. Symbolic links, Windows reparse points, temporary files, locks, unknown names and subdirectories are excluded. The scan visits at most 16,384 directory entries and shows up to 100 sessions. A partial report totals only the rows and files shown; query a name directly for a separate scan.
+
+**Retention:** Keep all checkpoints, archived histories, pre-sync backups and publication journals regardless of age. Exports are independent copies and are never searched or cleaned. The current format has no shared object store. The read-only cleanup preview reports **0 B eligible** because no artifact is known to be safe to reclaim. This command never deletes anything.
 
 ## Planning and verification
 
