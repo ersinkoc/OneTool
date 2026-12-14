@@ -4,7 +4,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
-## [0.0.10](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.10) - Release candidate
+## [0.0.10](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.10) - 2026-12-14
 
 **Storage, Performance & Recovery.** Close older processes before upgrading. Existing checkpoints remain self-contained; no migration or automatic cleanup runs. Finish interrupted publications with this version before downgrading, since older binaries do not read the journal.
 

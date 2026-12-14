@@ -45,7 +45,7 @@ From the original directory, choose one of these paths:
 - **Retry publication** after resolving the cause: `onetool --resume NAME`. OneTool retries saved changes without repeating the completed prompt. After sync, it prints the pending answer before the next task. A crash before the delivery marker is saved can cause a repeat print.
 - **Preserve conflicting edits**: `onetool --resume NAME --export ../recovered`. Compare the exported sandbox with your project and merge manually. Use a new directory under an existing writable parent. Export does not advance the queue.
 
-### Interrupted publication
+## Interrupted publication
 
 Before writing the first changed file, OneTool saves the original snapshot in `before-N.json` and records the intended sync in `publish-N.json` next to the checkpoint. The journal binds the answer number, project root and both snapshot hashes to a count of confirmed files in sorted order. Keep both files. A journal is not permission to publish: the current policy still applies, including fresh confirmation for `ask`.
 

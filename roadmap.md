@@ -2,7 +2,7 @@
 
 **One binary. Four tools. One intelligent coding agent.**
 
-Last reviewed: 2026-12-14 · Released: [v0.0.9](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.9) · Release candidate: **v0.0.10 — Storage, Performance & Recovery**
+Last reviewed: 2026-12-14 · Released: [v0.0.10](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.10) · Next: **v0.0.11 — Developer Experience & Automation**
 
 v0.0.7 shipped the long-task and tool visibility work from §5.1 and the verified workflows from §6. The milestone numbers below describe the original plan; v0.0.5 and v0.0.6 were not separate releases. Remaining measurement and context work stays open so it can be evaluated against the shipped workflow.
 
@@ -215,7 +215,7 @@ As in §5.5, 5 of 10 warm checkable tasks verified on the first attempt and 5 re
   - Windows / Rust 1.99.1: `cargo test --locked -j 1 --bin onetool verbose_diagnostics -- --test-threads=1 --nocapture` passed 3/3. One resumed loopback request with 500 simulated passing lines and one failure fell from 12,253 to 4,105 serialized bytes (66.5%). The saved exchange was unchanged. This measures request size, not live token cost. Full serial suite: 128 binary tests and one integration test passed.
 - [x] **v0.0.9 — [Manual compaction](docs/cli.md#manual-compaction):** Inspect the budget and sourced evidence locally with `/context`. Use `/compact` between tasks for a tool-free summary, preserving the original goal, two newest groups and `/last`. [CLI recovery](src/acceptance/workflow/manual_compact.rs) covers empty and repeated requests, invalid tool calls, blank or longer replies, retry, usage and reopen. [Cancellation and failed save](src/session/compact.rs) preserve history.
   - Windows / Rust 1.99.1: `cargo test --locked -j 1 --bin onetool manual_compact -- --test-threads=1 --nocapture` passed 4/4. The resumed loopback fixture reduced the assembled request from 7,124 to 3,422 bytes with one summary response. The second command made no request. Full serial suite: 132 binary tests and 1 integration test passed. No live inference.
-**Carried to v0.0.10:** Unchecked items below need separate trust, compatibility or measurement tests. They are not v0.0.9 features.
+**Carried forward from v0.0.10 for v0.0.11 review:** The unchecked context, planning and four-tool proposals below need separate trust, compatibility or measurement tests. The storage release keeps the existing tool contracts.
 
 - [ ] Support bounded, opt-in `AGENTS.md` instructions at the root and within directories. Respect application rules and explicit user requests over project guidance. Show sources, scope and conflicts via `/instructions`; never silently promote repository text to system instructions.
 - [x] **v0.0.9:** Exercise [a middle decision and failed summaries](src/session/tests/structured.rs), [repeated edits and Unicode paths](src/acceptance/workflow/reads.rs) and [oversized logs](src/acceptance/workflow/diagnostics.rs). [Rebase references after compaction](src/session/tests/reads.rs) only when full content remains in the same request.
@@ -236,7 +236,7 @@ Use measured failures to prioritize changes. Preserve existing calls and output 
 - [ ] `apply_patch`: preflight grouped edits against expected file versions. Prove a stale or ambiguous edit leaves the entire sandbox group unchanged.
 - [ ] `bash`: expose structured exit status, duration and changed paths. Preserve the first useful diagnostic and final summary when shortening logs.
 
-**Exit evidence:** The linked regressions cover the original goal, active task, constraints and current checks after compaction and restart. Request sizes above compare identical inputs with and without shortening. The scripted §5.5 comparison measures outcomes and synthetic usage, not model-selected reads. A matched repeated-read comparison remains open for v0.0.10.
+**Exit evidence:** The linked regressions cover the original goal, active task, constraints and current checks after compaction and restart. Request sizes above compare identical inputs with and without shortening. The scripted §5.5 comparison measures outcomes and synthetic usage, not model-selected reads. A matched repeated-read comparison remains open for v0.0.11 review.
 
 ## v0.0.10 — Storage, Performance & Recovery
 
@@ -301,7 +301,7 @@ Use measured failures to prioritize changes. Preserve existing calls and output 
 
 - [x] **v0.0.10 Unix verification:** The [native macOS CI step](.github/workflows/ci.yml) selects Docker-free tests for guarded sync, session storage, publication recovery, the object prototype and canonical digests. The [linked metadata test](src/session/tests/journal.rs) cancels after the first file, substitutes a symlink to the correct bytes for either the journal or backup, verifies that no further file is written, then restores the regular file and retries successfully.
 
-  Ubuntu x86-64 under WSL / Rust 1.99.1: the exact release-profile selection passed 29/29 (133 filtered out). The optimized Linux binary passed the isolated [installer checks](tests/install.sh). The Apple Silicon target passed `cargo check --locked --all-targets --all-features -j 1 --target aarch64-apple-darwin`, not native execution. The release candidate requires native macOS and full Linux Docker checks on the same commit in [GitHub Actions](https://github.com/ersinkoc/OneTool/actions/workflows/ci.yml). WSL did not provide Docker integration.
+  Ubuntu x86-64 under WSL / Rust 1.99.1: the exact release-profile selection passed 29/29 (133 filtered out). The optimized Linux binary passed the isolated [installer checks](tests/install.sh). The Apple Silicon target passed `cargo check --locked --all-targets --all-features -j 1 --target aarch64-apple-darwin`, not native execution. WSL did not provide Docker integration. [Candidate CI on `e2047af`](https://github.com/ersinkoc/OneTool/actions/runs/49384436267) passed 29 native macOS tests, 163 Linux tests with Docker and all three native installer checks. See the [v0.0.10 release](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.10) for final build evidence and checksums against the [v0.0.9 baseline](https://github.com/ersinkoc/OneTool/compare/v0.0.9...v0.0.10).
 
 **Exit criteria:** Restore byte-identical projects and tool histories after interruption. Recover partial publication without overwriting concurrent edits. Show lower bytes transferred and written for small edits. Benchmark the current 8 MiB / 4,096-file limit before testing 32 MiB / 16,384 files and 128 MiB / 65,536 files as experiments, not supported limits.
 
