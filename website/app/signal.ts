@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 // A closed trefoil. Its moving frame transports a bundle of light filaments.
 class Loop extends THREE.Curve<THREE.Vector3> {
+  constructor() { super(); }
   getPoint(u: number, out = new THREE.Vector3()) {
     const t = u * Math.PI * 2;
     return out.set(Math.sin(t) + 2 * Math.sin(2*t), Math.cos(t) - 2 * Math.cos(2*t), -1.25 * Math.sin(3*t));
