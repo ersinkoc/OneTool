@@ -4,10 +4,16 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.0.8](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.8) — 2026-12-14
+
+**Correctness & Measurement.** Close all older OneTool processes before upgrading. Existing checkpoints retain session totals; per-task usage starts with the next new prompt. Verification still does not gate automatic sync. Use `--isolated` to prevent write-back.
+
 ### Added
 
-- Run [multiple coding sessions](docs/cli.md#concurrent-sessions-source-build) with one sign-in. Each session name has one active owner. If edits conflict, sync pauses and keeps the checkpoint. Close older OneTool versions before using this feature.
+- Run [multiple coding sessions](docs/cli.md#concurrent-sessions) with one sign-in. Each session name has one active owner. If edits conflict, sync pauses and keeps the checkpoint. Close older OneTool versions before using this feature.
 - `/status` now shows the saved task phase, verification, publication and answer delivery separately. Failed sync retries also report these states.
+- `/usage` shows reported tokens for the current or last task and the whole session, including compaction. Missing usage is marked rather than estimated.
+- Added [repeatable benchmarks](roadmap.md#52-repeatable-benchmarks) for contributors, including scripted quality checks, phase timings and regression budgets. Results use local fixtures, not live model costs.
 
 ### Fixed
 
@@ -83,7 +89,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 - `onetool models` displays context windows. OneTool uses a local **828,000-token** override for `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6.1-sol`. Other models use catalog values. `--context-kib` is optional.
 - Install into `~/.onetool/bin` instead of `.local/bin`, reject destinations on PATH and print full-path login and help commands. Existing installations are not moved.
-- Expand CLI and installer help and document [installation](README.md#install-v007), [automatic synchronization](README.md#automatic-synchronization) and the [model contract](README.md#model-contract).
+- Expand CLI and installer help and document [installation](README.md#install-v008), [automatic synchronization](README.md#automatic-synchronization) and the [model contract](README.md#model-contract).
 
 ## [0.0.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.1) — 2026-12-13
 

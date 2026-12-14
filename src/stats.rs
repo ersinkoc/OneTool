@@ -13,6 +13,14 @@ pub struct Usage {
 }
 
 impl Usage {
+    // A task already in progress on an older checkpoint has no reliable subtotal.
+    pub fn record_response(&mut self, task: Option<&mut Self>, usage: &Value) {
+        self.record(usage);
+        if let Some(task) = task {
+            task.record(usage);
+        }
+    }
+
     // Cached and reasoning tokens are subsets of input and output, respectively.
     pub fn record(&mut self, usage: &Value) {
         let (Some(input), Some(output)) = (
@@ -42,11 +50,15 @@ impl Usage {
     }
 
     pub fn summary(&self) -> String {
+        self.line("TOTAL")
+    }
+
+    pub fn line(&self, label: &str) -> String {
         if self.reported == 0 {
-            return "TOTAL    Token usage unavailable".into();
+            return format!("{label:<9}Token usage unavailable");
         }
         let mut line = format!(
-            "TOTAL    {} tokens  |  {} in  |  {} out",
+            "{label:<9}{} tokens  |  {} in  |  {} out",
             self.input.saturating_add(self.output),
             self.input,
             self.output

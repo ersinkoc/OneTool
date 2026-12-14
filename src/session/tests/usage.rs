@@ -16,7 +16,7 @@ async fn task_usage_reconciles_with_session_after_resume() -> Result<()> {
     };
     let mut shell = Shell::default();
     let mut out = Vec::new();
-    // Task counters live only in this test. The checkpoint stores session usage.
+    // Track the scripted responses independently of the checkpoint.
     let mut first = Usage::default();
     session
         .drain("demo", &mut out, dir, &mut shell, &limits, async |_| {
@@ -36,6 +36,10 @@ async fn task_usage_reconciles_with_session_after_resume() -> Result<()> {
     );
     let mut session = Session::load(dir)?;
     assert_eq!(session.usage.summary(), first.summary());
+    assert_eq!(
+        session.task_usage.as_ref().map(Usage::summary),
+        Some(first.summary())
+    );
 
     // The read-only workflow rejects the tool locally. Its model response still
     // counts as unreported, including after the one-turn pause.
@@ -52,6 +56,10 @@ async fn task_usage_reconciles_with_session_after_resume() -> Result<()> {
     ensure!(format!("{pause:#}").contains("turn budget"), "{pause:#}");
     assert_eq!(second.summary(), "TOTAL    Token usage unavailable");
     let mut session = Session::load(dir)?;
+    assert_eq!(
+        session.task_usage.as_ref().map(Usage::summary),
+        Some(second.summary())
+    );
     assert_eq!(
         session.usage.summary(),
         format!("{}  |  partial: 1 unreported", first.summary())
@@ -73,6 +81,10 @@ async fn task_usage_reconciles_with_session_after_resume() -> Result<()> {
         "TOTAL    10 tokens  |  7 in  |  3 out  |  2 cached  |  1 reasoning  |  partial: 1 unreported"
     );
     let session = Session::load(dir)?;
+    assert_eq!(
+        session.task_usage.as_ref().map(Usage::summary),
+        Some(second.summary())
+    );
     assert_eq!(session.completed, 2);
     assert_eq!(out, b"first\nsecond\n");
     assert_eq!(

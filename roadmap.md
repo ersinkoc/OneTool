@@ -2,9 +2,9 @@
 
 **One binary. Four tools. One intelligent coding agent.**
 
-Last reviewed: 2026-12-13 · Released: [v0.0.7](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.7) · Next: **v0.0.8 — Correctness & Measurement**
+Last reviewed: 2026-12-14 · Released: [v0.0.8](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.8) · Next: **v0.0.9 — Context Intelligence & Tool Efficiency**
 
-v0.0.7 ships the long-task and tool visibility work from §5.1 and the verified workflows from §6. The milestone numbers below describe the original plan; v0.0.5 and v0.0.6 were not separate releases. Remaining measurement and context work stays open so it can be evaluated against the shipped workflow.
+v0.0.7 shipped the long-task and tool visibility work from §5.1 and the verified workflows from §6. The milestone numbers below describe the original plan; v0.0.5 and v0.0.6 were not separate releases. Remaining measurement and context work stays open so it can be evaluated against the shipped workflow.
 
 Measure whether a task achieved the requested result, then explain its cost. Compare verified outcomes, model calls, time and bytes written on the same tasks before changing the agent, context or storage. Keep exploratory proposals in [ideas.md](ideas.md); the milestones below define the work and its acceptance checks.
 
@@ -94,11 +94,10 @@ The comparator requires at least four distinct successful baseline batches of th
   Run `cargo test --locked -j 1 --bin onetool acceptance::workflow::quality::accounting:: -- --test-threads=1 --nocapture`. The `ACCOUNTING` row counts 8 loopback Responses POSTs, including 3 automatic retries. The 4 completed responses comprise 2 tool calls, 1 compaction (2 attempts) and 1 answer. Explicit resume starts a new attempt, not an automatic retry. Only completed responses contribute synthetic tokens.
 
 - [ ] Persist model attempt and retry totals across CLI processes alongside the existing usage, compaction and tool counters. The test harness currently tracks attempts and retries outside the checkpoint.
-- [x] **v0.0.8, test only:** [Reconcile per-task usage with saved session totals across a turn-limit pause and resume](src/session/tests/usage.rs) using [existing accounting](src/stats.rs). The test tracks each task separately; the checkpoint stores only cumulative usage.
+- [x] **v0.0.8:** [Reconcile task and session totals across a turn-limit pause and resume](src/session/tests/usage.rs) using [shared accounting](src/stats.rs). The two tasks report 28 and 10 synthetic tokens. The session reports 38 (27 input, 11 output), including 14 cached and 6 reasoning tokens. One response lacks usage: the second task starts with usage unavailable and remains partial after resume.
+- [x] **v0.0.8:** Provide [local `/usage`](docs/cli.md#following-a-task) on stderr. Show the current or last task and the session separately, including compaction, missing usage markers and reported token subsets. [CLI tests](src/acceptance/workflow/quality/accounting.rs) cover empty sessions, task reset, retries, resume and older checkpoints. After reloading checkpoints written from loopback responses, omitted usage shows `unavailable`. A mixed task reports 13 tokens (9 input, 4 output) and `partial: 1 unreported`. The next task reports `0 tokens` when both counts are explicitly zero, while the session remains partial. Repeated reads leave stdout and the checkpoint unchanged.
 
-  Run `cargo test --locked -j 1 --bin onetool session::tests::usage:: -- --test-threads=1 --nocapture`. The two tasks report 28 and 10 synthetic tokens. The session reports 38 (27 input, 11 output), including 14 cached and 6 reasoning tokens, not 58. One response lacks usage: the second task starts with usage unavailable and remains partial after resume.
-
-- [ ] Provide `/usage` with task and session totals, missing usage markers, input/output tokens and cached/reasoning subsets.
+  Run `cargo test --locked -j 1 --bin onetool -- --test-threads=1 usage repl_commands_stay_local retries_compaction_and_delivery_across_resume`.
 - [ ] Track build and test commands, exit status, duration and the snapshot checked. Distinguish passed, failed, blocked, skipped and not run; an answer alone is not verification.
 - [ ] Report missing compilers, dependencies and offline constraints separately from code failures. Include the failing step, saved progress and a safe recovery command.
 
@@ -155,7 +154,9 @@ The other ten attempts were controls, not checkable tasks. Read-only inspection 
 
 ## v0.0.8 — Correctness & Measurement
 
-**Outcome:** Route requests correctly and show what was actually verified. Finish §§5.2–5.5 against v0.0.7 before optimizing context in v0.0.9. Storage moves to v0.0.10 to use those measurements; interactive publication follows its recovery journal in v0.0.11.
+**Released scope:** [v0.0.8](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.8) includes concurrent sessions (§8.4), task and session usage (§5.3), separate verification, sync and delivery states and safer recovery (§5.4). The contributor benchmarks in §§5.2 and 5.5 establish scripted baselines, not a speedup over v0.0.7.
+
+**Carried forward to v0.0.9:** The unchecked items in §5.3 and §§8.1–8.3 still need implementation or comparative evidence. They remain open so the tested recovery and reporting changes can ship independently. Resolve them before context optimization.
 
 ### 8.1 Intent and permissions
 
@@ -179,9 +180,9 @@ The other ten attempts were controls, not checkable tasks. Read-only inspection 
 - [x] Let different session names share one sign-in. Reject `--name`, `--resume` and `/resume` attempts to take over an active session without changing its checkpoint. Allow resume after the owner exits. [Two-process CLI test](src/acceptance/turns.rs#L14)
 - [x] Serialize host checks and writes. If a session is cancelled while waiting to publish, retain its pending answer and recheck for conflicting edits on resume. [Cancellation and conflict test](src/session/tests.rs#L569)
 
-**Source only:** [9c74588](https://github.com/ersinkoc/OneTool/commit/9c74588283b887db176d1f411ee22989076dcb84) · 75/75 local Windows tests passed with isolated account fixtures. Live authentication was not tested. v0.0.7 still holds the account lock for the entire session.
+**Introduced in v0.0.8:** [9c74588](https://github.com/ersinkoc/OneTool/commit/9c74588283b887db176d1f411ee22989076dcb84) · 75/75 local Windows tests passed with isolated account fixtures. Live authentication was not tested. v0.0.7 still holds the account lock for the entire session.
 
-**Exit criteria:** Meet §5 exit criteria. Both languages pass the routing matrix. No incomplete report becomes a pass, and a resumed result agrees with the original snapshot, check counts and usage.
+**Deferred exit criteria (v0.0.9):** Meet §5 exit criteria. Both languages pass the routing matrix. No incomplete report becomes a pass, and a resumed result agrees with the original snapshot, check counts and usage.
 
 ## v0.0.9 — Context Intelligence & Tool Efficiency
 

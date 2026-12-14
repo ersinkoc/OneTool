@@ -2,7 +2,7 @@
 
 [Quick start](../README.md#quick-start) · [Sync and recovery](workspace.md) · [Runtime limits](runtime.md)
 
-Commands apply to v0.0.7. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
+Commands apply to v0.0.8. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
 
 ## Start from the command line
 
@@ -23,9 +23,9 @@ onetool --resume calc
 - Choose `--model` from `onetool models` or use the first listed model. `--effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh`, depending on the model. A saved session keeps both settings.
 - Answers go to stdout. The prompt, resume instructions, usage and timings go to stderr. Press Ctrl+C to cancel.
 
-## Concurrent sessions (source build)
+## Concurrent sessions
 
-Start `onetool --name backend` in one terminal and `onetool --name frontend` in another, or omit `--name` to generate distinct names. Both can use the same sign-in. Close older binaries first: the published v0.0.7 holds the account lock for its whole session and does not check the new session locks.
+Start `onetool --name backend` in one terminal and `onetool --name frontend` in another, or omit `--name` to generate distinct names. Both can use the same sign-in. Close older binaries first: v0.0.7 holds the account lock for its whole session and does not check the new session locks.
 
 Only one process can own a session name at a time. Use `/exit` in its terminal before opening that checkpoint elsewhere. Lock files may remain after exit; do not delete them. Signing out affects all sessions on their next account access, not requests already in flight.
 
@@ -76,7 +76,8 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 | `/verify [COMMAND]` | Rerun selected suites or run one Bash check against a disposable copy of the saved snapshot. |
 | `/changes` | List the last task’s net sandbox changes (`A` added, `M` modified, `D` removed) without file contents. |
 | `/diff [PATH]` | Preview changed lines on stderr. Use `/diff src/main.rs` to focus on one exact project-relative path. May display private text. |
-| `/status` | Show model, sync mode, task counts, compactions and the local context meter. The source build also shows the saved task outcome without a model call or checkpoint write. |
+| `/status` | Show model, sync mode, task counts, compactions and the local context meter. Also show the saved task outcome without a model call or checkpoint write. |
+| `/usage` | Show tokens for the current or last task and the whole session on stderr. No model request or checkpoint write. |
 | `/history [N]` | List the 10 most recent retained tool inputs, or preview input and output for one exchange (`/history 1` is newest). Includes all four tools. Local only; indices shift and compaction can remove older exchanges. |
 | `/output list` | List the 10 most recent retained Bash results by exit code, without printing scripts or output. |
 | `/output [N]` | Preview a retained Bash result on stderr. `/output` shows the newest; `/output 2` shows the previous one. Numbers shift as commands run. Previews may show private project data. |
@@ -114,6 +115,8 @@ Progress goes to stderr, leaving stdout for answers. Each model and tool step sh
 
 **Tool details.** In coding sessions, short `IN` and `OUT` lines show the command, query, line range or patch and the result. The default `--tool-details auto` shows these on interactive stderr only. Use `--tool-details off` for screen sharing or `--tool-details on` to include them in redirected logs. Previews escape terminal controls but can reveal private text; they are not secret redaction. These settings do not change what the model sees or what is saved.
 
+**`/usage`.** `TASK` counts the current or most recently answered prompt, including any repairs and compaction. It resets on the next prompt, not on resume. `SESSION` includes that task and all earlier recorded usage. Add only input and output: cached and reasoning tokens are already included. `partial` counts responses missing usage; `unavailable` means there is no reported total. Older checkpoints retain their session totals but show task usage as unavailable until the next prompt.
+
 `CONTEXT` measures the assembled request in KiB against the local byte budget. The meter flags the 80% compaction threshold; a reopened session shows its size without a percentage until model selection. `TOKENS` shows only the counts reported for each response; cached input and reasoning output are subsets, not extra tokens.
 
-**Results and totals.** `RESULT` reports the current task's tool calls and failures. `answered` means the answer was delivered, not that tests passed. A paused task retains its last checkpoint; `delivery pending` means a saved answer needs publication or output recovery. Disposable runs cannot be resumed. `TOTAL` and `/status` count reported input plus output across the session, including compaction. Cached and reasoning counts are subsets. Totals persist at checkpoints, start with this build for older sessions and exclude interrupted streams without a completion. They are not a billing estimate.
+**Results and totals.** `RESULT` reports the current task's tool calls and failures. `answered` means the answer was delivered, not that tests passed. A paused task retains its last checkpoint; `delivery pending` means a saved answer needs publication or output recovery. Disposable runs cannot be resumed. `TOTAL` and `/status` count reported input plus output across the session, including compaction. Cached and reasoning counts are subsets. Totals persist at checkpoints, exclude any usage not saved by older versions and exclude interrupted streams without a completion. They are not a billing estimate.

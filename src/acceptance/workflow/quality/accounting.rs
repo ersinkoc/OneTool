@@ -53,6 +53,147 @@ impl Counts {
 }
 
 #[tokio::test]
+async fn usage_is_local_and_resets_only_the_task() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let checkpoint = root.join(".onetool/sessions/session-meter/state.json");
+    let empty = invoke(root, &["--name", "meter"], "/usage\n/exit\n", &[], true).await?;
+    assert!(empty.stderr.contains("No task yet"), "{}", empty.stderr);
+    assert!(empty.stdout.is_empty() && !checkpoint.exists());
+
+    let run = invoke(
+        root,
+        &["--name", "meter"],
+        "First question?\nSecond question?\n/usage\n/exit\n",
+        &[answer("one"), answer("two")],
+        true,
+    )
+    .await?;
+    assert_eq!(run.stdout, "one\ntwo\n");
+    let task = "TASK     1276 tokens  |  1234 in  |  42 out  |  512 cached";
+    let total = "SESSION  2552 tokens  |  2468 in  |  84 out  |  1024 cached";
+    assert!(
+        run.stderr.contains(task) && run.stderr.contains(total),
+        "{}",
+        run.stderr
+    );
+    let saved = fs::read(&checkpoint)?;
+    let resume = ["--resume", "meter"];
+    let view = invoke(root, &resume, "/usage\n/usage\n/exit\n", &[], true).await?;
+    assert!(view.stdout.is_empty());
+    assert_eq!(view.stderr.matches(task).count(), 2);
+    assert_eq!(view.stderr.matches(total).count(), 2);
+    assert_eq!(fs::read(&checkpoint)?, saved);
+
+    // Older checkpoints have cumulative usage but no per-task breakdown.
+    let mut legacy: Value = serde_json::from_slice(&saved)?;
+    assert!(
+        legacy
+            .as_object_mut()
+            .context("checkpoint")?
+            .remove("task_usage")
+            .is_some()
+    );
+    let bytes = serde_json::to_vec(&legacy)?;
+    fs::write(&checkpoint, &bytes)?;
+    let view = invoke(root, &resume, "/usage\n/exit\n", &[], true).await?;
+    assert!(
+        view.stderr
+            .contains("TASK     Unavailable for this checkpoint")
+    );
+    assert!(view.stderr.contains(total) && view.stdout.is_empty());
+    assert_eq!(fs::read(&checkpoint)?, bytes);
+    let next = invoke(
+        root,
+        &resume,
+        "Third question?\n/usage\n/exit\n",
+        &[answer("three")],
+        true,
+    )
+    .await?;
+    assert!(next.stderr.contains(task) && next.stderr.contains("SESSION  3828 tokens"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn usage_distinguishes_missing_partial_and_zero_after_reload() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let completed = |item: Value| {
+        json!({
+            "type": "response.completed", "response": {"status": "completed", "output": [item]}
+        })
+    };
+    let check = async |name: &str, expected: &str| -> Result<()> {
+        let checkpoint = root.join(format!(".onetool/sessions/session-{name}/state.json"));
+        let bytes = fs::read(&checkpoint)?;
+        let view = invoke(root, &["--resume", name], "/usage\n/exit\n", &[], true).await?;
+        assert!(view.stderr.contains(expected), "{}", view.stderr);
+        assert!(view.stdout.is_empty());
+        assert_eq!(fs::read(&checkpoint)?, bytes);
+        Ok(())
+    };
+
+    let missing = invoke(
+        root,
+        &["--name", "missing", "Question?"],
+        "",
+        &[completed(answer("one"))],
+        true,
+    )
+    .await?;
+    assert_eq!(missing.stdout, "one\n");
+    check(
+        "missing",
+        "TASK     Token usage unavailable\nSESSION  Token usage unavailable\n",
+    )
+    .await?;
+
+    // A read-only task rejects the proposed Bash call locally, but its completed
+    // response still counts as unreported when the next turn supplies usage.
+    let mut reported = completed(answer("two"));
+    reported["response"]["usage"] = json!({
+        "input_tokens": 9, "output_tokens": 4,
+        "input_tokens_details": {"cached_tokens": 5},
+        "output_tokens_details": {"reasoning_tokens": 2}
+    });
+    let mixed = invoke(
+        root,
+        &["--name", "mixed", "Read-only: inspect"],
+        "",
+        &[completed(bash("blocked", "true")), reported],
+        true,
+    )
+    .await?;
+    assert_eq!(mixed.stdout, "two\n");
+    let partial =
+        "13 tokens  |  9 in  |  4 out  |  5 cached  |  2 reasoning  |  partial: 1 unreported";
+    check(
+        "mixed",
+        &format!("TASK     {partial}\nSESSION  {partial}\n"),
+    )
+    .await?;
+
+    let mut zero = completed(answer("three"));
+    zero["response"]["usage"] = json!({"input_tokens":0, "output_tokens":0});
+    let next = invoke(
+        root,
+        &["--resume", "mixed", "Another question?"],
+        "",
+        &[zero],
+        true,
+    )
+    .await?;
+    assert_eq!(next.stdout, "three\n");
+    check(
+        "mixed",
+        &format!("TASK     0 tokens  |  0 in  |  0 out\nSESSION  {partial}\n"),
+    )
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn retries_compaction_and_delivery_across_resume() -> Result<()> {
     let tmp = fixture()?;
     let root = tmp.path();
@@ -121,7 +262,12 @@ async fn retries_compaction_and_delivery_across_resume() -> Result<()> {
     assert!(!host.join("unexpected.txt").exists());
 
     let acknowledged = fs::read(&checkpoint)?;
-    let reopened = invoke(root, &resume, "/status\n/exit\n", &[], true).await?;
+    let reopened = invoke(root, &resume, "/status\n/usage\n/exit\n", &[], true).await?;
+    for scope in ["TASK", "SESSION"] {
+        assert!(reopened.stderr.contains(&format!(
+            "{scope:<9}5104 tokens  |  4936 in  |  168 out  |  2048 cached"
+        )));
+    }
     counts.observe(&reopened, &[], &checkpoint)?;
     assert!(reopened.stdout.is_empty() && reopened.stderr.contains("delivery: delivered"));
     assert_eq!(fs::read(checkpoint)?, acknowledged);

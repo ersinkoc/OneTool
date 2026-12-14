@@ -72,7 +72,8 @@ impl Session {
         let response = respond(&summary_request)
             .await
             .context("compaction failed; checkpoint retained")?;
-        self.usage.record(&response.usage);
+        self.usage
+            .record_response(self.task_usage.as_mut(), &response.usage);
         let mut items = response.items;
         items.retain(|v| v["type"] != "reasoning");
         let mut parser = Agent::new(model.into(), None, String::new());

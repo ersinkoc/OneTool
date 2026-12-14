@@ -11,11 +11,11 @@ OneTool is a terminal coding agent written in Rust. Ask ChatGPT to inspect a pro
 
 > **Before you run:** `onetool` automatically writes eligible changes to the current directory after each answer. Bash runs without approval. The tools run offline, but prompts and tool results go to OpenAI. Start with `--isolated` for an empty workspace without write-back.
 
-## Install v0.0.7
+## Install v0.0.8
 
 You need [eligible ChatGPT access](https://developers.openai.com/siwc/token-sharing-open-source), a local browser and Docker running **Linux containers**. No API key, host Bash for tool execution or Rust toolchain is required for the release.
 
-Download a [release binary and SHA256SUMS](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.7) or review and run the [Windows](install.ps1) or [Unix](install.sh) installer from `main`. It checks the checksum and version, installs to `~/.onetool/bin` and updates your user PATH without administrator rights.
+Download a [release binary and SHA256SUMS](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.8) or review and run the [Windows](install.ps1) or [Unix](install.sh) installer from `main`. It checks the checksum and version, installs to `~/.onetool/bin` and updates your user PATH without administrator rights.
 
 **Windows PowerShell** — use `onetool` immediately in the same window.
 
@@ -29,11 +29,11 @@ irm https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1 | iex
 sh -c 'installer=$(curl -qfsSL https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.sh) && sh -c "$installer"'
 ```
 
-Pinned v0.0.7 installers: [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.0.7/install.ps1) · [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.0.7/install.sh). See [platform requirements, offline installs, source builds and troubleshooting](docs/installation.md)
+Pinned v0.0.8 installers: [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.0.8/install.ps1) · [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.0.8/install.sh). See [platform requirements, offline installs, source builds and troubleshooting](docs/installation.md)
 
 ## Quick start
 
-Check for `onetool 0.0.7`, sign in through your browser and start an isolated session:
+Check for `onetool 0.0.8`, sign in through your browser and start an isolated session:
 
 ```sh
 onetool --version
@@ -99,7 +99,9 @@ Exclude sensitive files with `.onetoolignore` **before** starting. Filters canno
 | [Security and privacy](SECURITY.md) | Data sent to OpenAI, local storage and private reporting |
 | [Contributing](CONTRIBUTING.md) | Development setup, tests and pull requests |
 
-**Long tasks in v0.0.7:** Coding prompts no longer stop at 96 turns by default. Set `--turns N` to cap usage per prompt. Use `/history` to inspect recent tool calls or `--tool-details off` to hide automatic previews. Disposable `run` is unchanged.
+**New in v0.0.8:** Close older OneTool processes before upgrading. Run [concurrent sessions](docs/cli.md#concurrent-sessions) with different names, check verification and delivery with `/status`, and compare task and session tokens with `/usage`.
+
+**Long tasks:** Coding prompts have no default turn limit. Set `--turns N` to cap usage per prompt. Use `/history` to inspect recent tool calls or `--tool-details off` to hide automatic previews. Disposable `run` is unchanged.
 
 **Planning and verification.** In four-tool sessions, start a question with `Read-only:` to restrict the agent to search and file reads. `/plan` shows the saved goal, steps, remaining checks and pause reason. OneTool checks supported Rust and Python projects in disposable offline copies, compares bug fixes and refactors with a baseline, and can request up to two repair rounds. Use `/verify` to rerun selected checks or `/verify COMMAND` for a separate check on the saved snapshot. `doctor` reports likely offline gaps without running project code.
 

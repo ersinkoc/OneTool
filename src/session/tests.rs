@@ -403,12 +403,13 @@ fn repl_commands_stay_local() -> Result<()> {
     use super::repl::{Event, command};
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();
-    for input in ["", "/help", "/sessions", "/status"] {
+    for input in ["", "/help", "/sessions", "/status", "/usage"] {
         assert!(command(input, root, None)?.is_none());
     }
     for input in [
         "/last",
         "/last arg",
+        "/usage arg",
         "/resume ../demo",
         "/tasks",
         "/typo",

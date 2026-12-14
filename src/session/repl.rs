@@ -17,6 +17,7 @@ const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /changes       List files changed by the last task
   /diff [PATH]   Preview the last task's edits (may show private text)
   /status        Show task outcome, model, sync mode, context and task counts
+  /usage         Show reported tokens for the current or last task and the session
   /history [N]   Recent tool inputs, or input and result N (newest first; may be private)
   /output list   List recent Bash exit codes, newest first
   /output [N]    Preview result N (default 1, newest; may be private)
@@ -121,6 +122,19 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
         ("/last", "") => session
             .context("no completed answer yet")?
             .print_last(&mut io::stdout())?,
+        ("/usage", "") => match session {
+            None => eprintln!("No task yet. Submit a task to see token usage."),
+            Some(s) => {
+                let task = s.task_usage.as_ref().map_or_else(
+                    || {
+                        "TASK     Unavailable for this checkpoint; starts with the next task."
+                            .into()
+                    },
+                    |usage| usage.line("TASK"),
+                );
+                eprintln!("{task}\n{}", s.usage.line("SESSION"));
+            }
+        },
         ("/status", "") => match session {
             Some(s) => {
                 let model = s.agent.base["model"]

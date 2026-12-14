@@ -214,7 +214,7 @@ mod tests {
         let bash = progress::accent("bash");
         assert!(index.contains(&format!("/history 1  |  {bash}  echo 12")));
         assert!(index.contains(&format!("/history 10  |  {bash}  echo 3")));
-        assert!(index.contains("Older results: /history 11 through 12"));
+        assert!(index.contains("Older results: /history 11 through /history 12"));
         assert!(!index.contains("/history 11  |"));
         assert!(!index.contains("result-"));
         let oldest = render("12")?;

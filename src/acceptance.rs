@@ -72,6 +72,9 @@ async fn serve(
             let event = if reply.is_null() {
                 // A finished item isn't a finished response. Never run this script.
                 json!({"type":"response.output_item.done", "item":bash("partial", "echo partial > unexpected.txt")})
+            } else if reply["type"] == "response.completed" {
+                // Preserve explicit usage or its absence in accounting fixtures.
+                reply.clone()
             } else {
                 json!({"type":"response.completed","response":{"status":"completed","output":[reply],
                     "usage":{"input_tokens":1234,"input_tokens_details":{"cached_tokens":512},"output_tokens":42}}})

@@ -204,6 +204,8 @@ struct Session {
     compactions: u64,
     #[serde(default)]
     usage: crate::stats::Usage,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    task_usage: Option<crate::stats::Usage>,
     #[serde(default)]
     task_stats: crate::stats::Task,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -246,6 +248,7 @@ impl Session {
             completed: 0,
             compactions: 0,
             usage: Default::default(),
+            task_usage: Some(Default::default()),
             task_stats: Default::default(),
             plan: None,
         })
@@ -303,6 +306,7 @@ impl Session {
                 .push_back(vec![json!({"role":"user","content":prompt})]);
             self.active = Some(prompt);
             self.task_stats = Default::default();
+            self.task_usage = Some(Default::default());
             self.review = if let Some(workspace) = &mut self.workspace {
                 workspace.begin(&mut self.project)?;
                 None
@@ -373,7 +377,8 @@ impl Session {
                 respond(&request).await
             })
             .await?;
-            self.usage.record(&response.usage);
+            self.usage
+                .record_response(self.task_usage.as_mut(), &response.usage);
             let step = self.agent.accept(response.items)?;
             if details && let Some(input) = activity::input(&step) {
                 eprintln!("  IN     {input}");

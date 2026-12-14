@@ -71,9 +71,8 @@ fn inclusive_read_boundaries() {
 
 #[test]
 fn literal_and_patch_limits_count_utf8_bytes() {
-    let search = |query: &str| {
-        FileCall::parse("search", &json!({"query":query}).to_string()).is_ok()
-    };
+    let search =
+        |query: &str| FileCall::parse("search", &json!({"query":query}).to_string()).is_ok();
     assert!(search(&"é".repeat(256)));
     assert!(!search(&format!("{}x", "é".repeat(256))));
     for query in ["", "a\nb", "a\rb", "a\0b"] {
