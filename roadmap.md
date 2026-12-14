@@ -156,12 +156,14 @@ The other ten attempts were controls, not checkable tasks. Read-only inspection 
 
 **Released scope:** [v0.0.8](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.8) includes concurrent sessions (§8.4), task and session usage (§5.3), separate verification, sync and delivery states and safer recovery (§5.4). The contributor benchmarks in §§5.2 and 5.5 establish scripted baselines, not a speedup over v0.0.7.
 
-**Carried forward to v0.0.9:** The unchecked items in §5.3 and §§8.1–8.3 still need implementation or comparative evidence. They remain open so the tested recovery and reporting changes can ship independently. Resolve them before context optimization.
+**Carried forward to v0.0.9:** §8.1 is verified in source, not part of v0.0.8. The unchecked items in §5.3 and §§8.2–8.3 still need implementation or comparative evidence before context optimization.
 
 ### 8.1 Intent and permissions
 
-- [ ] Separate inferred intent, allowed writes and task complexity in [routing](src/session/workflow.rs). Enforce explicit read-only requests before heuristics. Neither punctuation nor a suggested plan grants write permission.
-- [ ] Add paired Turkish and English cases for analysis, polite bug fixes, features and test requests. Route “Tüm sistemi tekrar tara ve bana anlamlı iyileştirme fikirleri ver” to inspection. Assert no sandbox or host edits and no extra planning call.
+- [x] Separate inferred intent, allowed writes and milestone checks in [routing](src/session/workflow/routing.rs). Check read-only constraints across the prompt before interpreting the first line. Neither punctuation nor a suggested plan grants write permission. [Paired routing tests](src/session/workflow/tests.rs#L5) cover English and Turkish analysis, polite fixes, features, tests and saved modes.
+- [x] Route “Tüm sistemi tekrar tara ve bana anlamlı iyileştirme fikirleri ver” to inspection. [Inspection cases](src/acceptance/workflow/quality.rs#L199) reject Bash and patches without sandbox or host edits. [Repair and verification cases](src/acceptance/workflow/quality.rs#L162) allow requested fixes but discard test writes. Each case checks the exact request count to exclude extra planning calls.
+
+**Evidence (v0.0.9 source):** `cargo test --locked -j 1 --bin onetool bilingual_routing -- --test-threads=1` passed 3/3 tests on Windows with a loopback model and offline Linux Docker. The full serial suite passed 99 binary tests and one integration test.
 
 ### 8.2 Verification evidence
 

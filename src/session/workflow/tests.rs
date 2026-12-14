@@ -2,6 +2,122 @@ use super::*;
 use crate::session::activity;
 
 #[test]
+fn bilingual_routing_respects_the_request_not_its_punctuation() -> Result<()> {
+    for (mode, english, turkish) in [
+        (
+            Mode::Bug,
+            "Could you please fix this bug?",
+            "Bu hatayı düzeltebilir misin?",
+        ),
+        (
+            Mode::Feature,
+            "Can you add CSV export?",
+            "CSV desteği ekler misin?",
+        ),
+        (
+            Mode::Verify,
+            "Would you run the tests?",
+            "Testleri çalıştırır mısın?",
+        ),
+        (Mode::Inspect, "Analyze the project", "Projeyi analiz et"),
+        (Mode::Inspect, "Check a file", "Bir dosyayı incele"),
+        (
+            Mode::Inspect,
+            "Create a plan to fix it",
+            "Plan: hatayı düzelt",
+        ),
+        (
+            Mode::Inspect,
+            "Write an implementation plan",
+            "Bir uygulama planı yaz",
+        ),
+        (
+            Mode::Inspect,
+            "Add a feature\nConstraints: no file changes",
+            "Özellik ekle\nKısıt: dosyalara yazma",
+        ),
+        (Mode::Feature, "Add a test", "Test ekle"),
+        (
+            Mode::Inspect,
+            "Proposed plan: fix this",
+            "Plan taslağı: hatayı düzelt",
+        ),
+        (
+            Mode::Inspect,
+            "Fix this\nDon't make any changes",
+            "Hatayı düzelt\nDosyalara yazma",
+        ),
+        (
+            Mode::Inspect,
+            "Check the project\nAdd tests",
+            "Projeyi tara\nTest ekle",
+        ),
+        (Mode::Feature, "Implement the plan", "Planı uygula"),
+        (
+            Mode::Inspect,
+            "Can you fix it without making changes?",
+            "Dosyalara dokunmadan düzeltir misin?",
+        ),
+        (
+            Mode::Inspect,
+            "How can I fix this bug?",
+            "Bu hatayı nasıl düzeltebilirim?",
+        ),
+        (
+            Mode::Inspect,
+            "Suggest a plan to add CSV export",
+            "CSV eklemek için plan öner",
+        ),
+        (
+            Mode::Inspect,
+            "Review this proposed plan: fix the bug",
+            "Önerilen plan: hatayı düzelt",
+        ),
+        (
+            Mode::Inspect,
+            "Edit: fix it, but don't change any files",
+            "Edit: düzelt ama dosyalara dokunma",
+        ),
+        (
+            Mode::Inspect,
+            "Read-only: fix this bug",
+            "SALT OKUNUR: hatayı düzelt",
+        ),
+        (
+            Mode::Inspect,
+            "Can you explain how to add a feature?",
+            "Özellik eklemeyi açıklar mısın?",
+        ),
+        (Mode::Inspect, "Don't fix this yet", "Bu hatayı düzeltme"),
+        (Mode::Inspect, "???", "..."),
+        (
+            Mode::Edit,
+            "Edit: update the title",
+            "Edit: başlığı güncelle",
+        ),
+    ] {
+        for goal in [english, turkish] {
+            let plan = Plan::new(goal, &Project::default());
+            assert_eq!(plan.mode, mode, "{goal}");
+            let saved = serde_json::to_vec(&plan)?;
+            let restored: Plan = serde_json::from_slice(&saved)?;
+            assert_eq!(restored.mode, mode);
+            let bash = Step::Bash {
+                id: "id".into(),
+                command: "true".into(),
+            };
+            assert_eq!(restored.rejected(&bash).is_some(), mode == Mode::Inspect);
+            assert_eq!(restored.disposable_bash(), mode == Mode::Verify);
+            assert_eq!(
+                restored.phase == Phase::Baseline,
+                matches!(mode, Mode::Bug | Mode::Feature)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn verification_requires_each_suite_on_the_final_snapshot() {
     let mut plan = Plan::new("Run tests", &Project::default());
     plan.suites = vec![Suite::Cargo, Suite::Unittest];

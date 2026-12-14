@@ -13,12 +13,15 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod routing;
+use routing::Access;
+
 const MAX_REPAIRS: u8 = 2;
 const REPAIR_CALLS: u8 = 8;
 const REPAIR_SECONDS: u64 = 600;
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Copy, Debug)]
-pub(super) enum Mode {
+enum Mode {
     Inspect,
     Edit,
     Bug,
@@ -27,79 +30,6 @@ pub(super) enum Mode {
 }
 
 impl Mode {
-    fn select(task: &str) -> Self {
-        let text = task.trim().to_lowercase();
-        let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
-        if has(&[
-            "read-only",
-            "read only",
-            "do not edit",
-            "don't edit",
-            "no changes",
-            "without editing",
-            "do not modify",
-            "don't modify",
-            "do not change",
-            "without changing",
-            "değiştirme",
-            "salt okunur",
-        ]) {
-            return Self::Inspect;
-        }
-        let task = text.strip_prefix("please ").unwrap_or(&text);
-        let starts = |words: &[&str]| words.iter().any(|w| task.starts_with(w));
-        if starts(&["edit:"]) {
-            return Self::Edit;
-        }
-        if task.contains('?')
-            || starts(&[
-                "what ",
-                "why ",
-                "where ",
-                "how ",
-                "explain",
-                "inspect",
-                "review",
-                "analyze",
-                "analyse",
-                "describe",
-                "summarize",
-                "list ",
-                "show ",
-                "find ",
-                "read ",
-                "audit ",
-                "question:",
-            ])
-            || has(&["incele", "açıkla"])
-        {
-            return Self::Inspect;
-        }
-        if starts(&["fix ", "debug ", "repair "]) || has(&["bug fix", "and fix", "hatayı düzelt"])
-        {
-            return Self::Bug;
-        }
-        if starts(&[
-            "verify",
-            "test ",
-            "run tests",
-            "run the tests",
-            "run cargo test",
-            "check that",
-            "validate ",
-            "test et",
-            "doğrula",
-        ]) {
-            return Self::Verify;
-        }
-        if starts(&["implement ", "refactor ", "add ", "build ", "create "])
-            || has(&["feature", "refactor"])
-        {
-            return Self::Feature;
-        }
-        Self::Edit
-    }
-
     fn name(self) -> &'static str {
         match self {
             Self::Inspect => "inspection",
@@ -113,7 +43,7 @@ impl Mode {
     fn steps(self) -> &'static str {
         match self {
             Self::Inspect => {
-                "1. Locate evidence with search/read_file. 2. Explain findings without edits. Acceptance: cite evidence and leave files unchanged. Bash and patches are blocked."
+                "1. Locate evidence with search/read_file. 2. Explain findings without edits. If a change request is unclear, ask the user to clarify with Edit:. Acceptance: cite evidence and leave files unchanged. Bash and patches are blocked."
             }
             Self::Edit => {
                 "1. Inspect relevant files. 2. Make focused changes. 3. Check and repair. Acceptance: requested behavior and passing checks on the final snapshot."
@@ -145,7 +75,7 @@ enum Phase {
 #[derive(Serialize, Deserialize)]
 pub(super) struct Plan {
     goal: String,
-    pub mode: Mode,
+    mode: Mode,
     phase: Phase,
     pub pause: Option<String>,
     milestone: u32,
@@ -170,11 +100,11 @@ fn now() -> u64 {
 impl Plan {
     fn new(goal: &str, project: &Project) -> Self {
         let mode = Mode::select(goal);
-        let phase = match mode {
-            Mode::Inspect => Phase::Inspect,
-            Mode::Bug | Mode::Feature => Phase::Baseline,
-            Mode::Verify => Phase::Verify,
-            Mode::Edit => Phase::Work,
+        let phase = match mode.access() {
+            Access::ReadOnly => Phase::Inspect,
+            Access::Workspace if mode.needs_milestones() => Phase::Baseline,
+            Access::Disposable => Phase::Verify,
+            Access::Workspace => Phase::Work,
         };
         Self {
             goal: goal.into(),
@@ -210,13 +140,17 @@ impl Plan {
         text
     }
 
+    pub(super) fn disposable_bash(&self) -> bool {
+        self.mode.access() == Access::Disposable
+    }
+
     pub(super) fn rejected(&self, step: &Step) -> Option<ToolResult> {
         let denied = match step {
-            Step::Bash { .. } => self.mode == Mode::Inspect,
+            Step::Bash { .. } => self.mode.access() == Access::ReadOnly,
             Step::File {
                 action: FileCall::ApplyPatch(_),
                 ..
-            } => matches!(self.mode, Mode::Inspect | Mode::Verify),
+            } => self.mode.access() != Access::Workspace,
             _ => false,
         };
         denied.then(|| ToolResult {
@@ -239,7 +173,7 @@ impl Plan {
         self.milestone = self.milestone.saturating_add(1);
         // Run a newly written regression before the next model turn can fix
         // the bug. Keep the final evidence only while this snapshot is current.
-        self.phase = if matches!(self.mode, Mode::Bug | Mode::Feature) {
+        self.phase = if self.mode.needs_milestones() {
             Phase::Milestone
         } else {
             Phase::Verify
@@ -535,7 +469,7 @@ impl Session {
             .context("missing check evidence")?;
         let prior = !new_failure(failed);
         let fresh = !plan.attempted.contains(&hash);
-        if plan.mode != Mode::Verify
+        if plan.mode.access() == Access::Workspace
             && failed.outcome.repairable()
             && (!prior || plan.mode == Mode::Bug)
             && fresh

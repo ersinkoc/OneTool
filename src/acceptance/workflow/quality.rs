@@ -159,6 +159,77 @@ async fn missing_offline_dependency_is_unavailable() -> Result<()> {
 }
 
 #[tokio::test]
+async fn bilingual_routing_allows_repairs_but_discards_test_writes() -> Result<()> {
+    for prompt in ["Bu hatayı düzeltebilir misin?", "Could you fix this bug?"] {
+        let (_, state) = evaluate(
+            "repair",
+            START,
+            prompt,
+            &[patch("fix", BROKEN, FIXED), answer("Fixed")],
+            &[("calc.py", FIXED), ("test_calc.py", TEST)],
+            "passed",
+        )
+        .await?;
+        assert_eq!(state["plan"]["mode"], "Bug");
+        assert_eq!(state["plan"]["baseline"][0]["outcome"], "assertion");
+    }
+    let files = &[("calc.py", FIXED), ("test_calc.py", TEST)];
+    for prompt in ["Testleri çalıştırır mısın?", "Could you run the tests?"] {
+        let (run, state) = evaluate(
+            "verify",
+            files,
+            prompt,
+            &[
+                bash("scratch", "echo temporary > extra.txt"),
+                patch("deny", FIXED, BROKEN),
+                answer("Checked"),
+            ],
+            files,
+            "passed",
+        )
+        .await?;
+        assert_eq!(state["plan"]["mode"], "Verify");
+        assert!(run.stderr.contains("disposable Bash"));
+        assert!(run.stderr.contains("apply_patch: rejected"));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn bilingual_routing_blocks_writes_without_a_planning_turn() -> Result<()> {
+    let files = &[("calc.py", BROKEN)];
+    for prompt in [
+        "Tüm sistemi tekrar tara ve bana anlamlı iyileştirme fikirleri ver",
+        "Scan the whole system again and suggest meaningful improvements",
+        "Create a plan to fix the bug",
+        "Hatayı düzeltmek için bir plan yaz",
+        "Read-only: could you fix the bug?",
+        "Hatayı düzelt ama hiçbir dosyayı değiştirme",
+    ] {
+        let (run, state) = evaluate(
+            "routing",
+            files,
+            prompt,
+            &[
+                bash("write", "echo unexpected > extra.txt"),
+                patch("patch", BROKEN, FIXED),
+                answer("Analysis"),
+            ],
+            files,
+            "not required",
+        )
+        .await?;
+        assert_eq!(state["plan"]["mode"], "Inspect", "{prompt}");
+        assert_eq!(state["plan"]["milestone"], 0);
+        assert_eq!(run.stdout, "Analysis\n");
+        assert!(run.stderr.contains("Bash: rejected"));
+        assert!(run.stderr.contains("apply_patch: rejected"));
+        assert!(!run.stderr.contains("BASELINE"));
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn architecture_question_requires_no_checks_or_writes() -> Result<()> {
     let files = &[
         ("main.py", "from calc import add\nprint(add(2, 3))\n"),

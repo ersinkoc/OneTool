@@ -4,6 +4,8 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Four-tool sessions recognize common English and Turkish requests for repairs, features and tests. Requests for a plan and ambiguous prompts default to inspection. Explicit read-only constraints take precedence. See [workflow selection](docs/cli.md#planning-and-verification).
+
 ## [0.0.8](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.8) — 2026-12-14
 
 **Correctness & Measurement.** Close all older OneTool processes before upgrading. Existing checkpoints retain session totals; per-task usage starts with the next new prompt. Verification still does not gate automatic sync. Use `--isolated` to prevent write-back.

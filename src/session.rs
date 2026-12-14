@@ -398,7 +398,7 @@ impl Session {
                     } else if self
                         .plan
                         .as_ref()
-                        .is_some_and(|p| p.mode == workflow::Mode::Verify)
+                        .is_some_and(workflow::Plan::disposable_bash)
                     {
                         progress::watch(
                             &format!("Turn {turn} | disposable Bash"),

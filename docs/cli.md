@@ -91,7 +91,9 @@ These are local controls, not tools for the model. Enter paths with spaces **wit
 
 ## Planning and verification
 
-Four-tool sessions choose a workflow from the prompt without a planning request. The `PLAN` line shows that choice. Prompt recognition is heuristic: use `Read-only:` when writes must be blocked. Use `Edit:` for an ambiguous change request. Older Bash-only sessions and `run` keep their original behavior.
+Four-tool sessions choose a workflow from the prompt without a planning request. The `PLAN` line shows that choice. Older Bash-only sessions and `run` keep their original behavior.
+
+**Source build:** Put the request on the first line. Unrecognized requests and requests for a plan default to inspection. `Could you fix this bug?` and `Bu hatayı düzeltebilir misin?` request a repair, despite the question mark. `Run the tests` and `Testleri çalıştır` request verification, not edits. Recognition is heuristic: use `Read-only:` to block writes or `Edit:` to request a change explicitly. Read-only constraints anywhere in the prompt take precedence over `Edit:`. Resuming a saved plan keeps its original mode.
 
 - **Inspection** (questions and reviews): the engine rejects Bash and patches. Search and file reads remain available. **Verification** (`Verify this project`) rejects patches and discards Bash writes.
 - **Edits** check changed projects before delivering an answer. **Bug fixes, features and refactors** also check the starting project and changed milestones. Ask for a regression test before the fix to capture a failing result. A matching baseline failure is reported separately; bug repair can target it.

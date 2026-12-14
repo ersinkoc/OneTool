@@ -666,7 +666,7 @@ async fn coding_workflow() -> Result<()> {
     assert_eq!(edited.stdout, "Added API\n");
     let stalled = invoke(
         root,
-        &["--name", "stalled", "--isolated", "Check a file"],
+        &["--name", "stalled", "--isolated", "Create dist/test"],
         "",
         &[
             bash("prepare", "mkdir dist && echo keep > dist/test"),
