@@ -197,6 +197,9 @@ struct Session {
     // The final answer is already in agent.turns. Only persist its delivery status.
     #[serde(default)]
     answer_pending: bool,
+    // Only the reason for a pending sync is not already in the checkpoint.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    sync_conflict: bool,
     completed: u64,
     compactions: u64,
     #[serde(default)]
@@ -239,6 +242,7 @@ impl Session {
             active: Some(goal),
             pending: queue,
             answer_pending: false,
+            sync_conflict: false,
             completed: 0,
             compactions: 0,
             usage: Default::default(),
@@ -384,7 +388,7 @@ impl Session {
                 }
                 Step::Bash { id, command } => {
                     let result = if let Some(rejection) = denied {
-                        eprintln!("Bash: rejected (read-only task)");
+                        eprintln!("{} (read-only task)", progress::accent("Bash: rejected"));
                         rejection
                     } else if self
                         .plan
@@ -424,9 +428,10 @@ impl Session {
                         .await
                         .context("sandbox file operation failed; last checkpoint retained")?
                     };
+                    let status = if result.success { "ok" } else { "rejected" };
                     eprintln!(
-                        "{label}: {} | {} B",
-                        if result.success { "ok" } else { "rejected" },
+                        "{} | {} B",
+                        progress::accent(&format!("{label}: {status}")),
                         result.output.len()
                     );
                     (id, key, label, result)
@@ -517,9 +522,29 @@ impl Session {
                 .context("cannot lock workspace publication; checkpoint retained")?;
             eprintln!("Sync: checking workspace changes");
             let filename = format!("before-{}.json", self.completed);
-            self.review = workspace.publish(&self.project, |before| write_json(dir, &filename, before))
+            let result =
+                workspace.publish(&self.project, |before| write_json(dir, &filename, before));
+            drop(_publishing);
+            if let Err(error) = &result {
+                let conflict = error.is::<crate::project::sync::Conflict>();
+                if self.sync_conflict != conflict {
+                    self.sync_conflict = conflict;
+                    // Do not commit any newly enqueued prompts on a failed retry.
+                    if Self::load(dir)
+                        .and_then(|mut saved| {
+                            saved.sync_conflict = conflict;
+                            saved.save(dir)
+                        })
+                        .is_err()
+                    {
+                        eprintln!("Could not save sync status; prior checkpoint retained");
+                    }
+                }
+            }
+            self.review = result
                 .context("sync paused; checkpoint retained. Preserve conflicting local files and merge an exported copy separately")?
                 .map(Review::Baseline);
+            self.sync_conflict = false;
             true
         } else {
             false
@@ -543,7 +568,7 @@ impl Session {
             );
         }
         self.task_stats.report("answered", &self.usage);
-        self.report_outcome("delivered")?;
+        self.report_outcome()?;
         Ok(())
     }
 
@@ -584,7 +609,7 @@ impl Session {
                     "paused"
                 };
                 self.task_stats.report(status, &self.usage);
-                self.report_outcome(status)?;
+                self.report_outcome()?;
                 return Err(error);
             }
             progress.finish();
@@ -717,6 +742,7 @@ pub async fn run(
             session
                 .task_stats
                 .report("delivery pending", &session.usage);
+            session.report_outcome()?;
             return Err(error.context(recovery(&name)));
         }
         if session.agent.budget.is_none()

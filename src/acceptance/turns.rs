@@ -78,6 +78,25 @@ async fn concurrent_sessions_share_account_not_checkpoints() -> Result<()> {
     Ok(())
 }
 
+// Measure only the starting project, never the isolated account or test logs.
+// All timing/v1 fixtures start flat, including any host-only ignore file.
+pub(super) fn scenario(root: &Path, task: &str) -> Result<()> {
+    let mut files = 0;
+    let mut bytes = 0;
+    for entry in fs::read_dir(root.join("project Ω"))? {
+        let meta = entry?.metadata()?;
+        ensure!(meta.is_file(), "expected a flat timing fixture");
+        files += 1;
+        bytes += meta.len();
+    }
+    let data = json!({
+        "fixture": "timing/v1", "task": task, "image": crate::shell::DEV_IMAGE,
+        "project_files": files, "project_bytes": bytes,
+    });
+    eprintln!("TIMING {data}");
+    Ok(())
+}
+
 #[tokio::test]
 async fn default_reaches_answer_after_96_completed_exchanges() -> Result<()> {
     let tmp = fixture()?;
@@ -92,6 +111,7 @@ async fn default_reaches_answer_after_96_completed_exchanges() -> Result<()> {
         })
         .collect();
     replies.push(answer("Done"));
+    scenario(tmp.path(), "long")?;
     let started = std::time::Instant::now();
     let run = invoke(
         tmp.path(),

@@ -1,4 +1,6 @@
 //! The coding contract extends the existing shell namespace, never the host API.
+#[cfg(test)]
+mod tests;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

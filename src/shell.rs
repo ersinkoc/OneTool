@@ -376,13 +376,12 @@ impl Shell {
             };
             let ((), (out, stdout_bytes), (err, stderr_bytes), status) =
                 tokio::try_join!(send, capture(stdout), capture(stderr), child.wait())?;
-            let outcome = if status.success() { "passed" } else { "failed" };
             let code = status
                 .code()
                 .map_or_else(|| "signal".to_owned(), |v| v.to_string());
-            let mark = if status.success() { "OK" } else { "FAIL" };
             crate::progress::detail(format_args!(
-                "{mark:<9}Bash: {outcome} (exit {code})\n         stdout: {}  |  stderr: {}",
+                "{} (exit {code})\n         stdout: {}  |  stderr: {}",
+                crate::progress::bash_status(status.success()),
                 stream_size(stdout_bytes),
                 stream_size(stderr_bytes)
             ));

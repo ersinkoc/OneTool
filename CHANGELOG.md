@@ -7,9 +7,11 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 ### Added
 
 - Run [multiple coding sessions](docs/cli.md#concurrent-sessions-source-build) with one sign-in. Each session name has one active owner. If edits conflict, sync pauses and keeps the checkpoint. Close older OneTool versions before using this feature.
+- `/status` now shows the saved task phase, verification, publication and answer delivery separately. Failed sync retries also report these states.
 
 ### Fixed
 
+- Verification requires a pass from each required suite on the same snapshot. Duplicate passes cannot replace a missing suite.
 - [Resuming after a delivery failure](docs/workspace.md#conflicts-and-recovery) no longer retries a completed, checkpointed sync or treats later edits as conflicts with it.
 
 ## [0.0.7](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.7) — 2026-12-13

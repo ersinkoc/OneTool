@@ -253,6 +253,12 @@ impl Plan {
         }
     }
 
+    fn passed(&self, suite: Suite, hash: &str) -> bool {
+        self.checks.iter().any(|e| {
+            e.snapshot == hash && e.check == suite.reason() && e.outcome == Outcome::Passed
+        })
+    }
+
     fn status(&self, hash: &str) -> &'static str {
         if self.mode == Mode::Inspect {
             return "not required";
@@ -269,12 +275,14 @@ impl Plan {
         if self.checks.iter().any(|e| e.outcome.repairable()) {
             return "failed";
         }
+        // Count required suites, not successful commands. A duplicate result
+        // cannot stand in for another suite, even on the same snapshot.
         let passed = self
-            .checks
+            .suites
             .iter()
-            .filter(|e| e.outcome == Outcome::Passed)
+            .filter(|suite| self.passed(**suite, hash))
             .count();
-        if passed == self.suites.len() {
+        if passed == self.suites.len() && self.checks.len() == passed {
             "passed"
         } else if passed > 0 {
             "partial"
@@ -314,9 +322,7 @@ impl Plan {
         }
         let hash = verify::digest(project)?;
         for suite in &self.suites {
-            let met = self.checks.iter().any(|e| {
-                e.snapshot == hash && e.check == suite.reason() && e.outcome == Outcome::Passed
-            });
+            let met = self.passed(*suite, &hash);
             eprintln!("[{}] {}", if met { "x" } else { " " }, suite.reason());
         }
         eprintln!("Suite status: {}", self.status(&hash));
@@ -414,19 +420,34 @@ impl Session {
             .show(&self.project)
     }
 
-    pub(super) fn report_outcome(&self, delivery: &str) -> Result<()> {
-        if let Some(plan) = &self.plan {
-            let publication = match &self.workspace {
-                None => "isolated",
-                Some(w) if w.pending() => "pending",
-                Some(_) => "sync complete",
-            };
-            eprintln!(
-                "TASK     {:?} | verification: {} | publication: {publication} | delivery: {delivery}",
-                plan.phase,
-                plan.status(&verify::digest(&self.project)?)
-            );
-        }
+    // Reconstruct from checkpoint fields rather than saving a second, possibly
+    // stale copy of the report. Older sessions may have no verification plan.
+    pub(super) fn outcome(&self) -> Result<String> {
+        let (phase, verification) = match &self.plan {
+            Some(plan) => (plan.phase, plan.status(&verify::digest(&self.project)?)),
+            None if self.active.is_some() => (Phase::Work, "unavailable"),
+            None => (Phase::Answered, "unavailable"),
+        };
+        let publication = match &self.workspace {
+            None => "isolated",
+            Some(w) if w.pending() && self.sync_conflict => "conflict",
+            Some(w) if w.pending() => "pending",
+            Some(_) => "sync complete",
+        };
+        let delivery = if self.active.is_some() {
+            "not ready"
+        } else if self.answer_pending {
+            "pending"
+        } else {
+            "delivered"
+        };
+        Ok(format!(
+            "TASK     {phase:?} | verification: {verification} | publication: {publication} | delivery: {delivery}"
+        ))
+    }
+
+    pub(super) fn report_outcome(&self) -> Result<()> {
+        eprintln!("{}", self.outcome()?);
         Ok(())
     }
 
@@ -491,7 +512,14 @@ impl Session {
             return Ok(Some(text));
         }
         let hash = verify::digest(&self.project)?;
-        if matches!(plan.status(&hash), "not run" | "stale") {
+        // A restored checkpoint may have incomplete or duplicate evidence.
+        if plan.checks.iter().any(|e| e.snapshot != hash)
+            || plan.checks.len() != plan.suites.len()
+            || plan
+                .suites
+                .iter()
+                .any(|suite| !plan.checks.iter().any(|e| e.check == suite.reason()))
+        {
             plan.checks =
                 verify::suites(shell, &self.project, limits.command_seconds, &plan.suites).await?;
         }

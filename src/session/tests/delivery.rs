@@ -64,6 +64,10 @@ async fn failed_ack_replays_only_the_answer_after_sync() -> Result<()> {
     fs::write(&file, "later edit")?;
     let mut saved = Session::load(&dir)?;
     assert!(saved.answer_pending);
+    assert_eq!(
+        saved.outcome()?,
+        "TASK     Answered | verification: unavailable | publication: sync complete | delivery: pending"
+    );
     assert_eq!(saved.completed, 1);
     assert!(saved.plan.is_some());
     assert_eq!(
@@ -81,6 +85,10 @@ async fn failed_ack_replays_only_the_answer_after_sync() -> Result<()> {
         .await?;
     let mut acknowledged = Session::load(&dir)?;
     assert_eq!(serde_json::to_value(&acknowledged)?, expected);
+    assert_eq!(
+        acknowledged.outcome()?,
+        "TASK     Answered | verification: unavailable | publication: sync complete | delivery: delivered"
+    );
     acknowledged.publish(&dir, &mut replay).await?;
     assert_eq!(replay, out.output);
     assert_eq!(fs::read_to_string(&file)?, "later edit");

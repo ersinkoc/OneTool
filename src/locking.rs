@@ -31,3 +31,36 @@ pub async fn acquire(path: &Path) -> Result<File> {
     .await
     .context("timed out waiting for another OneTool process")?
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn waiting_can_be_cancelled_and_retried_without_truncating() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("session.lock");
+        std::fs::write(&path, "existing")?;
+        let owner = acquire(&path).await?;
+        assert!(
+            timeout(Duration::from_millis(50), acquire(&path))
+                .await
+                .is_err()
+        );
+        drop(owner);
+        drop(timeout(Duration::from_secs(2), acquire(&path)).await??);
+        assert_eq!(std::fs::read_to_string(path)?, "existing");
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn missing_parent_is_not_created() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let parent = dir.path().join("missing");
+        let err = acquire(&parent.join("session.lock")).await.unwrap_err();
+        let cause = err.downcast_ref::<std::io::Error>().unwrap();
+        assert_eq!(cause.kind(), std::io::ErrorKind::NotFound);
+        assert!(!parent.exists());
+        Ok(())
+    }
+}

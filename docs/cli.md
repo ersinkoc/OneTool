@@ -76,7 +76,7 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 | `/verify [COMMAND]` | Rerun selected suites or run one Bash check against a disposable copy of the saved snapshot. |
 | `/changes` | List the last task’s net sandbox changes (`A` added, `M` modified, `D` removed) without file contents. |
 | `/diff [PATH]` | Preview changed lines on stderr. Use `/diff src/main.rs` to focus on one exact project-relative path. May display private text. |
-| `/status` | Show model, sync mode, task counts, compactions and the local context meter. |
+| `/status` | Show model, sync mode, task counts, compactions and the local context meter. The source build also shows the saved task outcome without a model call or checkpoint write. |
 | `/history [N]` | List the 10 most recent retained tool inputs, or preview input and output for one exchange (`/history 1` is newest). Includes all four tools. Local only; indices shift and compaction can remove older exchanges. |
 | `/output list` | List the 10 most recent retained Bash results by exit code, without printing scripts or output. |
 | `/output [N]` | Preview a retained Bash result on stderr. `/output` shows the newest; `/output 2` shows the previous one. Numbers shift as commands run. Previews may show private project data. |

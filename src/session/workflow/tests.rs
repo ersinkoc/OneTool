@@ -2,6 +2,39 @@ use super::*;
 use crate::session::activity;
 
 #[test]
+fn verification_requires_each_suite_on_the_final_snapshot() {
+    let mut plan = Plan::new("Run tests", &Project::default());
+    plan.suites = vec![Suite::Cargo, Suite::Unittest];
+    let pass = |name: &str| Evidence {
+        snapshot: "current".into(),
+        check: name.into(),
+        outcome: Outcome::Passed,
+        diagnostic: String::new(),
+    };
+    plan.manual = Some(pass("cargo build"));
+    assert_eq!(plan.status("current"), "not run");
+    plan.checks = vec![pass(Suite::Cargo.reason()), pass(Suite::Cargo.reason())];
+    assert_eq!(plan.status("current"), "partial");
+    plan.checks[1] = pass("cargo build");
+    assert_eq!(plan.status("current"), "partial");
+    plan.checks[1] = pass(Suite::Unittest.reason());
+    assert_eq!(plan.status("current"), "passed");
+    plan.checks[1].snapshot = "older".into();
+    assert_eq!(plan.status("current"), "stale");
+    plan.checks[1].snapshot = "current".into();
+    plan.checks[1].outcome = Outcome::Assertion;
+    assert_eq!(plan.status("current"), "failed");
+    plan.checks[1].outcome = Outcome::Dependency;
+    assert_eq!(plan.status("current"), "partial");
+    plan.checks[0].outcome = Outcome::Skipped;
+    assert_eq!(plan.status("current"), "unavailable");
+    plan.checks[0].snapshot = "older".into();
+    assert_eq!(plan.status("current"), "stale");
+    plan.mode = Mode::Inspect;
+    assert_eq!(plan.status("current"), "not required");
+}
+
+#[test]
 fn stale_pass_does_not_survive_content_or_mode_change() -> Result<()> {
     let before: Project = serde_json::from_value(json!({"x":["YQ==",false]}))?;
     let mut plan = Plan::new("Edit x", &before);

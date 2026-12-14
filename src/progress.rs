@@ -112,6 +112,15 @@ pub fn accent(text: &str) -> String {
     }
 }
 
+pub fn bash_status(success: bool) -> String {
+    let (mark, outcome) = if success {
+        ("OK", "passed")
+    } else {
+        ("FAIL", "failed")
+    };
+    accent(&format!("{mark:<9}Bash: {outcome}"))
+}
+
 // Keep the changing area short enough for a split pane. Erase it before
 // printing a permanent detail, including retries, or when Ctrl+C drops watch.
 const CLEAR: &str = "\r              \r";
@@ -150,7 +159,7 @@ pub async fn watch<T>(label: &str, work: impl Future<Output = Result<T>>) -> Res
     let live = interactive();
     let line = WaitLine(live);
     if live {
-        eprintln!("  {}  {label}", accent(">"));
+        eprintln!("  {}  {}", accent(">"), accent(label));
     }
     eprint!("{}", waiting(label, 0, live));
     tokio::pin!(work);
@@ -161,7 +170,7 @@ pub async fn watch<T>(label: &str, work: impl Future<Output = Result<T>>) -> Res
                 drop(line);
                 if live {
                     let mark = if result.is_ok() { "done" } else { "failed" };
-                    eprintln!("       {mark} in {:.1}s", started.elapsed().as_secs_f64());
+                    eprintln!("       {} in {:.1}s", accent(mark), started.elapsed().as_secs_f64());
                 } else {
                     eprintln!("{label}: {status} | elapsed {:.1}s", started.elapsed().as_secs_f64());
                 }

@@ -436,6 +436,18 @@ impl Scan {
     }
 }
 
+// Preserve the diagnostic through anyhow contexts without parsing path text.
+#[derive(Debug)]
+pub(crate) struct Conflict(String);
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "sync conflict: {}", self.0)
+    }
+}
+
+impl std::error::Error for Conflict {}
+
 struct Change<'a> {
     path: &'a str,
     original: Option<&'a String>,
@@ -480,14 +492,12 @@ impl Change<'_> {
                 ensure!(
                     self.original == Some(&STANDARD.encode(actual))
                         && !meta.permissions().readonly(),
-                    "sync conflict: {} changed or is read-only",
-                    self.path
+                    Conflict(format!("{} changed or is read-only", self.path))
                 );
             } else {
                 ensure!(
                     self.original.is_none(),
-                    "sync conflict: {} disappeared",
-                    self.path
+                    Conflict(format!("{} disappeared", self.path))
                 );
             }
         }

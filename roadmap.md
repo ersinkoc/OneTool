@@ -36,10 +36,48 @@ Measure whether a task achieved the requested result, then explain its cost. Com
 
 ### 5.2 Repeatable benchmarks
 
-- [ ] Turn the existing [acceptance scenarios](src/acceptance.rs) into a repeatable comparison: inspect a project, fix a failing build, resume after a stream interruption, handle a sync conflict and process a long task.
-- [ ] Report revision, platform, Rust and Docker versions, image digest, build profile, project size, cache state and sample count. Separate first-run setup from warm runs.
-- [ ] Emit a machine-readable result per scenario. Include failures, not just successful times. Report median and tail latency only with sufficient samples.
-- [ ] Compare the same workloads before and after each optimization. Set regression budgets from measured variance, not a single workstation run.
+- [x] Run five account-free [acceptance scenarios](tests/quality.ps1) serially against a scripted loopback model and offline Docker. Each row below links its test.
+- [x] Record revision and dirty state, test binary hash, platform, Rust and Docker versions, build profile, sample count and cache state. Include the pinned image and [starting host files and bytes](src/acceptance/turns.rs#L83) per scenario.
+- [x] Emit JSON Lines for the environment, each attempt (including failures) and a warm summary. The [runner](tests/quality.ps1#L33) retains failed timings, reports failure counts and exits unsuccessfully if any check fails. Median requires five samples; nearest-rank p95 requires 20.
+- [x] [Compare identical workloads](tests/compare-timing.ps1) before and after each optimization. Derive a separate median limit per scenario from repeated baseline runs, never from candidate timings. [Boundary and rejection tests](tests/compare-timing.tests.ps1)
+
+**v0.0.8 development baseline (`timing/v1`).** Run `pwsh -NoProfile -File ./tests/quality.ps1 -Suite timing` from the repository root with PowerShell 7.3+, Cargo, Git and Linux Docker. The runner builds once outside the timer. `scenario_ms` measures the entire test process, including setup, CLI invocations, retries, assertions and cleanup. Do not compare it with §5.5's `cli_ms`. Round 0 is separate, not a cold image pull. Each round uses fresh projects and containers.
+
+Windows 11 (`tr-TR`), Rust 1.99.1 test profile, Docker 29.10.1 linux/amd64, local [coding image](src/shell.rs#L17), working tree based on `f50586b`, binary SHA-256 prefix `46f2349aa0bf`. All 30 attempts passed. Five warm samples per case are insufficient for p95 or a regression budget.
+
+| Scenario | Starting files / B | First ms | Warm median ms (range) |
+|---|---:|---:|---:|
+| [Inspect and reopen the plan](src/acceptance/workflow.rs#L297) | 1 / 9 | 1,023 | 1,035 (1,006–1,183) |
+| [Repair a Rust compiler error and pass the original test](src/acceptance/workflow.rs#L439) | 2 / 165 | 3,498 | 3,485 (3,323–3,577) |
+| [Interrupt the stream, reject a replay and resume](src/acceptance.rs#L392) | 1 / 12 | 10,176 | 10,273 (9,561–10,590) |
+| [Retry a sync conflict and review delivery](src/acceptance/workflow.rs#L4) | 1 / 6 | 1,583 | 1,428 (1,370–1,583) |
+| [Finish on turn 97](src/acceptance/turns.rs#L101) | 0 / 0 | 1,431 | 1,433 (1,325–1,663) |
+
+**v0.0.8 regression budgets.** Before an optimization, run the first block in PowerShell 7.3+ from the repository root. Keep the reports and the test harness unchanged. After the change, run the second block on the same host with the same Docker resources and load. Use a fresh directory for each comparison.
+
+```powershell
+$dir = New-Item -ItemType Directory -Path ".temp_files/timing-$([guid]::NewGuid())"
+$before = 1..4 | ForEach-Object { Join-Path $dir.FullName "before$_.jsonl" }
+foreach ($path in $before) { & ./tests/quality.ps1 -Suite timing > $path }
+```
+
+```powershell
+$after = Join-Path $dir.FullName 'after.jsonl'
+& ./tests/quality.ps1 -Suite timing > $after
+& ./tests/compare-timing.ps1 -Baseline $before -Candidate $after
+```
+
+The comparator requires at least four distinct successful baseline batches of the same binary and a separate candidate batch. It rejects incomplete runs, changed workloads and mismatched environment metadata. Exclude round 0 in every batch. For each task, pool the warm baseline timings and compute `ceil(median + 3 × 1.4826 × MAD)` in milliseconds. MAD is the median absolute deviation from that median. This limits the influence of occasional slow starts. A candidate median above any limit fails after printing the JSON comparison. These are local screening limits, not guarantees across machines.
+
+**Calibration check:** 150/150 attempts passed in five fresh batches on the Windows setup above (PowerShell 7.7, Docker 4 CPUs, workload hash prefix `42cbc125fbfc`). Four batches supplied 20 warm observations per task. The fifth used the same binary and contributed five independent holdout timings per task. This checks repeatability, not an optimization speedup. `pwsh -NoProfile -File ./tests/compare-timing.tests.ps1` also checked a changed candidate binary, exact-limit acceptance, rejection 1 ms over budget and invalid reports.
+
+| Scenario | Baseline median ms | MAD ms | Limit ms | Holdout median ms |
+|---|---:|---:|---:|---:|
+| Inspection | 1,037 | 43.5 | 1,231 | 992 |
+| Build repair | 3,520 | 88.5 | 3,914 | 3,403 |
+| Stream recovery | 10,244.5 | 308 | 11,615 | 10,122 |
+| Sync conflict | 1,456.5 | 60.5 | 1,726 | 1,419 |
+| Turn 97 | 1,467 | 38.5 | 1,639 | 1,441 |
 
 ### 5.3 Timing, usage and outcomes
 
@@ -51,18 +89,33 @@ Measure whether a task achieved the requested result, then explain its cost. Com
 
 ### 5.4 Task outcomes and verification evidence
 
-- [ ] Report task progress, verification, publication and answer delivery independently, without a model call to classify the outcome. A completed answer can have unavailable checks, a publication conflict and a pending acknowledgement. Preserve automatic sync and at-least-once delivery.
-- [ ] Derive verification from required checks on the final snapshot. Distinguish passed, partial, failed, unavailable, not run and not required. Invalidate prior passes after edits; a build cannot substitute for a requested test.
+- [x] Report task phase, verification, publication and answer delivery independently in `TASK` and `/status`. An answered task can have unavailable checks, a sync conflict and pending delivery. Keep automatic sync and at-least-once delivery. [CLI conflict and retry test](src/acceptance/workflow.rs#L4)
+- [x] Match each required suite to the final snapshot. Distinguish passed, partial, failed, unavailable, not run and not required. Reject stale evidence after edits; duplicate passes and manual builds cannot replace a missing test suite. [Suite identity and snapshot tests](src/session/workflow/tests.rs#L5)
 - [x] After a sync conflict, retry publication of the saved answer before advancing the queue. Do not rerun the completed prompt. [Conflict and queue recovery test](src/session/tests.rs#L569)
 - [x] If writing the answer to stdout fails, deliver the saved answer on resume without another model call. Once acknowledged, do not print it again on resume. [Output failure and replay test](src/session/tests.rs#L721)
 - [x] Checkpoint successful sync before printing. If stdout succeeds but saving the acknowledgement fails, resume only delivery. Preserve the saved task state, verification evidence and usage without repeating model work or touching later host edits. [Failed acknowledgement and repeated resume](src/session/tests/delivery.rs#L26): 35 fixture tokens before and after replay, zero additional model calls.
-- [ ] Preserve the full four-state report across retry and resume once the independent reporting fields above are available.
+- [x] Reconstruct all four states on resume. A failed sync retry retains the conflict and pending answer. A successful retry updates publication and delivery without another model call. [Conflict, recovery and read-only `/status`](src/acceptance/workflow.rs#L4) · [Pending vs. acknowledged delivery](src/session/tests/delivery.rs#L26)
 
 ### 5.5 Task quality baseline
 
-- [ ] Start with three account-free fixtures: repair a broken calculator and pass an independent regression test, report an offline dependency as unavailable, and answer an architecture question with verification not required and no writes to project files.
-- [ ] Specify each fixture's starting snapshot, prompt, permitted changes, independent checks, budget and expected outcome. Compare sandbox and host files, not just the final answer. Add a negative case where a passing test precedes a later edit.
-- [ ] Record the [quality metrics](#quality-metrics) alongside the timing baseline. Keep scripted responses separate from opt-in live evaluations; record fixture revision, model identifier and settings for live trials.
+- [x] Run three account-free CLI tasks: [calculator repair with held-out checks](src/acceptance/workflow/quality.rs#L113), [missing offline dependency](src/acceptance/workflow/quality.rs#L143) and [read-only architecture question](src/acceptance/workflow/quality.rs#L162).
+- [x] Specify starting files, prompts, permitted changes, checks, turn budgets and outcomes. Compare the [saved sandbox and host](src/acceptance/workflow/quality.rs#L10) independently with expected files. Reject an earlier pass after a [later edit breaks the calculator](src/acceptance/workflow/quality.rs#L201).
+- [x] Pair [quality metrics](#quality-metrics) with repeatable §5.2 CLI timings for these four cases. The [scripted runner](tests/quality.ps1) records every attempt, including failures. Keep opt-in live trials separate and record fixture revision, model identifier and settings for each. No live model was used here.
+
+**v0.0.8 development baseline (`quality/v1`).** From the repository root, run `pwsh -NoProfile -File ./tests/quality.ps1` (PowerShell 7.3+, Cargo, Git and Linux Docker). Stdout is JSON Lines: environment, four attempts per round and a warm summary. Round 0 measures the first run with the pinned image already present. The next five rounds use fresh projects and containers on the same engine. CLI time includes startup through sync and exit, excluding compilation and independent post-run checks. The runner reports a median from five timings and nearest-rank p95 only from 20 (`-Samples 20`).
+
+Windows 11, Rust 1.99.1 test profile, Docker 29.10.1 linux/amd64, working tree based on `f50586b`, test binary SHA-256 prefix `35b6111310b8`. All 24 tests matched expectations. Counts and final checkpoint sizes are per attempt; checkpoint size is not cumulative bytes written.
+
+| Task | Verification | Calls / tools / repairs | Synthetic in / out / cached | First ms | Warm median ms (range) | Checkpoint B |
+|---|---|---:|---:|---:|---:|---:|
+| Calculator | Passed | 2 / 1 / 0 | 2,468 / 84 / 1,024 | 2,840 | 2,953 (2,789–3,687) | 5,337 |
+| Offline dependency | Unavailable | 1 / 0 / 0 | 1,234 / 42 / 512 | 826 | 883 (858–1,177) | 5,229 |
+| Architecture | Not required | 4 / 3 / 0 | 4,936 / 168 / 2,048 | 804 | 900 (887–996) | 4,933 |
+| Later edit (negative control) | Failed as expected | 4 / 2 / 1 | 4,936 / 168 / 2,048 | 4,108 | 4,373 (4,178–5,238) | 7,398 |
+
+**Warm results:** 5/10 checkable attempts verified. All five calculator fixes passed on the first attempt; five unavailable dependency checks stayed in the denominator. The 19,140 synthetic input and output tokens across both tasks yield 3,828 per verified success, not a billing estimate. Cached tokens are a subset. The ratio is unavailable if usage is incomplete or no attempt verifies.
+
+The other ten attempts were controls, not checkable tasks. Read-only inspection rejected ten attempted writes with no project changes. All five later edits invalidated the earlier pass; five unsuccessful repairs produced zero false passes. Automatic sync still published the failing edits to temporary projects. Broader workloads and phase timings remain in §§5.2–5.3.
 
 **Exit criteria:** Reproduce the baseline without an account, explain elapsed time and reconcile usage after retry and resume. Demonstrate all three expected outcomes, zero false passes and zero unrequested project writes in the read-only fixture. Resume committed work without repeating a completed model task.
 

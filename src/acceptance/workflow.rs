@@ -1,6 +1,54 @@
 use super::{turns::fixture, *};
 
 #[tokio::test]
+async fn task_status_survives_conflict_retry_and_local_review() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let file = root.join("project Ω/note.txt");
+    fs::write(&file, "before")?;
+    turns::scenario(root, "conflict")?;
+    let paused = invoke(
+        root,
+        &["--name", "report", "--turns", "1", "Edit note.txt"],
+        "",
+        &[bash("edit", "printf after > note.txt")],
+        false,
+    )
+    .await?;
+    assert!(
+        paused.stderr.contains("delivery: not ready"),
+        "{}",
+        paused.stderr
+    );
+    fs::write(&file, "editor")?;
+    let checkpoint = root.join(".onetool/sessions/session-report/state.json");
+    let resume = ["--resume", "report"];
+    let conflict =
+        "TASK     Answered | verification: unavailable | publication: conflict | delivery: pending";
+    for replies in [vec![answer("done")], vec![]] {
+        let failed = invoke(root, &resume, "", &replies, false).await?;
+        assert!(failed.stderr.contains(conflict), "{}", failed.stderr);
+        assert!(failed.stdout.is_empty());
+        assert_eq!(fs::read_to_string(&file)?, "editor");
+        let saved: Value = serde_json::from_slice(&fs::read(&checkpoint)?)?;
+        assert_eq!(saved["sync_conflict"], true);
+        assert_eq!(saved["usage"]["reported"], 2);
+    }
+    fs::write(&file, "before")?;
+    let recovered = invoke(root, &resume, "", &[], true).await?;
+    let delivered = "TASK     Answered | verification: unavailable | publication: sync complete | delivery: delivered";
+    assert!(recovered.stderr.contains(delivered), "{}", recovered.stderr);
+    assert_eq!(recovered.stdout, "done\n");
+    assert_eq!(fs::read_to_string(&file)?, "after");
+    let before = fs::read(&checkpoint)?;
+    let status = invoke(root, &resume, "/status\n/exit\n", &[], true).await?;
+    assert!(status.stderr.contains(delivered), "{}", status.stderr);
+    assert!(status.stdout.is_empty());
+    assert_eq!(fs::read(&checkpoint)?, before);
+    Ok(())
+}
+
+#[tokio::test]
 async fn refactor_distinguishes_existing_failures_and_tracks_milestones() -> Result<()> {
     let tmp = fixture()?;
     let root = tmp.path();
@@ -251,6 +299,7 @@ async fn inspection_rejects_writes_and_plan_survives_reload() -> Result<()> {
     let root = tmp.path();
     let file = root.join("project Ω/value.py");
     fs::write(&file, "value = 1")?;
+    turns::scenario(root, "inspect")?;
     let run = invoke(
         root,
         &["--name", "inspect", "What is the value?"],
@@ -385,3 +434,53 @@ async fn repair_survives_interruption_and_rechecks_snapshot() -> Result<()> {
     assert_eq!(fs::read_to_string(host.join("value.py"))?, "host edit");
     Ok(())
 }
+
+#[tokio::test]
+async fn repair_failing_rust_build() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let host = root.join("project Ω");
+    let manifest =
+        "[package]\nname = 'sample'\nversion = '0.1.0'\nedition = '2021'\n[lib]\npath = 'lib.rs'\n";
+    let broken =
+        "pub fn value() -> u32 { missing }\n#[test] fn check() { assert_eq!(value(), 42); }\n";
+    fs::write(host.join("Cargo.toml"), manifest)?;
+    fs::write(host.join("lib.rs"), broken)?;
+    turns::scenario(root, "build")?;
+    let run = invoke(
+        root,
+        &[
+            "--name",
+            "build",
+            "--turns",
+            "2",
+            "Fix the Rust compilation error in value(). Keep the test intact.",
+        ],
+        "",
+        &[
+            file_call(
+                "fix",
+                "apply_patch",
+                json!({"path":"lib.rs", "old_text":"missing", "new_text":"42"}),
+            ),
+            answer("Fixed"),
+        ],
+        true,
+    )
+    .await?;
+    let (_, after_error) = run
+        .stderr
+        .split_once("VERIFY   failed: compilation")
+        .context("expected a compiler error before the patch")?;
+    assert!(after_error.contains("VERIFY   passed"));
+    assert!(after_error.contains("verification: passed | publication: sync complete"));
+    assert_eq!(run.stdout, "Fixed\n");
+    assert_eq!(fs::read_to_string(host.join("Cargo.toml"))?, manifest);
+    assert_eq!(
+        fs::read_to_string(host.join("lib.rs"))?,
+        broken.replace("missing", "42")
+    );
+    Ok(())
+}
+
+mod quality;

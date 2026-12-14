@@ -18,6 +18,18 @@ cargo test --locked --workspace --all-targets --all-features -j 1 -- --test-thre
 
 Run expensive jobs one at a time. Tests use local model fixtures, not a live ChatGPT account. The full suite also runs the normal executable’s `doctor` command.
 
+### Rust line coverage
+
+With the same Docker prerequisites as the full suite, run:
+
+```sh
+rustup component add llvm-tools-preview
+cargo install cargo-llvm-cov --locked
+sh tests/coverage.sh
+```
+
+The check lists missing lines and fails if any instrumented Rust line on the current platform is uncovered. The Cargo workspace does not include `website/`. This is a target, not a measured result. The installer scripts are not Rust and need the separate native checks below.
+
 ### Focused acceptance tests
 
 Run `cargo test --locked -j 1 acceptance::turns:: -- --test-threads=1 --nocapture` to measure a 97-turn loopback task and check capped resume. The timing includes CLI startup, Docker and local checkpoint writes. Fixture usage is synthetic; it does not measure live inference costs.

@@ -390,15 +390,11 @@ async fn local_review_uses_last_task_not_live_files() -> Result<()> {
 
 #[tokio::test]
 async fn four_tools_share_sandbox_and_resume_once() -> Result<()> {
-    let tmp = tempfile::tempdir()?;
+    let tmp = turns::fixture()?;
     let root = tmp.path();
     let host = root.join("project Ω");
-    let account = root.join(".onetool");
-    fs::create_dir(&host)?;
-    fs::create_dir(&account)?;
-    fs::write(account.join("session.json"), json!({"host":"demo","client":"fixture","subject":"demo",
-        "grant":{"access":"local-only","refresh":"local-only","scope":"chatgpt.tokens.use.direct","expires":u64::MAX}}).to_string())?;
     fs::write(host.join(".onetoolignore"), "ignored.txt\n")?;
+    turns::scenario(root, "stream")?;
     let path = "src/Ω test.py";
     let read = |id| {
         file_call(

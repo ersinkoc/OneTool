@@ -26,6 +26,10 @@ impl Details {
     }
 }
 
+fn bash_input(command: &str) -> String {
+    format!("{}  {}", progress::accent("bash"), snippet(command, 112))
+}
+
 fn file_input(action: &FileCall) -> String {
     let args = match action {
         FileCall::ReadFile(a) => {
@@ -39,13 +43,13 @@ fn file_input(action: &FileCall) -> String {
             snippet(&a.new_text, 32)
         ),
     };
-    format!("{}  {args}", action.name())
+    format!("{}  {args}", progress::accent(action.name()))
 }
 
 pub(super) fn input(step: &Step) -> Option<String> {
     match step {
         Step::Answer(_) => None,
-        Step::Bash { command, .. } => Some(format!("bash  {}", snippet(command, 112))),
+        Step::Bash { command, .. } => Some(bash_input(command)),
         Step::File { action, .. } => Some(file_input(action)),
     }
 }
@@ -92,7 +96,7 @@ fn saved_input(call: &Value) -> Option<String> {
     let raw = call["arguments"].as_str()?;
     if name == "bash" {
         let args: Value = serde_json::from_str(raw).ok()?;
-        return Some(format!("bash  {}", snippet(args["command"].as_str()?, 112)));
+        return Some(bash_input(args["command"].as_str()?));
     }
     Some(file_input(&FileCall::parse(name, raw).ok()?))
 }
@@ -134,4 +138,91 @@ pub(super) fn history(session: Option<&Session>, arg: &str, out: &mut impl Write
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn stream_previews_keep_diagnostics_visible() {
+        assert_eq!(output("Bash", "exit\nstdout:\n \nstderr:\n"), "(no output)");
+        let streams = format!("exit\nstdout:\n{}\nstderr:\nerror\n", "é".repeat(81));
+        assert_eq!(
+            output("Bash", &streams),
+            format!("stdout: {}...  |  stderr: error", "é".repeat(80))
+        );
+        assert_eq!(output("Bash", "incomplete"), "incomplete");
+        assert_eq!(output("search", ""), "(empty)");
+        assert_eq!(output("search", "a\nb"), "a↵b");
+    }
+
+    #[test]
+    fn saved_inputs_use_the_same_preview_as_live_calls() -> Result<()> {
+        for (name, args, preview) in [
+            (
+                "read_file",
+                json!({"path":"a","start_line":1,"end_line":2}),
+                "read_file  a:1-2",
+            ),
+            ("search", json!({"query":"a"}), "search  a"),
+            (
+                "apply_patch",
+                json!({"path":"a","old_text":"x","new_text":"y"}),
+                "apply_patch  a  |  x -> y",
+            ),
+        ] {
+            let raw = args.to_string();
+            let step = Step::File {
+                id: "id".into(),
+                action: FileCall::parse(name, &raw)?,
+            };
+            let saved = json!({"name":name,"arguments":raw});
+            let expected = preview.replacen(name, &progress::accent(name), 1);
+            assert_eq!(input(&step), Some(expected));
+            assert_eq!(saved_input(&saved), input(&step));
+        }
+        assert!(input(&Step::Answer("done".into())).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn history_only_numbers_matched_pairs_and_limits_the_index() -> Result<()> {
+        let mut session = Session::new("demo".into(), None, ["task".into()].into())?;
+        let mut out = Vec::new();
+        history(None, "", &mut out)?;
+        assert!(String::from_utf8(out)?.contains("No tool results"));
+        for i in 1..=12 {
+            let id = i.to_string();
+            let args = json!({"command":format!("echo {i}")}).to_string();
+            session.agent.turns.push_back(vec![
+                json!({"type":"function_call","call_id":id,"name":"bash","arguments":args}),
+                json!({"type":"function_call_output","call_id":id,"output":format!("result-{i}")}),
+            ]);
+        }
+        session.agent.turns.push_back(vec![
+            json!({"type":"function_call","call_id":"a"}),
+            json!({"type":"function_call_output","call_id":"b","output":"unmatched"}),
+        ]);
+        let render = |arg: &str| -> Result<String> {
+            let mut out = Vec::new();
+            history(Some(&session), arg, &mut out)?;
+            Ok(String::from_utf8(out)?)
+        };
+        let index = render("")?;
+        let bash = progress::accent("bash");
+        assert!(index.contains(&format!("/history 1  |  {bash}  echo 12")));
+        assert!(index.contains(&format!("/history 10  |  {bash}  echo 3")));
+        assert!(index.contains("Older results: /history 11 through 12"));
+        assert!(!index.contains("/history 11  |"));
+        assert!(!index.contains("result-"));
+        let oldest = render("12")?;
+        assert!(oldest.contains(&format!("{bash}  echo 1")));
+        assert!(oldest.contains("result-1"));
+        for invalid in ["0", "-1", "abc", "13"] {
+            assert!(render(invalid).is_err());
+        }
+        Ok(())
+    }
 }
