@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install a versioned Linux or macOS release on the current user PATH without sudo.
 set -eu
-version=0.0.8
+version=0.0.9
 base="https://github.com/ersinkoc/OneTool/releases/download/v$version"
 
 die() { printf 'OneTool: %s\n' "$*" >&2; exit 1; }

@@ -13,6 +13,10 @@ const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /resume NAME   Switch to a checkpoint and continue unfinished tasks
   /last          Print the last completed answer again
   /plan          Show saved workflow, criteria and checks
+  /checks        Review required and manual checks (commands may be private)
+  /context       Inspect budget and sourced notes (may show private text)
+  /compact       Summarize older history with the model (uses session tokens)
+  /map [WORDS]   Rank saved paths by task or keywords (paths may be private)
   /verify [CMD]  Run offline checks or a Bash command on a disposable snapshot copy
   /changes       List files changed by the last task
   /diff [PATH]   Preview the last task's edits (may show private text)
@@ -26,7 +30,7 @@ const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /exit          Leave the session (also EOF)
 Use // to send a prompt starting with /. Paths may contain spaces; omit quotes.";
 
-pub(super) fn welcome(cwd: &Path, sync: bool) {
+pub(super) fn welcome(cwd: &Path, sync: bool, policy: super::Policy) {
     let title = crate::progress::accent("OneTool");
     eprintln!(
         "\n{title}  {}  |  Offline Docker",
@@ -34,18 +38,22 @@ pub(super) fn welcome(cwd: &Path, sync: bool) {
     );
     if sync {
         eprintln!("PROJECT  {}", crate::progress::path_label(cwd));
-        eprintln!(
-            "SYNC     Eligible edits apply after each answer.\n         Use --isolated for no host changes."
-        );
+        if policy.automatic() {
+            eprintln!(
+                "SYNC     Eligible edits apply after each answer.\n         Use --isolated for no host changes."
+            );
+        } else {
+            eprintln!("SYNC     --publish {}", policy.name());
+        }
     } else {
         eprintln!("PROJECT  Isolated  |  /export saves a copy");
     }
     eprintln!("\n/status   /history   /output list   /help   /exit\n");
 }
 
-fn context(session: &Session) -> Result<String> {
+fn context(session: &Session, budget: Option<usize>) -> Result<String> {
     let used = serde_json::to_vec(&session.agent.assembled()?)?.len();
-    Ok(crate::progress::context(used, session.agent.budget))
+    Ok(crate::progress::context(used, budget))
 }
 
 fn show_output(session: Option<&Session>, arg: &str, out: &mut impl Write) -> Result<()> {
@@ -101,11 +109,22 @@ fn show_output(session: Option<&Session>, arg: &str, out: &mut impl Write) -> Re
 pub(super) enum Event {
     Tasks(VecDeque<String>),
     Verify(String),
+    Compact,
     Resume(String, Box<Session>, fs::File),
     Exit,
 }
 
+#[cfg(test)]
 pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Result<Option<Event>> {
+    dispatch(line, root, session, None)
+}
+
+fn dispatch(
+    line: &str,
+    root: &Path,
+    session: Option<&Session>,
+    budget: Option<usize>,
+) -> Result<Option<Event>> {
     let line = line.trim();
     let (cmd, arg) = line
         .split_once(char::is_whitespace)
@@ -115,6 +134,44 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
         ("/exit" | "/quit", "") => return Ok(Some(Event::Exit)),
         ("/help", "") => eprintln!("{HELP}"),
         ("/plan", "") => session.context("No task yet.")?.show_plan()?,
+        ("/checks", "") => session.context("No task yet.")?.show_checks()?,
+        ("/map", words) => {
+            let s = session.context("No snapshot yet. Submit a task first.")?;
+            let query = if words.is_empty() {
+                s.active
+                    .as_deref()
+                    .or_else(|| s.plan.as_ref().map(|plan| plan.goal.as_str()))
+                    .unwrap_or_default()
+            } else {
+                words
+            };
+            eprint!("{}", s.project.project_map(query)?);
+        }
+        ("/context", "") => {
+            let s = session.context("No task yet.")?;
+            let used = serde_json::to_vec(&s.agent.assembled()?)?.len();
+            let limit = budget.map_or_else(|| "unknown budget".into(), |n| format!("{n} bytes"));
+            eprintln!(
+                "CONTEXT  {used} bytes / {limit} | {} retained groups | {} compactions",
+                s.agent.turns.len(),
+                s.compactions
+            );
+            if let Some(facts) = &s.structured {
+                facts.show();
+            }
+        }
+        ("/compact", "") => {
+            let saved = session.context("No task yet.")?;
+            ensure!(
+                saved.agent.coding_tools(),
+                "/compact requires a four-tool session"
+            );
+            if saved.agent.turns.len() <= super::compact::KEEP_RECENT {
+                eprintln!("COMPACT  Nothing to compact; keeping the two newest groups.");
+            } else {
+                return Ok(Some(Event::Compact));
+            }
+        }
         ("/verify", command) => {
             session.context("No snapshot yet. Submit a task first.")?;
             return Ok(Some(Event::Verify(command.to_owned())));
@@ -147,6 +204,9 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
                     "isolated"
                 };
                 eprintln!("SESSION  {model}  |  {mode}  |  Offline Docker");
+                if !s.policy.automatic() {
+                    eprintln!("SYNC     --publish {}", s.policy.name());
+                }
                 let names = if s.agent.coding_tools() {
                     "bash  read_file  search  apply_patch"
                 } else {
@@ -161,7 +221,7 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
                 );
                 s.report_outcome()?;
                 eprintln!("{}", s.usage.summary());
-                eprintln!("{}", context(s)?);
+                eprintln!("{}", context(s, budget)?);
             }
             None => eprintln!(
                 "SESSION  New  |  no checkpoint yet\nMODEL    Selected on the first task\nTASKS    Answered: 0  |  Queued: 0"
@@ -169,10 +229,14 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
         },
         ("/changes", "") | ("/diff", _) => {
             let saved = session.context("No task yet. Send a task before reviewing changes.")?;
+            let preview = (cmd == "/diff").then_some(arg);
+            if saved.held {
+                eprint!("{}", saved.pending_preview(preview)?);
+                return Ok(None);
+            }
             let review = saved.review.as_ref().context(
                 "No baseline saved for this task. Review is available after the next task.",
             )?;
-            let preview = (cmd == "/diff").then_some(arg);
             eprint!("{}", review.render(&saved.project, preview)?);
         }
         ("/history", arg) => super::activity::history(session, arg, &mut io::stderr())?,
@@ -225,9 +289,32 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
     Ok(None)
 }
 
-pub(super) async fn read(name: &str, root: &Path, session: Option<&Session>) -> Result<Event> {
+pub(super) async fn input_line() -> Result<String> {
+    // Blocking stdin must not prevent Ctrl+C or the session deadline.
+    let (send, recv) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let result = io::stdin()
+            .lock()
+            .take(16387)
+            .read_line(&mut line)
+            .map(|size| (size, line));
+        let _ = send.send(result);
+    });
+    let (size, line) = recv.await??;
+    ensure!(size < 16387, "interactive input exceeds 16384 bytes");
+    Ok(line)
+}
+
+pub(super) async fn read(
+    name: &str,
+    root: &Path,
+    session: Option<&Session>,
+    limits: &super::Limits,
+) -> Result<Event> {
+    let budget = session.map(|s| limits.budget(s.agent.budget));
     if let Some(s) = session {
-        eprintln!("\n{}", context(s)?);
+        eprintln!("\n{}", context(s, budget)?);
     }
     loop {
         if crate::progress::interactive() {
@@ -236,23 +323,11 @@ pub(super) async fn read(name: &str, root: &Path, session: Option<&Session>) -> 
             eprint!("onetool[{name}]> ");
         }
         io::stderr().flush()?;
-        // Blocking stdin must not prevent Ctrl+C or the session deadline.
-        let (send, recv) = tokio::sync::oneshot::channel();
-        std::thread::spawn(move || {
-            let mut line = String::new();
-            let result = io::stdin()
-                .lock()
-                .take(16387)
-                .read_line(&mut line)
-                .map(|size| (size, line));
-            let _ = send.send(result);
-        });
-        let (size, line) = recv.await??;
-        ensure!(size < 16387, "interactive input exceeds 16384 bytes");
-        if size == 0 {
+        let line = input_line().await?;
+        if line.is_empty() {
             return Ok(Event::Exit);
         }
-        match command(&line, root, session) {
+        match dispatch(&line, root, session, budget) {
             Ok(Some(event)) => return Ok(event),
             Ok(None) => (),
             Err(error) => eprintln!("{error:#}"),

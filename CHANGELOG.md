@@ -4,6 +4,30 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.0.9](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.9) - 2026-12-14
+
+**Context Intelligence & Tool Efficiency.** Close older processes before upgrading. Guarded automatic sync remains the default. Do not reopen sessions using restricted publication policies in older versions. Back up session data before downgrading.
+
+### Added
+
+- [`/compact`](docs/cli.md#manual-compaction) summarizes older history on demand in four-tool sessions, keeping the original goal, two newest groups and sourced evidence. Invalid summaries leave the checkpoint usable.
+
+- Four-tool requests [summarize repetitive build and test output](docs/cli.md#verbose-diagnostics) while retaining captured errors, locations, totals and truncation notices.
+
+- Four-tool coding requests [reference identical retained reads](docs/cli.md#repeated-file-reads) without skipping Docker execution or shortening saved history.
+
+- [`/map [WORDS]`](docs/cli.md#project-map) ranks saved project paths by task or keywords and shows likely local Rust and Python module links without calling the model.
+
+- Four-tool checkpoints now keep [structured context](docs/cli.md#structured-context) apart from summaries. `/context` shows sourced requirements, decisions, open questions, changed paths and snapshot-specific check outcomes. Edits and changed imports invalidate old project evidence.
+
+- The task card and `/status` show saved changes, task duration, token usage, session attempts and retries, and a next action. `/checks` reviews saved commands and verification results; `/context` shows local byte usage and budget. Both commands are read-only.
+
+- Synchronized sessions support [`--publish always|verified|ask|never`](docs/cli.md#publish-policies). Automatic guarded sync remains the default. Opt-in restrictions persist across resume and require a policy-aware build.
+
+### Changed
+
+- `/plan` distinguishes new, existing, resolved and unknown test failures. Identical log endings no longer hide regressions, and disappearing tests are not counted as fixes.
+- Verification now reads Cargo and Python unittest summaries instead of treating words in test names or logs as results. `/plan` retains exit codes, command durations, test counts and incomplete-report warnings across resume.
 - Four-tool sessions recognize common English and Turkish requests for repairs, features and tests. Requests for a plan and ambiguous prompts default to inspection. Explicit read-only constraints take precedence. See [workflow selection](docs/cli.md#planning-and-verification).
 
 ## [0.0.8](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.8) — 2026-12-14
@@ -91,7 +115,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 - `onetool models` displays context windows. OneTool uses a local **828,000-token** override for `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6.1-sol`. Other models use catalog values. `--context-kib` is optional.
 - Install into `~/.onetool/bin` instead of `.local/bin`, reject destinations on PATH and print full-path login and help commands. Existing installations are not moved.
-- Expand CLI and installer help and document [installation](README.md#install-v008), [automatic synchronization](README.md#automatic-synchronization) and the [model contract](README.md#model-contract).
+- Expand CLI and installer help and document [installation](https://github.com/ersinkoc/OneTool/blob/v0.0.8/README.md#install-v008), [automatic synchronization](README.md#automatic-synchronization) and the [model contract](README.md#model-contract).
 
 ## [0.0.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.1) — 2026-12-13
 

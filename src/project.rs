@@ -4,6 +4,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::Write, path::Path};
 
+mod map;
 pub mod review;
 pub mod sync;
 
@@ -105,6 +106,28 @@ impl Project {
         }
         changes.removed = before.0.keys().filter(|p| !self.0.contains_key(*p)).count();
         changes
+    }
+
+    /// Net sandbox changes against the saved baseline, never the live host.
+    pub fn changed_paths<'a>(
+        &'a self,
+        before: &'a Self,
+    ) -> impl Iterator<Item = (&'a str, &'static str)> {
+        let writes = self
+            .0
+            .iter()
+            .filter_map(|(path, file)| match before.0.get(path) {
+                None => Some((path.as_str(), "added")),
+                Some(old) if old != file => Some((path.as_str(), "modified")),
+                _ => None,
+            });
+        writes.chain(
+            before
+                .0
+                .keys()
+                .filter(|p| !self.0.contains_key(*p))
+                .map(|p| (p.as_str(), "removed")),
+        )
     }
 
     pub fn matches_selection(&self, paths: &std::collections::BTreeSet<String>) -> bool {

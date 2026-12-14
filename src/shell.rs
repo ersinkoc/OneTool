@@ -24,6 +24,28 @@ pub struct ToolResult {
     pub changed: bool,
 }
 
+// Keep the two bounded streams separate until verification has read the runner report.
+pub(crate) struct CommandOutput {
+    pub status: std::process::ExitStatus,
+    pub duration: Duration,
+    pub stdout: String,
+    pub stderr: String,
+    pub truncated: bool,
+}
+
+impl CommandOutput {
+    pub fn into_tool(self) -> ToolResult {
+        ToolResult {
+            output: format!(
+                "{}\nstdout:\n{}\nstderr:\n{}",
+                self.status, self.stdout, self.stderr
+            ),
+            success: self.status.success(),
+            changed: false,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Shell {
     pub source: Option<PathBuf>,
@@ -199,6 +221,17 @@ impl Shell {
         project: &crate::project::Project,
         seconds: u64,
     ) -> Result<ToolResult> {
+        self.check_output(script, project, seconds)
+            .await
+            .map(CommandOutput::into_tool)
+    }
+
+    pub(crate) async fn check_output(
+        &mut self,
+        script: &str,
+        project: &crate::project::Project,
+        seconds: u64,
+    ) -> Result<CommandOutput> {
         ensure!(
             self.suspended.is_none(),
             "previous check cleanup pending; exit to retry Docker cleanup"
@@ -206,7 +239,7 @@ impl Shell {
         self.suspended = self.container.take();
         let result = async {
             self.restore(project).await?;
-            self.execute(script, seconds).await
+            self.execute_output(script, seconds).await
         }
         .await;
         let cleanup = Self::remove(&mut self.container).await;
@@ -358,6 +391,13 @@ impl Shell {
     }
 
     async fn execute(&mut self, script: &str, seconds: u64) -> Result<ToolResult> {
+        self.execute_output(script, seconds)
+            .await
+            .map(CommandOutput::into_tool)
+    }
+
+    async fn execute_output(&mut self, script: &str, seconds: u64) -> Result<CommandOutput> {
+        let started = std::time::Instant::now();
         let name = self.container.as_deref().context("no sandbox")?;
         let mut child = docker()
             .args(["exec", "-i", name, "bash", "--noprofile", "--norc", "-s"])
@@ -376,6 +416,7 @@ impl Shell {
             };
             let ((), (out, stdout_bytes), (err, stderr_bytes), status) =
                 tokio::try_join!(send, capture(stdout), capture(stderr), child.wait())?;
+            let duration = started.elapsed();
             let code = status
                 .code()
                 .map_or_else(|| "signal".to_owned(), |v| v.to_string());
@@ -385,10 +426,12 @@ impl Shell {
                 stream_size(stdout_bytes),
                 stream_size(stderr_bytes)
             ));
-            Ok(ToolResult {
-                output: format!("{status}\nstdout:\n{out}\nstderr:\n{err}"),
-                success: status.success(),
-                changed: false,
+            Ok(CommandOutput {
+                status,
+                duration,
+                stdout: out,
+                stderr: err,
+                truncated: stdout_bytes > LIMIT as u64 || stderr_bytes > LIMIT as u64,
             })
         })
         .await

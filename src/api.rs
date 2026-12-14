@@ -188,16 +188,37 @@ pub struct Completion {
 }
 
 pub async fn respond(http: &Client, bearer: &str, request: &Value) -> Result<Completion> {
-    send(self::request(http, reqwest::Method::POST, "responses", bearer)?.json(request)).await
+    respond_counted(http, bearer, request, |_| {}).await
+}
+
+pub async fn respond_counted(
+    http: &Client,
+    bearer: &str,
+    request: &Value,
+    on_attempt: impl Fn(bool),
+) -> Result<Completion> {
+    send_counted(
+        self::request(http, reqwest::Method::POST, "responses", bearer)?.json(request),
+        on_attempt,
+    )
+    .await
 }
 
 const MODEL_BUDGET: Duration = Duration::from_secs(600);
 const ATTEMPTS: u32 = 3;
 
+#[cfg(test)]
 async fn send(req: reqwest::RequestBuilder) -> Result<Completion> {
+    send_counted(req, |_| {}).await
+}
+
+async fn send_counted(
+    req: reqwest::RequestBuilder,
+    on_attempt: impl Fn(bool),
+) -> Result<Completion> {
     // Override the shared client's total timeout for Responses only. Its per-read
     // idle timeout still resets on data. All attempts and waits share one deadline.
-    tokio::time::timeout(MODEL_BUDGET, retry(req.timeout(MODEL_BUDGET)))
+    tokio::time::timeout(MODEL_BUDGET, retry(req.timeout(MODEL_BUDGET), on_attempt))
         .await
         .context("transport: model deadline reached (10 minutes including retries)")?
 }
@@ -209,9 +230,11 @@ enum StreamEnd {
     Interrupted(&'static str),
 }
 
-async fn retry(req: reqwest::RequestBuilder) -> Result<Completion> {
+async fn retry(req: reqwest::RequestBuilder, on_attempt: impl Fn(bool)) -> Result<Completion> {
     for attempt in 1..=ATTEMPTS {
-        let response = req.try_clone().context("invalid request")?.send().await;
+        let next = req.try_clone().context("invalid request")?;
+        on_attempt(attempt > 1);
+        let response = next.send().await;
         let (reason, delay) = match response {
             Ok(r) if r.status().is_success() => match stream(r).await? {
                 StreamEnd::Complete(items) => return Ok(items),

@@ -6,6 +6,8 @@
 
 ## Automatic synchronization
 
+The steps below describe the default. [`--publish`](cli.md#publish-policies) can instead hold changes for verification, confirmation or export. Held changes retain the original baseline for conflict detection; they are not a failed sync or a pending answer.
+
 1. Before each new prompt, Rust snapshots eligible files from the directory where you started OneTool, including uncommitted edits. This is not a Git checkout. A paused prompt keeps its original snapshot on resume.
 2. The tools share a private copy in `/work` inside offline Docker. The host project is never mounted. Changes are not visible in your editor during a command.
 3. After the final answer, Rust checks the entire change set against the original bytes and current files. It backs up the starting snapshot, then writes eligible additions and edits via temporary files in the destination directories. Unchanged files are not rewritten. The next prompt picks up edits you make between tasks.

@@ -121,6 +121,60 @@ async fn old_four_tool_edit_without_plan_still_runs_checks() -> Result<()> {
 }
 
 #[tokio::test]
+async fn verification_reports_survive_reload_and_ignore_test_names() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let host = root.join("project Ω");
+    fs::write(
+        host.join("Cargo.toml"),
+        "[package]\nname='reports'\nversion='0.1.0'\nedition='2021'\n[lib]\npath='lib.rs'\n",
+    )?;
+    fs::write(host.join("lib.rs"), "#[test] fn skipped_in_name() {}")?;
+    fs::create_dir(host.join("tests"))?;
+    fs::write(host.join("tests/extra.rs"), "#[test] fn another() {}")?;
+    fs::write(
+        host.join("test_main.py"),
+        "import unittest\nclass Case(unittest.TestCase):\n def test_valid(self): print('skipped [truncated]')\n",
+    )?;
+    let run = invoke(
+        root,
+        &["--name", "reports", "Verify project"],
+        "",
+        &[answer("Checked")],
+        true,
+    )
+    .await?;
+    assert_eq!(run.stdout, "Checked\n", "{}", run.stderr);
+    let path = root.join(".onetool/sessions/session-reports/state.json");
+    let bytes = fs::read(&path)?;
+    let state: Value = serde_json::from_slice(&bytes)?;
+    let checks = state["plan"]["checks"]
+        .as_array()
+        .context("missing checks")?;
+    assert_eq!(checks.len(), 2);
+    for (check, scope, passed) in [(&checks[0], "Cargo", 2), (&checks[1], "Unittest", 1)] {
+        let report = &check["report"];
+        assert_eq!(report["scope"], scope);
+        assert_eq!(report["exit_code"], 0);
+        assert!(report["duration_ms"].as_u64().is_some());
+        assert_eq!(report["complete"], true);
+        assert_eq!(report["counts"]["passed"], passed);
+        assert_eq!(check["outcome"], "passed");
+        assert_eq!(check["diagnostic"], "");
+        assert!(check["snapshot"].is_string());
+    }
+    assert_eq!(checks[0]["snapshot"], checks[1]["snapshot"]);
+    let view = invoke(root, &["--resume", "reports"], "/plan\n/exit\n", &[], true).await?;
+    assert!(
+        view.stderr.contains("2 passed") && view.stderr.contains("1 passed"),
+        "{}",
+        view.stderr
+    );
+    assert_eq!(fs::read(path)?, bytes);
+    Ok(())
+}
+
+#[tokio::test]
 async fn blocked_skipped_and_exhausted_are_not_success() -> Result<()> {
     let tmp = fixture()?;
     let root = tmp.path();
@@ -132,6 +186,11 @@ async fn blocked_skipped_and_exhausted_are_not_success() -> Result<()> {
             "blocked: dependency",
         ),
         ("empty", "# no tests", "skipped"),
+        (
+            "truncated",
+            "import unittest, sys\nclass Case(unittest.TestCase):\n def test_noisy(self): print('x' * 9000, file=sys.stderr)",
+            "skipped",
+        ),
         (
             "skip",
             "import unittest\nclass Case(unittest.TestCase):\n def test_a(self): self.skipTest('later')",
@@ -157,6 +216,18 @@ async fn blocked_skipped_and_exhausted_are_not_success() -> Result<()> {
             check.stdout
         );
         assert!(!check.stderr.contains("VERIFY   passed") && !check.stderr.contains("REPAIR   "));
+        let path = root.join(format!(".onetool/sessions/session-{name}/state.json"));
+        let state: Value = serde_json::from_slice(&fs::read(path)?)?;
+        let report = &state["plan"]["checks"][0]["report"];
+        assert_eq!(report["truncated"], name == "truncated");
+        assert_eq!(report["complete"], name != "truncated");
+        match name {
+            "missing" => assert_eq!(report["exit_code"], 1),
+            "truncated" => assert!(report["counts"].is_null()),
+            "skip" => assert_eq!(report["counts"]["skipped"], 1),
+            "empty" => assert_eq!(report["counts"]["passed"], 0),
+            _ => unreachable!(),
+        }
     }
     let unknown = invoke(
         root,
@@ -483,4 +554,85 @@ async fn repair_failing_rust_build() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn failure_comparison_survives_resume_and_requests_repair_for_a_regression() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let host = root.join("project Ω");
+    fs::write(host.join("value.py"), "number = 1\n")?;
+    fs::write(
+        host.join("test_case.py"),
+        "import unittest, value\nclass Case(unittest.TestCase):\n def test_existing(self): self.fail('existing')\n def test_resolved(self): self.assertEqual(value.number, 2)\n def test_new(self): self.assertEqual(value.number, 1)\n",
+    )?;
+    let run = invoke(
+        root,
+        &["--name", "compare", "Refactor value.py"],
+        "",
+        &[
+            replace("edit", "number = 1", "number = 2"),
+            answer("done"),
+            answer("unchanged"),
+        ],
+        true,
+    )
+    .await?;
+    assert_eq!(run.stderr.matches("REPAIR   ").count(), 1, "{}", run.stderr);
+    assert!(run.stdout.contains("No new snapshot") && !run.stdout.contains("pre-existing"));
+    let path = root.join(".onetool/sessions/session-compare/state.json");
+    let saved = fs::read(&path)?;
+    let view = invoke(root, &["--resume", "compare"], "/plan\n/exit\n", &[], true).await?;
+    assert!(
+        view.stderr
+            .contains("Failures: 1 new, 1 existing, 1 resolved, 0 unknown"),
+        "{}",
+        view.stderr
+    );
+    assert_eq!(fs::read(path)?, saved);
+    Ok(())
+}
+
+#[tokio::test]
+async fn failure_comparison_recognizes_the_same_cargo_target_after_repair() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let host = root.join("project Ω");
+    fs::write(
+        host.join("Cargo.toml"),
+        "[package]\nname='comparison'\nversion='0.1.0'\nedition='2021'\n[lib]\npath='lib.rs'\n",
+    )?;
+    fs::write(
+        host.join("lib.rs"),
+        "fn value() -> u8 { 1 }\n#[test] fn check() { assert_eq!(value(), 2); }\n",
+    )?;
+    let run = invoke(
+        root,
+        &["--name", "rust-compare", "-i", "Fix value()"],
+        "/plan\n/exit\n",
+        &[
+            file_call(
+                "fix",
+                "apply_patch",
+                json!({"path":"lib.rs", "old_text":"{ 1 }", "new_text":"{ 2 }"}),
+            ),
+            answer("Fixed"),
+        ],
+        true,
+    )
+    .await?;
+    assert_eq!(run.stdout, "Fixed\n");
+    assert!(
+        run.stderr
+            .contains("Failures: 0 new, 0 existing, 1 resolved, 0 unknown"),
+        "{}",
+        run.stderr
+    );
+    Ok(())
+}
+
+mod diagnostics;
+mod manual_compact;
+mod publication;
 mod quality;
+mod reads;
+mod results;
+mod structured;

@@ -5,13 +5,15 @@ use std::path::Path;
 
 pub(super) struct Pause<'a> {
     dir: &'a Path,
+    metrics: super::metrics::Metrics,
     reason: Option<&'static str>,
 }
 
 impl<'a> Pause<'a> {
-    pub fn armed(dir: &'a Path) -> Self {
+    pub fn armed(dir: &'a Path, metrics: super::metrics::Metrics) -> Self {
         Self {
             dir,
+            metrics,
             reason: Some("cancelled or deadline reached"),
         }
     }
@@ -41,8 +43,11 @@ impl Drop for Pause<'_> {
         let Some(reason) = self.reason else { return };
         if let Ok(mut saved) = Session::load(self.dir)
             && saved.active.is_some()
+            // Legacy Bash sessions never rewrite a rejected snapshot on pause.
             && let Some(plan) = &mut saved.plan
         {
+            self.metrics.stop();
+            saved.metrics = self.metrics.clone();
             plan.pause = Some(reason.into());
             if saved.save(self.dir).is_err() {
                 eprintln!("Could not record pause reason; prior checkpoint retained");

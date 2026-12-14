@@ -32,6 +32,24 @@ impl Review {
         };
     }
 
+    pub fn counts(&self, current: &Project) -> SnapshotChanges {
+        match self {
+            Self::Baseline(before) => current.changes_since(before),
+            Self::Changes { originals, added } => {
+                let modified = originals
+                    .0
+                    .keys()
+                    .filter(|p| current.0.contains_key(*p))
+                    .count();
+                SnapshotChanges {
+                    added: added.len(),
+                    modified,
+                    removed: originals.0.len() - modified,
+                }
+            }
+        }
+    }
+
     pub fn validate(&self, current: &Project) -> Result<()> {
         match self {
             Self::Baseline(start) => start.validate(),

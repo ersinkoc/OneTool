@@ -13,6 +13,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod results;
 mod routing;
 use routing::Access;
 
@@ -74,7 +75,7 @@ enum Phase {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Plan {
-    goal: String,
+    pub(super) goal: String,
     mode: Mode,
     phase: Phase,
     pub pause: Option<String>,
@@ -193,7 +194,28 @@ impl Plan {
         })
     }
 
-    fn status(&self, hash: &str) -> &'static str {
+    pub(super) fn allows_edits(&self) -> bool {
+        self.mode.access() == Access::Workspace
+    }
+
+    pub(super) fn verified_for_publication(&self, project: &Project, hash: &str) -> bool {
+        let selected = verify::select(project);
+        self.allows_edits()
+            && !selected.is_empty()
+            && selected.len() == self.suites.len()
+            && self.checks.len() == selected.len()
+            && selected.iter().all(|suite| {
+                self.suites.contains(suite)
+                    && self.checks.iter().any(|e| {
+                        e.snapshot == hash
+                            && e.outcome == Outcome::Passed
+                            && e.check == suite.reason()
+                            && e.report.as_ref().is_some_and(|r| r.proves_pass(*suite))
+                    })
+            })
+    }
+
+    pub(super) fn status(&self, hash: &str) -> &'static str {
         if self.mode == Mode::Inspect {
             return "not required";
         }
@@ -261,11 +283,14 @@ impl Plan {
         }
         eprintln!("Suite status: {}", self.status(&hash));
         for e in &self.baseline {
-            eprintln!("Baseline: {}", e.summary());
+            eprintln!("Baseline: {}", e.details());
         }
         for check in self.checks.iter().chain(&self.manual) {
             if check.snapshot == hash {
-                eprintln!("{}", check.summary());
+                eprintln!("{}", check.details());
+                if self.suites.iter().any(|s| s.reason() == check.check) {
+                    eprintln!("  {}", check.compare(&self.baseline).summary());
+                }
             } else {
                 eprintln!("VERIFY   stale (snapshot changed)");
             }
@@ -319,9 +344,18 @@ impl Session {
         }
         if plan.phase == Phase::Baseline {
             eprintln!("BASELINE Checking starting project");
-            let checks =
-                verify::suites(shell, &self.project, limits.command_seconds, &plan.suites).await?;
+            let checks = verify::suites(
+                shell,
+                &self.project,
+                limits.command_seconds,
+                &plan.suites,
+                &plan.baseline,
+            )
+            .await?;
             let plan = self.plan.as_mut().context("missing plan")?;
+            if let Some(facts) = &mut self.structured {
+                facts.checks(self.completed + 1, "baseline", &checks);
+            }
             plan.baseline = checks;
             plan.phase = Phase::Work;
             self.save(dir)?;
@@ -339,8 +373,17 @@ impl Session {
             && plan.phase == Phase::Milestone
         {
             eprintln!("MILESTONE {} | checking saved changes", plan.milestone);
-            plan.checks =
-                verify::suites(shell, &self.project, limits.command_seconds, &plan.suites).await?;
+            plan.checks = verify::suites(
+                shell,
+                &self.project,
+                limits.command_seconds,
+                &plan.suites,
+                &plan.baseline,
+            )
+            .await?;
+            if let Some(facts) = &mut self.structured {
+                facts.checks(self.completed + 1, "required", &plan.checks);
+            }
             plan.phase = Phase::Work;
             self.save(dir)?;
         }
@@ -364,6 +407,7 @@ impl Session {
         };
         let publication = match &self.workspace {
             None => "isolated",
+            Some(_) if self.held => "held",
             Some(w) if w.pending() && self.sync_conflict => "conflict",
             Some(w) if w.pending() => "pending",
             Some(_) => "sync complete",
@@ -378,11 +422,6 @@ impl Session {
         Ok(format!(
             "TASK     {phase:?} | verification: {verification} | publication: {publication} | delivery: {delivery}"
         ))
-    }
-
-    pub(super) fn report_outcome(&self) -> Result<()> {
-        eprintln!("{}", self.outcome()?);
-        Ok(())
     }
 
     pub(super) fn turn_count(&self) -> u64 {
@@ -414,6 +453,10 @@ impl Session {
         self.agent
             .turns
             .push_back(vec![json!({"role":"assistant","content":text})]);
+        if let Some(facts) = &mut self.structured {
+            facts.answer(self.completed + 1, &text);
+        }
+        self.metrics.stop();
         self.active = None;
         self.completed += 1;
         self.answer_pending = true;
@@ -454,20 +497,29 @@ impl Session {
                 .iter()
                 .any(|suite| !plan.checks.iter().any(|e| e.check == suite.reason()))
         {
-            plan.checks =
-                verify::suites(shell, &self.project, limits.command_seconds, &plan.suites).await?;
+            plan.checks = verify::suites(
+                shell,
+                &self.project,
+                limits.command_seconds,
+                &plan.suites,
+                &plan.baseline,
+            )
+            .await?;
+        }
+        if let Some(facts) = &mut self.structured {
+            facts.checks(self.completed + 1, "required", &plan.checks);
         }
         if plan.status(&hash) == "passed" {
             return Ok(Some(text));
         }
-        let new_failure = |e: &Evidence| !plan.baseline.iter().any(|b| b.same_failure(e));
+        let existing = |e: &Evidence| e.compare(&plan.baseline).all_existing();
         let failed = plan
             .checks
             .iter()
             .filter(|e| e.outcome != Outcome::Passed)
-            .min_by_key(|e| (e.outcome.repairable(), !new_failure(e)))
+            .min_by_key(|e| (e.outcome.repairable(), existing(e)))
             .context("missing check evidence")?;
-        let prior = !new_failure(failed);
+        let prior = existing(failed);
         let fresh = !plan.attempted.contains(&hash);
         if plan.mode.access() == Access::Workspace
             && failed.outcome.repairable()
@@ -530,13 +582,32 @@ impl Session {
                 !plan.suites.is_empty(),
                 "VERIFY   skipped: no supported suite; use /verify COMMAND"
             );
-            plan.checks =
-                verify::suites(shell, &self.project, limits.command_seconds, &plan.suites).await?;
+            plan.checks = verify::suites(
+                shell,
+                &self.project,
+                limits.command_seconds,
+                &plan.suites,
+                &plan.baseline,
+            )
+            .await?;
+            if let Some(facts) = &mut self.structured {
+                facts.checks(self.completed, "required", &plan.checks);
+            }
         } else {
-            let check =
-                verify::run(shell, &self.project, limits.command_seconds, None, command).await?;
+            let check = verify::run(
+                shell,
+                &self.project,
+                limits.command_seconds,
+                None,
+                command,
+                &[],
+            )
+            .await?;
             if !check.diagnostic.is_empty() {
                 eprint!("{}", progress::quoted(&check.diagnostic));
+            }
+            if let Some(facts) = &mut self.structured {
+                facts.checks(self.completed, "manual", std::slice::from_ref(&check));
             }
             plan.manual = Some(check);
         }

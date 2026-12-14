@@ -48,6 +48,9 @@ impl Counts {
         assert_eq!(usage["cached"], 512 * self.completed);
         assert_eq!(saved["compactions"], self.compactions);
         assert_eq!(saved["task_stats"]["calls"], self.tool_calls);
+        assert_eq!(saved["metrics"]["attempts"], self.attempts);
+        assert_eq!(saved["metrics"]["retries"], self.retries);
+        assert!(saved["metrics"]["task_ms"].as_u64().is_some());
         Ok(())
     }
 }
@@ -94,9 +97,15 @@ async fn usage_is_local_and_resets_only_the_task() -> Result<()> {
             .remove("task_usage")
             .is_some()
     );
+    assert_eq!(legacy["metrics"]["attempts"], 2);
+    legacy
+        .as_object_mut()
+        .context("checkpoint")?
+        .remove("metrics");
     let bytes = serde_json::to_vec(&legacy)?;
     fs::write(&checkpoint, &bytes)?;
-    let view = invoke(root, &resume, "/usage\n/exit\n", &[], true).await?;
+    let view = invoke(root, &resume, "/usage\n/status\n/exit\n", &[], true).await?;
+    assert!(view.stderr.contains("duration unavailable"));
     assert!(
         view.stderr
             .contains("TASK     Unavailable for this checkpoint")
@@ -112,6 +121,11 @@ async fn usage_is_local_and_resets_only_the_task() -> Result<()> {
     )
     .await?;
     assert!(next.stderr.contains(task) && next.stderr.contains("SESSION  3828 tokens"));
+    assert!(
+        next.stderr
+            .contains("1 attempts, 0 retries (since upgrade)")
+    );
+    assert!(!next.stderr.contains("duration unavailable"));
     Ok(())
 }
 

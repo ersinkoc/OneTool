@@ -1,6 +1,5 @@
 //! Verification is engine evidence, not a model tool or an inference from Bash history.
 use super::{Project, Shell, progress};
-use crate::shell::ToolResult;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -20,7 +19,7 @@ pub(crate) enum Suite {
 }
 
 impl Suite {
-    fn command(self) -> &'static str {
+    pub(super) fn command(self) -> &'static str {
         match self {
             Self::Cargo => "cargo test --offline --workspace",
             Self::Unittest => "python3 -B -m unittest discover",
@@ -85,99 +84,8 @@ impl Outcome {
     }
 }
 
-fn classify(result: &ToolResult, suite: Option<Suite>) -> Outcome {
-    let log = result.output.to_ascii_lowercase();
-    let has = |markers: &[&str]| markers.iter().any(|m| log.contains(m));
-    if has(&[
-        "no matching package named",
-        "failed to get `",
-        "failed to download",
-        "modulenotfounderror",
-        "no module named",
-        "could not resolve dependency",
-        "attempting to make an http request",
-        "failed to load source for dependency",
-    ]) {
-        return Outcome::Dependency;
-    }
-    if has(&[
-        "command not found",
-        "permission denied",
-        "no space left on device",
-        "cannot connect to the docker daemon",
-        "executable file not found",
-        "rustc is not supported",
-        "cannot execute binary file",
-    ]) {
-        return Outcome::Environment;
-    }
-    if !result.success {
-        return if has(&[
-            "could not compile",
-            "error[e",
-            "syntaxerror",
-            "indentationerror",
-            "error: expected",
-        ]) {
-            Outcome::Compilation
-        } else if has(&[
-            "assertionerror",
-            "panicked at",
-            "test result: failed",
-            "failures=",
-            "assertion failed",
-        ]) {
-            Outcome::Assertion
-        } else {
-            Outcome::Failed
-        };
-    }
-    // An empty discovery, ignored suite or incomplete test report is not evidence.
-    if has(&[
-        "skipped",
-        "[truncated]",
-        "test result: failed",
-        "failed (failures=",
-    ]) {
-        return Outcome::Skipped;
-    }
-    let positive = |s: &str| {
-        s.split_whitespace()
-            .next()
-            .is_some_and(|n| n.parse::<u64>().is_ok_and(|n| n > 0))
-    };
-    let passed = match suite {
-        Some(Suite::Cargo) => {
-            let mut ran = false;
-            for row in log
-                .lines()
-                .filter_map(|line| line.strip_prefix("test result: ok. "))
-            {
-                if !row.contains("; 0 ignored;") || !row.contains("; 0 failed;") {
-                    return Outcome::Skipped;
-                }
-                ran |= positive(row);
-            }
-            ran
-        }
-        Some(Suite::Unittest | Suite::TestsDir) => {
-            log.lines()
-                .any(|l| l.strip_prefix("ran ").is_some_and(positive))
-                && log.trim_end().ends_with("\nok")
-        }
-        None => !has(&[
-            "ran 0 tests",
-            "no tests ran",
-            "no tests collected",
-            "0 passed; 0 failed; 0 ignored",
-        ]),
-    };
-    if passed {
-        Outcome::Passed
-    } else {
-        Outcome::Skipped
-    }
-}
+mod report;
+use report::Report;
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Evidence {
@@ -185,27 +93,11 @@ pub(super) struct Evidence {
     pub check: String,
     pub outcome: Outcome,
     pub diagnostic: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<Report>,
 }
 
 impl Evidence {
-    pub(super) fn same_failure(&self, other: &Self) -> bool {
-        // Ignore runner timing only. A shared exit code or exception class
-        // alone is insufficient to attribute a failure to the baseline.
-        fn signature(log: &str) -> Vec<&str> {
-            log.lines()
-                .filter(|l| {
-                    !l.starts_with("Ran ")
-                        && !l.contains("finished in ")
-                        && !l.trim_start().starts_with("Finished ")
-                })
-                .collect()
-        }
-        self.outcome != Outcome::Passed
-            && self.outcome == other.outcome
-            && self.check == other.check
-            && signature(&self.diagnostic) == signature(&other.diagnostic)
-    }
-
     pub(super) fn summary(&self) -> String {
         format!(
             "VERIFY   {}  |  {}  |  snapshot {}",
@@ -213,6 +105,14 @@ impl Evidence {
             progress::snippet(&self.check, 120),
             progress::snippet(&self.snapshot, 12)
         )
+    }
+
+    pub(super) fn details(&self) -> String {
+        let mut line = self.summary();
+        if let Some(report) = &self.report {
+            line.push_str(&report.summary());
+        }
+        line
     }
 }
 
@@ -222,25 +122,43 @@ pub(super) async fn run(
     seconds: u64,
     suite: Option<Suite>,
     custom: &str,
+    baseline: &[Evidence],
 ) -> Result<Evidence> {
     let (command, label) = match suite {
         Some(s) => (s.command(), s.reason()),
         None => (custom, "user command"),
     };
+    let prior = baseline
+        .iter()
+        .find(|e| e.check == label && e.outcome != Outcome::Passed)
+        .and_then(|e| e.report.as_ref());
+    // Default unittest discovery only names failures. Request passing test IDs
+    // on a recheck, without another invocation or expanding the capture limit.
+    let verbose;
+    let command = if prior.is_some() && matches!(suite, Some(Suite::Unittest | Suite::TestsDir)) {
+        verbose = format!("{command} -v");
+        &verbose
+    } else {
+        command
+    };
     let snapshot = digest(project)?;
     let result = progress::watch(
         &format!("Check | {label}"),
-        shell.check(command, project, seconds),
+        shell.check_output(command, project, seconds),
     )
     .await
     .map_err(|e| {
         e.context("verification environment unavailable; check Docker and --command-seconds")
     })?;
-    let outcome = classify(&result, suite);
+    let (mut report, outcome) = Report::read(suite, &result);
+    report.command = Some(command.to_owned());
+    if let Some(before) = prior {
+        report.confirm_passes(&result.stdout, &result.stderr, before);
+    }
     let diagnostic = if outcome == Outcome::Passed {
         String::new()
     } else {
-        let text = &result.output;
+        let text = result.into_tool().output;
         let start = text.ceil_char_boundary(text.len().saturating_sub(2048));
         text[start..].to_owned()
     };
@@ -248,6 +166,7 @@ pub(super) async fn run(
         snapshot,
         check: label.into(),
         outcome,
+        report: Some(report),
         diagnostic,
     };
     eprintln!("{}", evidence.summary());
@@ -259,45 +178,58 @@ pub(super) async fn suites(
     project: &Project,
     seconds: u64,
     suites: &[Suite],
+    baseline: &[Evidence],
 ) -> Result<Vec<Evidence>> {
     let mut checks = Vec::new();
     for suite in suites {
-        checks.push(run(shell, project, seconds, Some(*suite), "").await?);
+        checks.push(run(shell, project, seconds, Some(*suite), "", baseline).await?);
     }
     Ok(checks)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exit_zero_alone_is_not_suite_evidence() {
-        let result = |success, text: &str| ToolResult {
-            output: text.into(),
-            success,
-            changed: false,
-        };
-        let cargo = |text: &str| classify(&result(true, text), Some(Suite::Cargo));
-        let ok = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;";
-        assert_eq!(cargo(ok), Outcome::Passed);
-        assert_eq!(cargo(&ok.replace("1 passed", "0 passed")), Outcome::Skipped);
-        assert_eq!(
-            cargo(&ok.replace("0 ignored", "1 ignored")),
-            Outcome::Skipped
+#[tokio::test]
+async fn different_failures_with_identical_previews_are_not_existing() -> Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut shell = Shell::default();
+    let check = async |shell: &mut Shell, reason: &str| {
+        let source = format!(
+            "import unittest\nclass Case(unittest.TestCase):\n def test_valid(self): self.fail('{reason}' + 'x'*2600)\n"
         );
-        assert_eq!(cargo(&format!("[truncated]\n{ok}")), Outcome::Skipped);
-        assert_eq!(cargo(""), Outcome::Skipped);
-        for (msg, expected) in [
-            ("command not found", Outcome::Environment),
-            ("error[E0308]: mismatched types", Outcome::Compilation),
-            (
-                "error: no matching package named `foo` found",
-                Outcome::Dependency,
-            ),
-            ("assertion failed", Outcome::Assertion),
-        ] {
-            assert_eq!(classify(&result(false, msg), Some(Suite::Cargo)), expected);
-        }
+        let project = serde_json::from_value(
+            serde_json::json!({"test_case.py": [STANDARD.encode(source), false]}),
+        )?;
+        run(shell, &project, 30, Some(Suite::Unittest), "", &[]).await
+    };
+    let result = async {
+        let before = check(&mut shell, "old").await?;
+        let after = check(&mut shell, "new").await?;
+        Ok::<_, anyhow::Error>((before, after))
     }
+    .await;
+    let (before, after) = crate::finish(result, shell.close().await)?;
+    assert_eq!(before.outcome, Outcome::Assertion);
+    assert_eq!(after.outcome, Outcome::Assertion);
+    assert_eq!(before.diagnostic.len(), 2048);
+    assert!(!before.diagnostic.contains("old") && !after.diagnostic.contains("new"));
+    let delta = after.compare(&[before]);
+    assert!(
+        !delta.all_existing(),
+        "different diagnostics collapsed to the same preview"
+    );
+    assert_eq!(
+        delta.summary(),
+        "Failures: 1 new, 0 existing, 0 resolved, 0 unknown"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_evidence_has_no_invented_counts() -> Result<()> {
+    let old = serde_json::json!({"snapshot":"hash", "check":"suite", "outcome":"passed", "diagnostic":""});
+    let evidence: Evidence = serde_json::from_value(old.clone())?;
+    assert!(evidence.report.is_none());
+    assert_eq!(serde_json::to_value(evidence)?, old);
+    Ok(())
 }

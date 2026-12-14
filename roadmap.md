@@ -2,7 +2,7 @@
 
 **One binary. Four tools. One intelligent coding agent.**
 
-Last reviewed: 2026-12-14 · Released: [v0.0.8](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.8) · Next: **v0.0.9 — Context Intelligence & Tool Efficiency**
+Last reviewed: 2026-12-14 · Released: [v0.0.9](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.9) · Next: **v0.0.10 — Storage, Performance & Recovery**
 
 v0.0.7 shipped the long-task and tool visibility work from §5.1 and the verified workflows from §6. The milestone numbers below describe the original plan; v0.0.5 and v0.0.6 were not separate releases. Remaining measurement and context work stays open so it can be evaluated against the shipped workflow.
 
@@ -93,13 +93,13 @@ The comparator requires at least four distinct successful baseline batches of th
 
   Run `cargo test --locked -j 1 --bin onetool acceptance::workflow::quality::accounting:: -- --test-threads=1 --nocapture`. The `ACCOUNTING` row counts 8 loopback Responses POSTs, including 3 automatic retries. The 4 completed responses comprise 2 tool calls, 1 compaction (2 attempts) and 1 answer. Explicit resume starts a new attempt, not an automatic retry. Only completed responses contribute synthetic tokens.
 
-- [ ] Persist model attempt and retry totals across CLI processes alongside the existing usage, compaction and tool counters. The test harness currently tracks attempts and retries outside the checkpoint.
+- [x] **v0.0.9:** Persist [session attempts and retries](src/session/metrics.rs) at checkpoints and on four-tool pauses. [Independent HTTP counts](src/acceptance/workflow/quality/accounting.rs) match 7 attempts and 3 retries before resume, 8 and 3 after delivery and reopening. [Cancellation after compaction](src/session/workflow/tests.rs) keeps the last durable exchange.
 - [x] **v0.0.8:** [Reconcile task and session totals across a turn-limit pause and resume](src/session/tests/usage.rs) using [shared accounting](src/stats.rs). The two tasks report 28 and 10 synthetic tokens. The session reports 38 (27 input, 11 output), including 14 cached and 6 reasoning tokens. One response lacks usage: the second task starts with usage unavailable and remains partial after resume.
 - [x] **v0.0.8:** Provide [local `/usage`](docs/cli.md#following-a-task) on stderr. Show the current or last task and the session separately, including compaction, missing usage markers and reported token subsets. [CLI tests](src/acceptance/workflow/quality/accounting.rs) cover empty sessions, task reset, retries, resume and older checkpoints. After reloading checkpoints written from loopback responses, omitted usage shows `unavailable`. A mixed task reports 13 tokens (9 input, 4 output) and `partial: 1 unreported`. The next task reports `0 tokens` when both counts are explicitly zero, while the session remains partial. Repeated reads leave stdout and the checkpoint unchanged.
 
   Run `cargo test --locked -j 1 --bin onetool -- --test-threads=1 usage repl_commands_stay_local retries_compaction_and_delivery_across_resume`.
-- [ ] Track build and test commands, exit status, duration and the snapshot checked. Distinguish passed, failed, blocked, skipped and not run; an answer alone is not verification.
-- [ ] Report missing compilers, dependencies and offline constraints separately from code failures. Include the failing step, saved progress and a safe recovery command.
+- [x] **v0.0.9:** [Track verification commands](src/session/verify.rs), exit status, duration and checked snapshot for required suites and the latest manual build or test. [Report](src/session/workflow/results.rs) passed, failed, blocked, skipped and not run separately; ordinary Bash output and manual success never establish required-suite success.
+- [x] **v0.0.9:** [CLI recovery cases](src/acceptance/workflow/results.rs) distinguish a missing tool (exit 127) from a missing offline dependency. Show the failing check, saved progress and `onetool doctor` separately from [code failures](src/acceptance/workflow.rs).
 
 ### 5.4 Task outcomes and verification evidence
 
@@ -156,25 +156,38 @@ The other ten attempts were controls, not checkable tasks. Read-only inspection 
 
 **Released scope:** [v0.0.8](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.8) includes concurrent sessions (§8.4), task and session usage (§5.3), separate verification, sync and delivery states and safer recovery (§5.4). The contributor benchmarks in §§5.2 and 5.5 establish scripted baselines, not a speedup over v0.0.7.
 
-**Carried forward to v0.0.9:** §8.1 is verified in source, not part of v0.0.8. The unchecked items in §5.3 and §§8.2–8.3 still need implementation or comparative evidence before context optimization.
+**Completed in v0.0.9:** The remaining §5.3 reporting work and §§8.1–8.3 shipped after v0.0.8. See the separate quality measurements below before optimizing context.
 
 ### 8.1 Intent and permissions
 
 - [x] Separate inferred intent, allowed writes and milestone checks in [routing](src/session/workflow/routing.rs). Check read-only constraints across the prompt before interpreting the first line. Neither punctuation nor a suggested plan grants write permission. [Paired routing tests](src/session/workflow/tests.rs#L5) cover English and Turkish analysis, polite fixes, features, tests and saved modes.
 - [x] Route “Tüm sistemi tekrar tara ve bana anlamlı iyileştirme fikirleri ver” to inspection. [Inspection cases](src/acceptance/workflow/quality.rs#L199) reject Bash and patches without sandbox or host edits. [Repair and verification cases](src/acceptance/workflow/quality.rs#L162) allow requested fixes but discard test writes. Each case checks the exact request count to exclude extra planning calls.
 
-**Evidence (v0.0.9 source):** `cargo test --locked -j 1 --bin onetool bilingual_routing -- --test-threads=1` passed 3/3 tests on Windows with a loopback model and offline Linux Docker. The full serial suite passed 99 binary tests and one integration test.
+**Evidence (v0.0.9):** `cargo test --locked -j 1 --bin onetool bilingual_routing -- --test-threads=1` passed 3/3 tests on Windows with a loopback model and offline Linux Docker. The full serial suite passed 99 binary tests and one integration test.
 
 ### 8.2 Verification evidence
 
-- [ ] Replace broad keyword matching in [verification](src/session/verify.rs) with Cargo and unittest report parsers. Capture exit status, duration, counts, scope, snapshot and completeness separately from display logs. Test `skipped` in a passing test name, multiple suites, zero tests, missing dependencies and truncated output.
-- [ ] Compare failures by runner, test identity and normalized diagnostic before shortening logs. Test different failures with identical trailing 2 KiB, timing changes and ambiguous matches. Report new, resolved, existing and unknown failures separately.
-- [ ] Specify `--publish always|verified|ask|never` with a decision table for each verification outcome. Keep automatic sync unchanged until policy enforcement and recovery are tested.
+- [x] Parse [Cargo and unittest reports](src/session/verify/report.rs) and persist exit status, duration, counts, scope, snapshot and completeness separately from display logs. [Mixed-suite and resume coverage](src/acceptance/workflow.rs#L124) verifies that `skipped` in a passing name and literal `[truncated]` output do not invalidate a pass. [Negative cases](src/acceptance/workflow.rs#L178) cover zero tests, skips, missing dependencies and actual truncation. **v0.0.9:** `cargo test --locked -j 1 --bin onetool -- acceptance::coding_workflow verification_reports_survive_reload session::verify:: blocked_skipped_and_exhausted --test-threads=1` passed 6/6; the full serial Windows suite with offline Linux Docker passed 103/103.
+- [x] Compare [runner, test identity and normalized diagnostic](src/session/verify/report/failures.rs) before clipping logs. `/plan` separates new, existing, resolved and unknown failures. [Regression tests](src/session/verify/report/failures/tests.rs) cover identical trailing 2 KiB, timing changes, missing evidence and ambiguous identities. [Python repair and resume](src/acceptance/workflow.rs#L558) preserve mixed results; [Cargo repair](src/acceptance/workflow.rs#L595) requires the same test to pass for resolution. **v0.0.9:** `cargo test --locked -j 1 --bin onetool -- session::verify:: failure_comparison refactor_distinguishes_existing --test-threads=1` passed 10/10; the full serial Windows suite with offline Linux Docker passed 109/109.
+- [x] Define and enforce `--publish always|verified|ask|never` using the [decision table](docs/cli.md#publish-policies). Preserve default guarded sync. [CLI policy tests](src/acceptance/workflow/publication.rs) cover opt-in checks, per-snapshot confirmation, conflicts, holds, export and resume. [Evidence tests](src/session/workflow/tests.rs#L155) reject stale, duplicate, incomplete and manual results. **v0.0.9:** `cargo test --locked -j 1 --bin onetool -- publish_policy verification_requires_each_suite sync_conflict_keeps_answer task_status_survives_conflict failed_ack_replays synced_docker_task_survives failed_output_resumes help_explains_startup --test-threads=1` passed 13/13 on Windows with offline Linux Docker.
 
 ### 8.3 Results and baseline
 
-- [ ] Complete the open §5 benchmarks and reporting checks. Render one persisted result as a compact task card, `/status` and `/checks`. Include changes, duration, usage, checkpoint, next action and the four independent states from §5.4. Add `/context` for current byte usage and budget.
-- [ ] Run the first three [evaluation fixtures](ideas.md#evaluation-and-decision-criteria) without an account. Record raw outcomes and costs; retain v0.0.7 comparison data separately from the new baseline.
+- [x] **v0.0.9:** Complete §5 reporting. Render [one saved result](src/session/workflow/results.rs) on delivery, `/status` and `/checks`: the four §5.4 states, sandbox changes, active duration, usage, checkpoint and next action. [Local command tests](src/acceptance/workflow/results.rs) verify the same card after reload, `/context` byte usage and effective budget, no requests and no writes.
+- [x] **v0.0.9:** Run the first three [evaluation fixtures](ideas.md#evaluation-and-decision-criteria) plus the stale-pass control with [quality/v1](tests/quality.ps1). Keep historical data separate: §5.5 is the v0.0.8 development baseline, not a v0.0.7 comparison. No matched v0.0.7 measurement was collected here.
+
+**Evidence:** 10 focused checks passed (task cards, accounting, cancellation, conflict, failed delivery and [legacy hard-link rejection](src/acceptance.rs#L204)). The serial Windows suite passed 116 binary tests and one integration test with Rust 1.99.1 and offline Linux Docker 29.10.1 amd64. Formatting, Clippy and debug build passed.
+
+**Scripted baseline:** Run `pwsh -NoProfile -File ./tests/quality.ps1 -Suite quality`. Local test profile based on 79e9d7e, test binary SHA-256 prefix 6D161F32468A. All 24 attempts matched expectations. Each row gives the outcome and cost per attempt; raw CLI times list round zero first, then five warm rounds. Checkpoint sizes are final bytes, not cumulative writes.
+
+| Fixture | Verification | Calls / tools / repairs | Synthetic in / out / cached | Raw CLI ms | Checkpoint B |
+|---|---|---:|---:|---|---:|
+| [Calculator](src/acceptance/workflow/quality.rs#L113) | Passed | 2 / 1 / 0 | 2468 / 84 / 1024 | 3754; 4551, 4078, 4506, 4062, 3346 | 6063 |
+| [Offline dependency](src/acceptance/workflow/quality.rs#L143) | Unavailable | 1 / 0 / 0 | 1234 / 42 / 512 | 1230; 1012, 1045, 1496, 1272, 1059 | 5576–5577 |
+| [Architecture](src/acceptance/workflow/quality.rs#L233) | Not required; no writes | 4 / 3 / 0 | 4936 / 168 / 2048 | 1318; 1239, 1168, 1641, 1209, 1188 | 5097–5098 |
+| [Stale pass](src/acceptance/workflow/quality.rs#L272) | Failed as expected | 4 / 2 / 1 | 4936 / 168 / 2048 | 5531; 5925, 5501, 6072, 5049, 5196 | 8238 |
+
+As in §5.5, 5 of 10 warm checkable tasks verified on the first attempt and 5 remained unavailable, yielding 3,828 synthetic tokens per verified success. No false passes or unrequested inspection writes. Warm medians and checkpoint sizes were higher than the historical values; these separate runs do not establish causation, live cost or a speedup.
 
 ### 8.4 Concurrent coding sessions
 
@@ -188,21 +201,31 @@ The other ten attempts were controls, not checkable tasks. Read-only inspection 
 
 ## v0.0.9 — Context Intelligence & Tool Efficiency
 
-**Outcome:** Preserve requirements over long sessions and reduce unnecessary reads.
+**Released scope:** Preserve sourced requirements across compaction and resume, rank eligible paths and reduce repeated request bytes without skipping tool execution. Includes the remaining §5.3 and §§8.1–8.3 work.
 
-- [ ] Store requirements, decisions, open questions, changed paths and check evidence separately from generated summaries. Record their sources and invalidate stale facts.
-- [ ] Build a compact project map from eligible files only: entry points, manifests, tests and module relationships. Rank likely files by task relevance.
-- [ ] Reuse unchanged file references instead of resending identical content. Refresh after Bash edits, patches and workspace imports.
-- [ ] Summarize verbose diagnostics while retaining file locations, errors, totals and truncation markers. Keep complete recent call/result pairs together.
-- [ ] Add `/context` for local budget and retained evidence, and `/compact` for explicit compaction with recovery on invalid summaries.
+**Release checks:** Windows 11 / Rust 1.99.1, offline Linux Docker: 133/133 serial tests passed. The [quality runner](tests/quality.ps1) matched all 24 expected outcomes. As in §5.5, five of ten warm checkable attempts verified on the first try and five remained unavailable (3,828 synthetic tokens per verified success). Warm CLI medians in ms: calculator 2,789; offline 857; architecture 836; stale pass 4,146. No live cost or speedup claim.
+
+- [x] **v0.0.9 — [Structured Context](src/session/structured.rs):** Store requirements, decisions and open questions by author, task and line outside generated summaries. Bind sandbox changes and verification outcomes to the task and snapshot. Inspect sources with [`/context`](docs/cli.md#structured-context).
+  - [x] [Compaction and resume](src/session/tests/structured.rs): a middle decision survives two lossy summaries and reloads. Failed summary requests preserve the checkpoint. User notes take priority within 4 KiB; queued prompts and forged summary/tool facts stay out of the notes.
+  - [x] [Docker CLI regression](src/acceptance/workflow/structured.rs): Bash creation, patch and changed host import invalidate stale evidence. Unicode paths, required versus manual results and read-only review survive resume. Windows / Rust 1.99.1: 120/120 serial tests passed (119 binary, one integration), including all 15 matching `compact`, `resume` or `structured::`. Formatting, Clippy and debug build passed; scripted loopback only.
+- [x] **v0.0.9 — [Project map](src/project/map.rs):** Rank eligible snapshot paths by task or keywords. Label common entry points, manifests and tests; show likely Rust module and Python import links. Bound output to 24 rows and 4 KiB. [Map tests](src/project/map.rs) cover Unicode, exclusions and output limits.
+- [x] **v0.0.9 — [Repeated file reads](src/session/compact/reads.rs):** Reference identical numbered `read_file` results only when the full source call remains in the same coding request. Rebuild after compaction and resume. Reset on Bash, patch and new tasks (including imports). Preserve raw history, warnings and tool execution. [Boundary tests](src/session/tests/reads.rs) · [Docker CLI](src/acceptance/workflow/reads.rs) · [Behavior](docs/cli.md#repeated-file-reads).
+  - Windows / Rust 1.99.1: `cargo test --locked -j 1 --bin onetool read_references -- --test-threads=1 --nocapture` passed 3/3. One resumed loopback request with a repeated Unicode line fell from 11,784 to 7,826 serialized bytes (33.6%); no live token or latency claim. Full serial suite: 125 binary tests and one integration test passed.
+- [x] **v0.0.9 — [Verbose diagnostics](src/session/compact/diagnostics.rs):** Shorten runs of Cargo build progress and passing Rust or unittest cases in outgoing Bash results only. Keep captured errors, locations, totals, truncation notices and matching call/result pairs. [Compaction, reload and legacy tests](src/session/tests/diagnostics.rs) · [Docker CLI](src/acceptance/workflow/diagnostics.rs) · [Scope](docs/cli.md#verbose-diagnostics).
+  - Windows / Rust 1.99.1: `cargo test --locked -j 1 --bin onetool verbose_diagnostics -- --test-threads=1 --nocapture` passed 3/3. One resumed loopback request with 500 simulated passing lines and one failure fell from 12,253 to 4,105 serialized bytes (66.5%). The saved exchange was unchanged. This measures request size, not live token cost. Full serial suite: 128 binary tests and one integration test passed.
+- [x] **v0.0.9 — [Manual compaction](docs/cli.md#manual-compaction):** Inspect the budget and sourced evidence locally with `/context`. Use `/compact` between tasks for a tool-free summary, preserving the original goal, two newest groups and `/last`. [CLI recovery](src/acceptance/workflow/manual_compact.rs) covers empty and repeated requests, invalid tool calls, blank or longer replies, retry, usage and reopen. [Cancellation and failed save](src/session/compact.rs) preserve history.
+  - Windows / Rust 1.99.1: `cargo test --locked -j 1 --bin onetool manual_compact -- --test-threads=1 --nocapture` passed 4/4. The resumed loopback fixture reduced the assembled request from 7,124 to 3,422 bytes with one summary response. The second command made no request. Full serial suite: 132 binary tests and 1 integration test passed. No live inference.
+**Carried to v0.0.10:** Unchecked items below need separate trust, compatibility or measurement tests. They are not v0.0.9 features.
+
 - [ ] Support bounded, opt-in `AGENTS.md` instructions at the root and within directories. Respect application rules and explicit user requests over project guidance. Show sources, scope and conflicts via `/instructions`; never silently promote repository text to system instructions.
-- [ ] Exercise a critical decision in the middle of a long session, repeated edits, Unicode paths, oversized logs and failed summary requests. Only replace unchanged content with a reference when that content remains available in context.
+- [x] **v0.0.9:** Exercise [a middle decision and failed summaries](src/session/tests/structured.rs), [repeated edits and Unicode paths](src/acceptance/workflow/reads.rs) and [oversized logs](src/acceptance/workflow/diagnostics.rs). [Rebase references after compaction](src/session/tests/reads.rs) only when full content remains in the same request.
 
 ### Planning and repair
 
 - [ ] For dependent milestones only, persist prerequisites, acceptance checks and attempts. Resume at the first unmet prerequisite. Keep simple edits on the direct path.
 - [ ] Compare failure identities across repair rounds. Test decreasing, unchanged and growing failure sets under the same hard time and call limits. Track false stops and wasted calls.
-- [ ] Expose project ranking via `/map` and retained evidence via `/context`. Compare repeated reads and requirement retention after compaction and restart.
+- [x] **v0.0.9:** Expose ranking via [`/map [WORDS]`](docs/cli.md#project-map) and retained evidence via `/context`. [Reopened CLI](src/acceptance/workflow/results.rs): two queries change the ranking, ignore later host edits, make zero model requests and leave the checkpoint byte-identical. Windows / Rust 1.99.1: 20 focused tests passed including map, compaction and resume.
+- [ ] Compare repeated reads and requirement retention after compaction and restart.
 
 ### Four-tool regression cases
 
@@ -213,7 +236,7 @@ Use measured failures to prioritize changes. Preserve existing calls and output 
 - [ ] `apply_patch`: preflight grouped edits against expected file versions. Prove a stale or ambiguous edit leaves the entire sandbox group unchanged.
 - [ ] `bash`: expose structured exit status, duration and changed paths. Preserve the first useful diagnostic and final summary when shortening logs.
 
-**Exit criteria:** After repeated compactions and process restarts, recover the original goal, active task, constraints and current check results. Compare bytes, tokens, reads and task success with the v0.0.8 baseline.
+**Exit evidence:** The linked regressions cover the original goal, active task, constraints and current checks after compaction and restart. Request sizes above compare identical inputs with and without shortening. The scripted §5.5 comparison measures outcomes and synthetic usage, not model-selected reads. A matched repeated-read comparison remains open for v0.0.10.
 
 ## v0.0.10 — Storage, Performance & Recovery
 

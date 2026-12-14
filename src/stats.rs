@@ -49,6 +49,14 @@ impl Usage {
         }
     }
 
+    pub fn total_label(&self) -> String {
+        if self.reported == 0 {
+            return "usage unavailable".into();
+        }
+        let suffix = if self.missing == 0 { "" } else { " (partial)" };
+        format!("{} tokens{suffix}", self.input.saturating_add(self.output))
+    }
+
     pub fn summary(&self) -> String {
         self.line("TOTAL")
     }

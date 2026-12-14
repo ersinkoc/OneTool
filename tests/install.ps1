@@ -37,7 +37,7 @@ try {
             $payload
         }
         function Invoke-WebRequest([switch]$UseBasicParsing, $Uri, $OutFile, $TimeoutSec) {
-            $base = 'https://github.com/ersinkoc/OneTool/releases/download/v0.0.8'
+            $base = 'https://github.com/ersinkoc/OneTool/releases/download/v0.0.9'
             if ($Uri -ceq "$base/SHA256SUMS") {
                 $bytes = [IO.File]::ReadAllBytes((Join-Path $root 'SHA256SUMS'))
                 return @{ RawContentStream = [IO.MemoryStream]::new($bytes) }
@@ -76,7 +76,7 @@ try {
     if ($store.Path -cne "$dir;C:\Existing" -or $env:Path -cne "$dir;$beforePath") { throw 'Incorrect PATH' }
     if ((Get-Command onetool.exe).Source -ne $exe) { throw 'Not discoverable' }
     $version = & onetool.exe --version
-    if ($LASTEXITCODE -ne 0 -or $version -ne 'onetool 0.0.8') { throw 'Incorrect release version' }
+    if ($LASTEXITCODE -ne 0 -or $version -ne 'onetool 0.0.9') { throw 'Incorrect release version' }
     # A previous installation wins unless we move (not just find) the new entry.
     $old = Join-Path $root 'old'
     [void][IO.Directory]::CreateDirectory($old)

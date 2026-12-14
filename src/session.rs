@@ -21,7 +21,11 @@ use tokio::time::timeout;
 
 mod activity;
 mod compact;
+mod metrics;
+mod publication;
+use publication::Policy;
 mod recovery_state;
+mod structured;
 #[cfg(test)]
 mod tests;
 pub(crate) mod verify;
@@ -35,7 +39,7 @@ mod workflow;
   session trial --isolated --file tasks.md --export ./trial
 
 No prompt: interactive, one prompt per line, /exit to save and quit.
-New sessions sync eligible files in the current directory after each answer.
+By default, sessions sync eligible files here after each answer. See --publish.
 Use --isolated for a blank project. Code runs offline in Docker. Prompts, results
 and files are saved locally. Never include secrets. Export only to a new directory.")]
 pub struct Options {
@@ -95,6 +99,9 @@ impl From<Quick> for Options {
 
 #[derive(clap::Args)]
 struct Input {
+    /// Host sync policy (default: always). Saved across resume; use never for a project copy without write-back.
+    #[arg(long, value_enum, conflicts_with = "isolated")]
+    publish: Option<Policy>,
     /// Start empty and never sync to this directory. Use --export for a copy.
     #[arg(long, conflicts_with = "resume")]
     isolated: bool,
@@ -184,6 +191,10 @@ fn chain(path: &Path) -> Result<VecDeque<String>> {
 #[derive(Serialize, Deserialize)]
 struct Session {
     version: u8,
+    #[serde(default, skip_serializing_if = "Policy::automatic")]
+    policy: Policy,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    held: bool,
     agent: Agent,
     project: Project,
     // None on legacy checkpoints and while the sync layer owns the baseline.
@@ -202,6 +213,8 @@ struct Session {
     sync_conflict: bool,
     completed: u64,
     compactions: u64,
+    #[serde(default = "metrics::Metrics::legacy")]
+    metrics: metrics::Metrics,
     #[serde(default)]
     usage: crate::stats::Usage,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -210,6 +223,8 @@ struct Session {
     task_stats: crate::stats::Task,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     plan: Option<workflow::Plan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    structured: Option<structured::Structured>,
 }
 
 fn write_json(dir: &Path, name: &str, value: &impl Serialize) -> Result<()> {
@@ -237,6 +252,8 @@ impl Session {
         );
         Ok(Self {
             version: 1,
+            policy: Policy::Always,
+            held: false,
             agent,
             project: Project::default(),
             review: Some(Review::Baseline(Project::default())),
@@ -247,10 +264,12 @@ impl Session {
             sync_conflict: false,
             completed: 0,
             compactions: 0,
+            metrics: metrics::Metrics::new(),
             usage: Default::default(),
             task_usage: Some(Default::default()),
             task_stats: Default::default(),
             plan: None,
+            structured: None,
         })
     }
 
@@ -267,13 +286,28 @@ impl Session {
             buf
         })
         .map_err(|_| anyhow::anyhow!("unreadable session checkpoint"))?;
-        ensure!(saved.version == 1, "unsupported checkpoint version");
+        ensure!(
+            matches!(saved.version, 1 | 2),
+            "unsupported checkpoint version"
+        );
+        ensure!(
+            saved.version == 1 || !saved.policy.automatic(),
+            "missing checkpoint publication policy"
+        );
+        ensure!(
+            !saved.held || saved.workspace.as_ref().is_some_and(Workspace::pending),
+            "missing held baseline"
+        );
         saved.project.validate()?;
+        saved.restore_context()?;
         if let Some(review) = &saved.review {
             review.validate(&saved.project)?;
         }
         // v0.0.2 printed only after sync, so a failed publication still owes an answer.
-        if saved.active.is_none() && saved.workspace.as_ref().is_some_and(Workspace::pending) {
+        if !saved.held
+            && saved.active.is_none()
+            && saved.workspace.as_ref().is_some_and(Workspace::pending)
+        {
             saved.answer_pending = true;
         }
         Ok(saved)
@@ -305,7 +339,9 @@ impl Session {
                 .turns
                 .push_back(vec![json!({"role":"user","content":prompt})]);
             self.active = Some(prompt);
+            self.held = false;
             self.task_stats = Default::default();
+            self.metrics.reset_task();
             self.task_usage = Some(Default::default());
             self.review = if let Some(workspace) = &mut self.workspace {
                 workspace.begin(&mut self.project)?;
@@ -313,6 +349,7 @@ impl Session {
             } else {
                 Some(Review::Baseline(self.project.clone()))
             };
+            self.begin_context()?;
             self.start_plan();
             self.save(dir)?;
         }
@@ -327,6 +364,9 @@ impl Session {
         mut respond: impl AsyncFnMut(&Value) -> Result<api::Completion>,
     ) -> Result<String> {
         let mut guard = crate::agent::LoopGuard::default();
+        if self.structured.is_none() {
+            self.begin_context()?;
+        }
         if self.plan.is_none() && self.agent.coding_tools() {
             self.start_plan();
         }
@@ -448,6 +488,9 @@ impl Session {
             if let Some(plan) = &mut self.plan {
                 plan.observe(&self.project, result.changed);
             }
+            if result.changed {
+                self.edited_context()?;
+            }
             self.task_stats.record_tool(result.success, label != "Bash");
             let stalled = guard.check(&key, &mut result);
             self.agent.result(id, result.output);
@@ -511,72 +554,6 @@ impl Session {
         Ok(())
     }
 
-    // At-least-once delivery: never acknowledge before both publication and flush.
-    async fn publish(&mut self, dir: &Path, out: &mut impl Write) -> Result<()> {
-        if !self.answer_pending {
-            return Ok(());
-        }
-        let synced = if let Some(workspace) = &mut self.workspace
-            && workspace.pending()
-        {
-            // Cover the entire check-and-write window, including overlapping project roots.
-            // Never hold this lock during inference, tool calls or stdout delivery.
-            let root = dir.parent().context("missing sessions directory")?;
-            let _publishing = crate::locking::acquire(&root.join("publish.lock"))
-                .await
-                .context("cannot lock workspace publication; checkpoint retained")?;
-            eprintln!("Sync: checking workspace changes");
-            let filename = format!("before-{}.json", self.completed);
-            let result =
-                workspace.publish(&self.project, |before| write_json(dir, &filename, before));
-            drop(_publishing);
-            if let Err(error) = &result {
-                let conflict = error.is::<crate::project::sync::Conflict>();
-                if self.sync_conflict != conflict {
-                    self.sync_conflict = conflict;
-                    // Do not commit any newly enqueued prompts on a failed retry.
-                    if Self::load(dir)
-                        .and_then(|mut saved| {
-                            saved.sync_conflict = conflict;
-                            saved.save(dir)
-                        })
-                        .is_err()
-                    {
-                        eprintln!("Could not save sync status; prior checkpoint retained");
-                    }
-                }
-            }
-            self.review = result
-                .context("sync paused; checkpoint retained. Preserve conflicting local files and merge an exported copy separately")?
-                .map(Review::Baseline);
-            self.sync_conflict = false;
-            true
-        } else {
-            false
-        };
-        if let Some(review) = &mut self.review {
-            review.finish(&self.project);
-        }
-        if synced {
-            // Commit publication with delivery still pending. A failed flush or
-            // acknowledgement must not recheck later host edits on resume.
-            self.save(dir).context(
-                "sync finished but could not save its checkpoint; resume will recheck local files",
-            )?;
-        }
-        self.print_last(out)?;
-        self.answer_pending = false;
-        if let Err(error) = self.save(dir) {
-            self.answer_pending = true;
-            return Err(
-                error.context("could not acknowledge the saved answer; resume may print it again")
-            );
-        }
-        self.task_stats.report("answered", &self.usage);
-        self.report_outcome()?;
-        Ok(())
-    }
-
     async fn drain(
         &mut self,
         name: &str,
@@ -589,7 +566,8 @@ impl Session {
         self.publish(dir, out).await?;
         while self.next(dir)? {
             let progress = progress::Prompt::start(name);
-            let mut pause = recovery_state::Pause::armed(dir);
+            self.metrics.begin();
+            let mut pause = recovery_state::Pause::armed(dir, self.metrics.clone());
             eprintln!(
                 "\nPROMPT   {}  |  {name}  |  {} queued",
                 self.completed + 1,
@@ -607,14 +585,9 @@ impl Session {
             }
             .await;
             pause.finish(result.as_ref().err());
+            drop(pause);
             if let Err(error) = result {
-                let status = if self.answer_pending {
-                    "delivery pending"
-                } else {
-                    "paused"
-                };
-                self.task_stats.report(status, &self.usage);
-                self.report_outcome()?;
+                Self::report_failure(dir);
                 return Err(error);
             }
             progress.finish();
@@ -642,6 +615,7 @@ pub async fn run(
         input,
     } = options;
     let Input {
+        publish,
         isolated,
         interactive,
         file,
@@ -690,13 +664,19 @@ pub async fn run(
         let sync = session
             .as_ref()
             .map_or(!isolated, |s| s.workspace.is_some());
-        repl::welcome(&cwd, sync);
+        repl::welcome(
+            &cwd,
+            sync,
+            publish
+                .or_else(|| session.as_ref().map(|s| s.policy))
+                .unwrap_or_default(),
+        );
     }
     // No model lookup or new checkpoint until the user actually submits a task.
     if session.is_none() && queue.is_empty() {
-        match repl::read(&name, &root, None).await? {
+        match repl::read(&name, &root, None, &limits).await? {
             repl::Event::Exit => return Ok(()),
-            repl::Event::Verify(_) => anyhow::bail!("no snapshot yet"),
+            repl::Event::Verify(_) | repl::Event::Compact => anyhow::bail!("no snapshot yet"),
             repl::Event::Tasks(tasks) => queue = tasks,
             repl::Event::Resume(next, saved, owner) => {
                 _owner = owner;
@@ -707,6 +687,19 @@ pub async fn run(
         }
     }
     let mut session = if let Some(mut saved) = session {
+        if let Some(policy) = publish {
+            saved
+                .workspace
+                .as_ref()
+                .context("--publish requires a synchronized session")?
+                .check(&cwd, account)?;
+            ensure!(
+                queue.is_empty()
+                    || (saved.active.is_none() && saved.pending.is_empty() && !saved.held),
+                "resume without a new prompt before changing publication policy"
+            );
+            saved.resume_policy(policy, &dir).await?;
+        }
         if !queue.is_empty() {
             saved.enqueue(queue)?;
         }
@@ -724,6 +717,9 @@ pub async fn run(
         let mut state = Session::new(selected.slug, effort, queue)?;
         state.agent.budget = Some(limits.budget(selected.budget));
         state.workspace = workspace;
+        if let Some(policy) = publish {
+            state.set_policy(policy)?;
+        }
         if let Some(workspace) = &mut state.workspace {
             workspace.begin(&mut state.project)?;
             state.review = None;
@@ -731,6 +727,7 @@ pub async fn run(
                 "Offline Debian with Rust, Python 3 and GCC. /work is a filtered project copy. Inspect first. Eligible regular file creations and edits sync after your answer. No deletes, renames, dotfiles or secrets. Use target/ for build output. 8 MiB project limit. No network or new packages."
             );
         }
+        state.begin_context()?;
         state.start_plan();
         state.create(&dir)?;
         state
@@ -744,34 +741,35 @@ pub async fn run(
         eprintln!("Continue later: onetool --resume {name}");
         // Recover the previous answer even if the next model lookup is unavailable.
         if let Err(error) = session.publish(&dir, &mut out).await {
-            session
-                .task_stats
-                .report("delivery pending", &session.usage);
-            session.report_outcome()?;
+            Session::report_failure(&dir);
             return Err(error.context(recovery(&name)));
         }
-        if session.agent.budget.is_none()
-            && (session.active.is_some() || !session.pending.is_empty())
-        {
-            let slug = session.agent.base["model"]
-                .as_str()
-                .context("missing session model")?;
-            let selected = progress::watch("Selecting model", async {
-                api::select_model(http, &login.access(http).await?, Some(slug)).await
-            })
-            .await?;
-            session.agent.budget = Some(limits.budget(selected.budget));
+        if session.active.is_some() || !session.pending.is_empty() {
+            session.ensure_budget(http, login, &limits).await?;
         }
-        session
-            .drain(&name, &mut out, &dir, shell, &limits, async |request| {
-                api::respond(http, &login.access(http).await?, request).await
+        let meter = session.metrics.clone();
+        let mut respond = async |request: &Value| {
+            api::respond_counted(http, &login.access(http).await?, request, |retry| {
+                meter.attempt(retry)
             })
+            .await
+        };
+        session
+            .drain(&name, &mut out, &dir, shell, &limits, &mut respond)
             .await?;
         if !chat {
             break;
         }
-        match repl::read(&name, &root, Some(&session)).await? {
+        match repl::read(&name, &root, Some(&session), &limits).await? {
             repl::Event::Exit => break,
+            repl::Event::Compact => {
+                if let Err(e) = session
+                    .manual_compact(&dir, http, login, &limits, respond)
+                    .await
+                {
+                    eprintln!("COMPACT  {e:#}; checkpoint retained");
+                }
+            }
             repl::Event::Verify(command) => {
                 if let Err(e) = session.manual_check(&dir, shell, &limits, &command).await {
                     eprintln!("{e:#}");
@@ -782,6 +780,10 @@ pub async fn run(
                 _owner = owner;
                 name = next;
                 dir = root.join(format!("session-{name}"));
+                ensure!(
+                    publish.is_none_or(|policy| saved.policy == policy),
+                    "different --publish policy; reopen this session directly"
+                );
                 session = *saved;
             }
         }

@@ -29,7 +29,7 @@ Next: onetool login
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$version = '0.0.8'
+$version = '0.0.9'
 $asset = 'onetool-windows-x86_64.exe'
 $base = "https://github.com/ersinkoc/OneTool/releases/download/v$version"
 if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or ![Environment]::Is64BitOperatingSystem) {

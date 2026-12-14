@@ -29,6 +29,9 @@ pub fn bash_key(command: &str) -> String {
     format!("bash:{cmd}")
 }
 
+pub(crate) const REPEAT_NOTICE: &str =
+    "\n[OneTool: repeated results. Try a different approach or report the blocker.]";
+
 /// Keep at most three repetitions of a one-, two- or three-command cycle.
 /// Compare the real exit status and output before adding any guidance.
 #[derive(Default)]
@@ -63,9 +66,7 @@ impl LoopGuard {
             eprintln!(
                 "REPEAT   Same tool calls and results {repeats} times without observed progress"
             );
-            result.output.push_str(
-                "\n[OneTool: repeated results. Try a different approach or report the blocker.]",
-            );
+            result.output.push_str(REPEAT_NOTICE);
         }
         repeats >= 3
     }

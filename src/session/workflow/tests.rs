@@ -125,6 +125,7 @@ fn verification_requires_each_suite_on_the_final_snapshot() {
         snapshot: "current".into(),
         check: name.into(),
         outcome: Outcome::Passed,
+        report: None,
         diagnostic: String::new(),
     };
     plan.manual = Some(pass("cargo build"));
@@ -151,6 +152,46 @@ fn verification_requires_each_suite_on_the_final_snapshot() {
 }
 
 #[test]
+fn publish_policy_demands_complete_current_suite_evidence() -> Result<()> {
+    let project: Project =
+        serde_json::from_value(json!({"Cargo.toml":["",false], "test_case.py":["",false]}))?;
+    let mut plan = Plan::new("Edit project", &project);
+    let pass = |suite: Suite| -> Result<Evidence> {
+        Ok(serde_json::from_value(json!({
+            "snapshot": "current", "check": suite.reason(), "outcome":"passed", "diagnostic":"",
+            "report": {"scope":suite, "exit_code":0, "duration_ms":1,"complete":true, "truncated":false,
+                "counts":{"passed":1,"failed":0,"skipped":0}}
+        }))?)
+    };
+    let allowed = |p: &Plan| p.verified_for_publication(&project, "current");
+    plan.manual = Some(pass(Suite::Unittest)?);
+    assert!(!allowed(&plan));
+    plan.checks.push(pass(Suite::Cargo)?);
+    assert!(!allowed(&plan));
+    plan.checks.push(pass(Suite::Cargo)?);
+    assert!(!allowed(&plan));
+    plan.checks[1] = pass(Suite::Unittest)?;
+    assert!(allowed(&plan));
+    assert!(!plan.verified_for_publication(&project, "different"));
+    for (field, value) in [
+        ("complete", json!(false)),
+        ("truncated", json!(true)),
+        ("counts", json!(null)),
+        ("scope", json!(Suite::Cargo)),
+        ("exit_code", json!(1)),
+    ] {
+        let mut check = serde_json::to_value(pass(Suite::Unittest)?)?;
+        check["report"][field] = value;
+        plan.checks[1] = serde_json::from_value(check)?;
+        assert!(!allowed(&plan), "{field}");
+    }
+    plan.checks[1] = pass(Suite::Unittest)?;
+    plan.checks[1].report = None;
+    assert!(!allowed(&plan));
+    Ok(())
+}
+
+#[test]
 fn stale_pass_does_not_survive_content_or_mode_change() -> Result<()> {
     let before: Project = serde_json::from_value(json!({"x":["YQ==",false]}))?;
     let mut plan = Plan::new("Edit x", &before);
@@ -161,6 +202,7 @@ fn stale_pass_does_not_survive_content_or_mode_change() -> Result<()> {
                 snapshot: verify::digest(&before)?,
                 check: "test".into(),
                 outcome: Outcome::Passed,
+                report: None,
                 diagnostic: String::new(),
             })
         };
@@ -198,11 +240,13 @@ async fn cancelled_after_compaction_keeps_only_durable_task_state() -> Result<()
     let mut out = Vec::new();
     let (ready, wait) = tokio::sync::oneshot::channel();
     let mut signal = Some(ready);
+    let meter = s.metrics.clone();
     {
         let work = s.drain("demo", &mut out, dir, &mut shell, &limits, async |req| {
             if req.get("tools").is_none() {
                 return Ok(crate::api::Completion { items:vec![json!({"role":"assistant","type":"message","content":[{"type":"output_text","text":"short"}]})], usage:serde_json::Value::Null });
             }
+            meter.attempt(false);
             signal.take().context("duplicate model turn")?.send(()).map_err(|_|anyhow::anyhow!("no receiver"))?;
             std::future::pending().await
         });
@@ -213,6 +257,7 @@ async fn cancelled_after_compaction_keeps_only_durable_task_state() -> Result<()
     }
     let reloaded = Session::load(dir)?;
     assert_eq!(reloaded.compactions, 1);
+    assert_eq!(serde_json::to_value(&reloaded)?["metrics"]["attempts"], 1);
     let plan = reloaded.plan.context("missing plan")?;
     assert_eq!(plan.goal, goal);
     assert_eq!(plan.phase, Phase::Repair);
