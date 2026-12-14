@@ -13,7 +13,7 @@ const modes = [
   {
     name: 'Synced', command: 'onetool', input: 'Filtered snapshot', output: 'Automatic sync',
     headline: 'Work in an existing project.',
-    detail: 'After each answer, OneTool checks for conflicts and writes eligible additions and edits. Deletions and renames block sync. Look for “Synced” to confirm local writes.',
+    detail: 'By default, OneTool checks for conflicts and writes eligible additions and edits. Deletions and renames block sync. Use --publish ask to review changes first.',
     guide: '/docs/workspace/#automatic-synchronization', labels: ['Project snapshot', 'Private working copy', 'Check & sync'],
   },
   {

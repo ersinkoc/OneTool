@@ -242,7 +242,21 @@ Use measured failures to prioritize changes. Preserve existing calls and output 
 
 **Outcome:** Make the cost of a small edit reflect the change rather than the whole project.
 
-- [ ] Benchmark unchanged trees, one-file edits, many small files and large outputs. Separate scan, transfer, serialization, disk usage and restore costs.
+- [x] **v0.0.10 test only:** [Benchmark full snapshots](src/session/tests/phases/storage.rs) for unchanged trees, a one-byte edit, many small files and large stdout. Check unchanged host files, exact saved tool history, and project bytes after reload and a fresh Docker restore. [Split Docker phases](src/shell/tests/phases.rs) · [Checkpoint timer](src/session/tests/phases.rs)
+
+  Run `cargo test --locked -j 1 --bin onetool full_snapshot_baseline -- --test-threads=1 --nocapture`. Parse only `STORAGE ` JSON records (`storage/v1`). Each case imports 8 MiB from a temporary project. Transfer is the selected snapshot response, excluding listing and request bytes. Checkpoint size is logical `state.json` length including the sync baseline, not allocated blocks or cumulative writes. Save time is encoding plus remaining storage work. Reload includes validation; fresh Docker restore includes startup. These are separate probes, not end-to-end CLI latency.
+
+  Windows 11, Rust 1.99.1 test profile based on `e4e3555`, Docker 29.10.1 Linux amd64, offline coding container (1 CPU, 1 GiB). Five serial runs after one warm-up, 20/20 measured cases passed. Times are medians in ms; no performance threshold or speedup claim.
+
+  | Case | Transfer B | Checkpoint B | Import | Listing | Transfer | Encode | Storage | Reload | Docker restore |
+  |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+  | 16 files, unchanged | 11,185,248 | 22,374,656 | 219.0 | 149.1 | 207.0 | 474.0 | 21.0 | 624.9 | 844.0 |
+  | 16 files, one byte edited | 11,185,248 | 22,374,756 | 206.4 | 153.5 | 215.4 | 466.4 | 22.4 | 614.9 | 810.5 |
+  | 4,096 files, unchanged | 11,296,768 | 22,573,216 | 719.0 | 184.1 | 342.4 | 476.5 | 26.1 | 663.0 | 963.1 |
+  | 16 files, 1,048,584 B stdout | 11,185,248 | 22,382,930 | 207.9 | 150.4 | 205.2 | 469.5 | 22.2 | 614.7 | 865.9 |
+
+  The unchanged and one-byte cases transferred the same number of bytes. Large stdout retained both ends and the omission count in an 8,257-byte Windows tool result. Compare future implementations on the same fixtures before changing limits.
+
 - [ ] Prototype content-addressed file storage with digest validation and explicit executable metadata. Compare it to the full-snapshot baseline before adoption.
 - [ ] Transfer changed content incrementally. Detect additions, removals and mode changes without weakening eligibility or conflict checks.
 - [ ] Publish checkpoint manifests atomically only after referenced data is durable. Retain the last valid checkpoint on interruption or disk failure.

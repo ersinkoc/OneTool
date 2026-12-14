@@ -8,6 +8,8 @@ use serde::{Serialize, Serializer};
 use serde_json::json;
 use std::{cell::Cell, fs, time::Instant};
 
+mod storage;
+
 struct TimedCheckpoint<'a> {
     session: &'a Session,
     encode_ns: Cell<Option<u128>>,

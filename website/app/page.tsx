@@ -21,7 +21,7 @@ export default function Home() {
         <div className="intro">
           <a className="release mono" href={sitePath(`/changelog/#v${version}`)}><i/>v{version}<b/>Release notes <span>↗</span></a>
           <h1 id="title">Four tools.<br/><em>One agent.</em></h1>
-          <p>OneTool is a terminal coding agent. Ask it to trace a bug, patch the code and run tests in Docker. Sign in with <strong>ChatGPT</strong> instead of an API key.</p>
+          <p>OneTool is a terminal coding agent. Trace a bug, patch code and run tests in Docker. Resume your session and choose when edits reach your project. Sign in with <strong>ChatGPT</strong> instead of an API key.</p>
           <div className="actions">
             <a className="button primary" href="#install">Get started <span>↓</span></a>
             <a className="button" href="#demo"><svg width="15" height="16" viewBox="0 0 15 16" aria-hidden="true"><path fill="currentColor" d="M3 2 14 8 3 14Z"/></svg>View demo</a>
@@ -71,14 +71,43 @@ export default function Home() {
         <div className="installer">
           <p>At the OneTool prompt, paste this request. Wait for the answer and check the test output.</p>
           <Snippet text="Create a Rust calculator library with no dependencies. Implement addition and division. Return an error for division by zero. Write and run tests for all three cases."/>
-          <p>Review the changes, including the test for division by zero.</p>
+          <p>Run <code>/checks</code> to see which tests ran and whether they passed. Then review the changes, including the test for division by zero.</p>
           <Snippet text="/diff"/>
           <p>Want to keep the files? Export to a new folder before typing <code>/exit</code>. The destination must not already exist.</p>
           <Snippet text="/export ../calculator"/>
         </div>
       </section>
+      <section id="publish" className="wrap block split" aria-labelledby="publish-title">
+        <div><div className="label">05 / Existing projects</div>
+          <h2 id="publish-title">Choose when edits reach your files.</h2>
+          <p>In a trusted project, start a synced session with <code>--publish</code>. OneTool remembers your choice on resume. Every write still requires a conflict check. Nothing is committed to Git.</p>
+          <a className="inline" href={sitePath('/docs/cli/#publish-policies')}>Compare all four policies →</a>
+        </div>
+        <div className="installer">
+          <p>Review a diff preview before writing changes. Only <code>y</code> or <code>yes</code> approves the edits.</p>
+          <Snippet text="onetool --publish ask"/>
+          <p>Sync only when all required test suites pass on the exact copy you’re about to write.</p>
+          <Snippet text="onetool --publish verified"/>
+          <p>Import the project but keep edits in the session. Use <code>/diff</code> to review them.</p>
+          <Snippet text="onetool --publish never"/>
+          <p>The default, <code>always</code>, syncs eligible changes even if tests fail or don’t run.</p>
+        </div>
+      </section>
+      <section id="session" className="wrap block split" aria-labelledby="session-title">
+        <div><div className="label">06 / Saved sessions</div>
+          <h2 id="session-title">Pick up where you left off.</h2>
+          <p>Run <code>onetool --resume demo</code> to reopen a session named <code>demo</code>. Use <code>/status</code> to see what changed, what passed and whether your files were updated.</p>
+          <a className="inline" href={sitePath('/docs/cli/#following-a-task')}>Track a task with /usage and /status →</a>
+        </div>
+        <div className="links">{[
+          ['/map calculator', 'Rank files in the saved copy by keyword without calling the model.', 'project-map'],
+          ['/context', 'Inspect the byte budget, saved requirements, decisions and open questions.', 'structured-context'],
+          ['/checks', 'Review saved commands and test results without rerunning them.', 'following-a-task'],
+          ['/compact', 'Ask the model to summarize older history while keeping the goal and two newest groups.', 'manual-compaction'],
+        ].map(([command, detail, anchor]) => <a key={command} href={sitePath(`/docs/cli/#${anchor}`)}><strong>{command}</strong><small>{detail}</small><span>↗</span></a>)}</div>
+      </section>
       <section id="docs" className="wrap block split">
-        <div><div className="label">05 / Resources</div><h2>Find a guide.</h2>
+        <div><div className="label">07 / Resources</div><h2>Find a guide.</h2>
           <p>Resume a session, inspect a change or learn exactly which files OneTool can see.</p>
           <a className="inline" href={sitePath('/changelog/')}>What’s new in v{version} →</a>
         </div>

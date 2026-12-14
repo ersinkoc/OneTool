@@ -133,6 +133,6 @@ export function Install() {
     <Snippet text="onetool login"/>
     <p>Back in your terminal, start an empty workspace without write-back.</p>
     <Snippet text="onetool --isolated"/>
-    <p>Without <code>--isolated</code>, coding sessions automatically update eligible files in the current directory. Bash runs without approval. <a href={sitePath('/docs/installation/')}>Installation guide ↗</a></p>
+    <p>By default, <code>onetool</code> syncs eligible edits even if tests fail. <a href="#publish">Choose a publish policy</a> to control write-back. Bash runs in Docker without approval. <a href={sitePath('/docs/installation/')}>Installation guide ↗</a></p>
   </div>;
 }
