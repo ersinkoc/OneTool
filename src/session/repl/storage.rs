@@ -73,9 +73,9 @@ fn measure(dir: &Path, remaining: &mut usize) -> io::Result<Option<Usage>> {
         let Some(name) = name.to_str() else { continue };
         let bucket = if numbered(name, "history-") {
             &mut usage.history
-        } else if numbered(name, "before-") {
+        } else if numbered(name, "before-") || numbered(name, "prior-") {
             &mut usage.backups
-        } else if numbered(name, "publish-") {
+        } else if numbered(name, "publish-") || numbered(name, "restore-") {
             &mut usage.journals
         } else {
             continue;

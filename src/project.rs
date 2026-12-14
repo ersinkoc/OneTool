@@ -120,6 +120,14 @@ impl Project {
         changes
     }
 
+    // A journal records content writes, not executable-only differences.
+    pub(crate) fn content_writes_since(&self, before: &Self) -> usize {
+        self.0
+            .iter()
+            .filter(|(path, (data, _))| before.0.get(*path).is_none_or(|(old, _)| old != data))
+            .count()
+    }
+
     /// Net sandbox changes against the saved baseline, never the live host.
     pub fn changed_paths<'a>(
         &'a self,

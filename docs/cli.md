@@ -4,6 +4,22 @@
 
 Commands apply to v0.0.10. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
 
+## Machine output
+
+Source builds support two session-only formats. The choice applies to this invocation, not the saved session. Text remains the default.
+
+```powershell
+onetool --json --publish verified 'Fix the failing tests' | ConvertFrom-Json
+onetool session fixes --jsonl --publish never --file tasks.md
+onetool --resume fixes --jsonl
+```
+
+- `--json` writes a single [v1 result](schemas/result-v1.schema.json) on answer delivery. Exactly one task must be due, counting pending answers, interrupted work and queued prompts. Use `--jsonl` for multiple tasks. No result is written if the task stops before delivery.
+- `--jsonl` writes one flushed [v1 event](schemas/event-v1.schema.json) per line. Keep both schema files together. After startup, `session.started` or `session.resumed` precedes each invocation's `task.started` / `task.result` pairs. Each result contains the same object as `--json`. `session.finished` ends a successful invocation. An execution error emits `session.failed` when possible. Startup errors, cancellation and broken pipes may leave empty or incomplete output. Check the process exit code and keep stderr separate.
+- `seq` starts at 1 per invocation. `task` is the one-based session task number, not an attempt number. An interrupted task starts again with the same number. If output or acknowledgement fails, resume can deliver that task again without re-running it. Deduplicate results by session and task within the same local session history.
+- `verification` describes required suites for the saved project (`snapshot` is its Base64 SHA-256 digest). `checks` lists required suites only; missing current evidence has null outcome and counts. `changes` counts saved changes, not actual host writes. `usage` is per task: `reported` and `missing` count responses. Input/output are subtotals if reports are missing; cached and reasoning are reported subsets. Unknown counts are `null`, not zero. Older checkpoints can lack entire sections.
+- Neither format enters the REPL, accepts `-i` or `--export`, or reads approval from stdin. Supply a prompt, task file or unfinished session. The normal default **can write to the project**. `--publish ask` holds edits without showing a diff; reopen in text mode with `--resume NAME --publish ask` to review. A successful exit alone does not mean tests passed or changes synced. Check `verification` and `publication` separately. Answers and stderr can contain private text.
+
 ## Start from the command line
 
 ```sh
@@ -23,9 +39,27 @@ onetool --resume calc
 - Choose `--model` from `onetool models` or use the first listed model. `--effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh`, depending on the model. A saved session keeps both settings.
 - Answers go to stdout. The prompt, resume instructions, usage and timings go to stderr. Press Ctrl+C to cancel.
 
+## Working modes
+
+In the source build, choose a mode when starting a session, for example `onetool --mode plan 'Refactor the parser'` or `onetool session fix --mode edit 'Fix the failing tests'`.
+
+| `--mode` | Behavior |
+| --- | --- |
+| `auto` (default) | Infer the workflow from each prompt and use the normal publication policy. |
+| `ask` | Explain the answer using project evidence. |
+| `plan` | Outline ordered steps, prerequisites and acceptance checks without implementing them. |
+| `review` | Report findings by severity and location. |
+| `edit` | Keep normal prompt permissions. Preview pending edits and ask before writing to the original project. |
+
+`ask`, `plan` and `review` block model Bash and patch calls even for a prompt requesting edits. Search and file reads remain available. `--mode ask` is read-only; `--publish ask` controls approval, not tool access.
+
+In synchronized `edit` sessions only `--publish ask` (default) and `--publish never` are allowed. The diff on stderr can contain private text. Decline or close stdin to keep changes in the session. Use `onetool --resume fix --publish ask` for a fresh preview and decision. Approval never bypasses conflict checks. After an interrupted write, already installed files may remain; review the [recovery rules](workspace.md#interrupted-publication).
+
+The mode covers queued and follow-up prompts. Resume without `--mode` to retain it. To change modes start a new session. Older checkpoints use `auto`; non-auto sessions use checkpoint version 3, which older builds reject. `--isolated` works with every mode and never publishes to the original directory. Disposable `run` has no mode flag.
+
 ## Publish policies
 
-Use `onetool --publish verified 'Fix the failing tests'` or `onetool session demo --publish ask`. Publication writes eligible edits to the original project, not to Git. New sessions and older checkpoints default to `always`. A session with an explicit policy remembers it on resume.
+Use `onetool --publish verified 'Fix the failing tests'` or `onetool session demo --publish ask`. Publication writes eligible edits to the original project, not to Git. In `auto` mode, new sessions and older checkpoints default to `always`. A session with an explicit policy remembers it on resume.
 
 | Verification of the pending changes | `always` | `verified` | `ask` | `never` |
 | --- | --- | --- | --- | --- |
@@ -91,6 +125,11 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 | `/sessions` | List saved project names. |
 | `/storage [NAME]` | [List saved session sizes or inspect one session](#session-storage) without resuming it. |
 | `/resume NAME` | Switch to a project and continue any unfinished tasks. |
+| `/checkpoints` | List this session’s [pre-sync project backups](#restore-a-project). |
+| `/restore N` | Check backup N against the current session and preview affected paths without writes. |
+| `/undo N` | Preview reversing publication N, including any paths that would require deletion. |
+| `/redo N` | After a completed restore, preview reapplying publication N. No writes. |
+| `/restore N apply` | Repeat the preview and ask before replacing files and the saved project. |
 | `/last` | Print the latest completed answer locally without calling the model. |
 | `/plan` | Show the saved workflow, steps, criteria, milestone and check results. |
 | `/checks` | Show the saved task card and baseline, required and manual checks. Command previews may contain private text. |
@@ -113,11 +152,34 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 
 These are local controls, not tools for the model. Enter paths with spaces **without quotes** here. To send a prompt beginning with `/`, type `//` instead.
 
+## Restore a project
+
+**Preview only:** `/undo N` shows the reverse of publication N. If that publication added a file, the preview lists it as `removed` and blocks the entire operation rather than deleting it or silently undoing only some edits. For an interrupted restore use `/restore N` instead. After a successful restore, `/redo N` shows the original published changes only if both completed journals, both backups and the saved project agree. Both previews check affected host files under the same restrictions as restore. Neither accepts `apply`, prompts for approval, writes files or contacts the model. There is no redo write command.
+
+In a source build, resume the synchronized session from its original directory. For example, to inspect and restore the project as it was before publication 3, enter one command at a time:
+
+```text
+/checkpoints
+/restore 3
+/restore 3 apply
+```
+
+`/checkpoints` lists up to 100 pre-sync backup IDs, newest first (scan limit: 16,384 entries). These are candidates, not a history of every tool call. `/restore N` validates the backup against the completed publication journal and saved project. It shows affected paths on stderr without file contents or writes. Paths may be private. If the full list exceeds 32 KiB, restore stops rather than asking you to approve an incomplete preview.
+
+`apply` repeats the preview. Only `y` or `yes` approves it. Blank input, EOF or any other answer cancels. No model or Docker call is needed. A failed apply with redirected stdin stops the session so a queued confirmation cannot become a task.
+
+- Use a writable four-tool session with `--publish always` or `ask`, no held work and no pending tasks. Isolated sessions, legacy backups without journals and `verified` or `never` policies cannot restore to the host.
+- The saved project must match the publication’s output. Work backwards through matching points, not across intervening imports. If restoring would delete a file (including a published addition), rename it or truncate it to zero bytes, the entire operation is blocked.
+- After confirmation OneTool rechecks the original directory, saved state and affected files under the publication lock. Conflicting edits stop the operation. Unrelated local files stay untouched; `/export` copies the restored snapshot, not later local edits.
+- On success, the session keeps conversation history, `/last`, task counts and usage. The old plan, review and check results no longer apply. Start a new task for fresh evidence.
+
+**Interrupted restore:** Writes are atomic per file, not per batch. Before starting another task, reopen the same session and retry `/restore N apply` with fresh approval. `prior-N.json` retains the pre-restore project and `restore-N.json` tracks progress separately from the original backup and journal. Completed files are checked, not overwritten. If a local edit conflicts, preserve it and compare a separate `/export` copy. Do not remove recovery files.
+
 ## Session storage
 
 Use `/storage` to list logical bytes by session name, or `/storage demo` to see the checkpoint size and counts and sizes for histories, backups and publication journals for `demo`. The command works before the first prompt. It prints to stderr, reads metadata only and neither resumes nor locks another session. Active sessions may change during the scan. A listed checkpoint is not a guarantee that its contents are valid.
 
-Only regular `state.json`, `history-N.json`, `before-N.json` and `publish-N.json` entries directly inside a session count. Sizes are per filename, not allocated disk blocks or unique physical bytes. Symbolic links, Windows reparse points, temporary files, locks, unknown names and subdirectories are excluded. The scan visits at most 16,384 directory entries and shows up to 100 sessions. A partial report totals only the rows and files shown; query a name directly for a separate scan.
+Only regular `state.json`, `history-N.json`, `before-N.json`, `prior-N.json`, `publish-N.json` and `restore-N.json` entries directly inside a session count. Sizes are per filename, not allocated disk blocks or unique physical bytes. Symbolic links, Windows reparse points, temporary files, locks, unknown names and subdirectories are excluded. The scan visits at most 16,384 directory entries and shows up to 100 sessions. A partial report totals only the rows and files shown; query a name directly for a separate scan.
 
 **Retention:** Keep all checkpoints, archived histories, pre-sync backups and publication journals regardless of age. Exports are independent copies and are never searched or cleaned. The current format has no shared object store. The read-only cleanup preview reports **0 B eligible** because no artifact is known to be safe to reclaim. This command never deletes anything.
 

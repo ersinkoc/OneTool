@@ -49,6 +49,19 @@ impl Usage {
         }
     }
 
+    // A missing report is not a measurement of zero tokens. Expose subtotals
+    // only when at least one response provided both input and output.
+    pub fn token_counts(&self) -> Value {
+        serde_json::json!({
+            "input": (self.reported > 0).then_some(self.input),
+            "output": (self.reported > 0).then_some(self.output),
+            "cached": self.cached,
+            "reasoning": self.reasoning,
+            "reported": self.reported,
+            "missing": self.missing,
+        })
+    }
+
     pub fn total_label(&self) -> String {
         if self.reported == 0 {
             return "usage unavailable".into();

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::{io::Write, path::Path};
 
 mod journal;
+mod restore;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -39,9 +40,22 @@ impl Session {
             self.workspace.is_some(),
             "--publish requires a synchronized session"
         );
+        self.mode.check_policy(policy)?;
         self.policy = policy;
-        self.version = if policy.automatic() { 1 } else { 2 };
+        if self.mode.automatic() {
+            self.version = if policy.automatic() { 1 } else { 2 };
+        }
         Ok(())
+    }
+
+    pub(super) fn publication_status(&self) -> &'static str {
+        match &self.workspace {
+            None => "isolated",
+            Some(_) if self.held => "held",
+            Some(w) if w.pending() && self.sync_conflict => "conflict",
+            Some(w) if w.pending() => "pending",
+            Some(_) => "sync complete",
+        }
     }
 
     pub(super) async fn resume_policy(&mut self, policy: Policy, dir: &Path) -> Result<()> {
@@ -50,7 +64,7 @@ impl Session {
         if self.held && policy != Policy::Never {
             // Explicit reconsideration, never an implicit retry on plain resume.
             // Keep the durable hold until the guarded write succeeds.
-            self.publish_changes(dir).await?;
+            self.publish_changes(dir, true).await?;
         } else if changed {
             self.save(dir)?;
         }
@@ -68,13 +82,20 @@ impl Session {
         review.render(&self.project, preview)
     }
 
-    async fn allow_publication(&self) -> Result<bool> {
+    async fn allow_publication(&self, prompt: bool) -> Result<bool> {
         let Some(before) = self.workspace.as_ref().and_then(Workspace::baseline) else {
             return Ok(true);
         };
-        if self.policy.automatic() || self.project.changes_since(before) == Default::default() {
+        self.mode.check_policy(self.policy)?;
+        if (self.policy.automatic() && !self.mode.read_only())
+            || self.project.changes_since(before) == Default::default()
+        {
             return Ok(true);
         }
+        ensure!(
+            !self.mode.read_only(),
+            "read-only mode cannot publish changes"
+        );
         let hash = verify::digest(&self.project)?;
         let plan = self.plan.as_ref();
         let status = plan.map_or("unavailable", |p| p.status(&hash));
@@ -87,6 +108,7 @@ impl Session {
                 Policy::Verified => {
                     plan.is_some_and(|p| p.verified_for_publication(&self.project, &hash))
                 }
+                Policy::Ask if !prompt => false,
                 Policy::Ask => {
                     eprint!("{}", self.pending_preview(Some(""))?);
                     eprint!("Publish these changes? Verification: {status} [y/N] ");
@@ -111,14 +133,18 @@ impl Session {
     }
 
     // At-least-once delivery: never acknowledge before both publication and flush.
-    pub(super) async fn publish(&mut self, dir: &Path, out: &mut impl Write) -> Result<()> {
+    pub(super) async fn publish(
+        &mut self,
+        dir: &Path,
+        out: &mut impl super::automation::Delivery,
+    ) -> Result<()> {
         if !self.answer_pending {
             return Ok(());
         }
         if !self.held {
-            self.publish_changes(dir).await?;
+            self.publish_changes(dir, out.can_prompt()).await?;
         }
-        self.print_last(out)?;
+        out.deliver(self)?;
         self.answer_pending = false;
         if let Err(error) = self.save(dir) {
             self.answer_pending = true;
@@ -131,8 +157,8 @@ impl Session {
         Ok(())
     }
 
-    async fn publish_changes(&mut self, dir: &Path) -> Result<()> {
-        if !self.allow_publication().await? {
+    async fn publish_changes(&mut self, dir: &Path, prompt: bool) -> Result<()> {
+        if !self.allow_publication(prompt).await? {
             self.held = true;
             self.sync_conflict = false;
             return self.save(dir).context("could not checkpoint held changes");

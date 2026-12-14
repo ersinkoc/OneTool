@@ -311,15 +311,18 @@ Use measured failures to prioritize changes. Preserve existing calls and output 
 
 ### 11.1 Working modes and recovery controls
 
-- [ ] Enforce `--mode` in the runtime: `ask`, `plan` and `review` produce explanations, plans and findings without edits; `edit` holds changes for approval; `auto` preserves current defaults. Keep `--isolated` independent of mode.
-- [ ] Enforce the §8.2 publication table. Test held changes after missing, stale or failed checks. Neither approval nor a passing test overrides a host conflict.
-- [ ] Preview the pending sandbox delta before publication in `edit` mode. Test accept, reject, cancel and resume against the v0.0.10 journal.
-- [ ] Gate `/checkpoints` and `/restore` on passing recovery tests. Preview affected paths and stop on conflicting local edits.
-- [ ] Design guarded undo/redo with preview and conflict detection. Resolve added-file handling under the no-delete policy before enabling it.
+- [x] **v0.0.11 source:** Enforce [working modes](docs/cli.md#working-modes). `ask`, `plan` and `review` block Bash and patches across resume and follow-ups. `edit` requires approval before sync; `auto` keeps existing defaults. [CLI cases](src/acceptance/workflow/modes.rs) include isolated edit, reopen and export. Non-auto checkpoints use version 3 so older readers reject them.
+- [x] **v0.0.11 source:** Enforce the §8.2 [publication table](docs/cli.md#publish-policies). [Missing or stale reports and host conflicts](src/acceptance/workflow/modes.rs) · [Failed checks and policy matrix](src/acceptance/workflow/publication.rs). Neither approval nor a passing check overrides local edits.
+- [x] **v0.0.11 source:** Preview the pending delta before `edit` publication. [CLI tests](src/acceptance/workflow/modes.rs) cover approval, rejection, EOF and fresh confirmation with reconstructed partial progress. [Journal tests](src/session/tests/journal.rs) cancel publication after file one. Retry preserves the backup without another model call.
+
+  Windows 11 / Rust 1.99.1, offline Linux Docker and scripted loopback responses, working tree based on `1bab730`: 19 focused checks passed; 166 binary tests and one integration test passed serially. Formatting, Clippy and debug build passed. No live inference or release.
+
+- [x] **v0.0.11 source:** [List and restore journaled project backups](docs/cli.md#restore-a-project). `/restore N` previews paths without writing; `apply` repeats checks and requires confirmation. [CLI cases](src/acceptance/workflow/restore.rs) cover refusal, EOF, conflicts, corruption, protected additions, truncation and reopened exports. [Recovery tests](src/session/publication/restore/tests.rs) interrupt after file one, reject a later revert and resume with the original backup intact. Windows 11 / Rust 1.99.1, offline Linux Docker: 16 focused checks and 173/173 full serial tests passed. A single three-file fixture restored the pre-sync snapshot in 31.7 ms including CLI startup; not a performance guarantee or a power-loss test.
+- [x] **v0.0.11 source:** [Guarded undo/redo design and local previews](docs/kanban.md). `/undo N` rejects a whole batch if reversing additions would delete files. `/redo N` requires matching completed publication and restore records. [CLI cases](src/acceptance/workflow/restore.rs) and [interrupted restore](src/session/publication/restore/tests.rs) cover conflicts, incomplete records and no writes. Neither preview accepts `apply`; general undo/redo writes are not enabled.
 
 ### 11.2 Automation contract
 
-- [ ] Offer `--json` for one versioned result and `--jsonl` for ordered events. Publish schemas, preserve missing counts versus zero and test event order across resume.
+- [x] **v0.0.11 source:** [Session machine output](docs/cli.md#machine-output) provides one `--json` [result](docs/schemas/result-v1.schema.json) or ordered `--jsonl` [events](docs/schemas/event-v1.schema.json). [CLI tests](src/acceptance/workflow/automation.rs) cover missing versus zero counts, approval holds and interrupted queue order. [Schema validation](tests/automation.ps1) checked 3 results and 9 events. [Kanban evidence](docs/kanban.md#ot-11-06--session-automation-output).
 - [ ] Keep answers or machine data on stdout and progress and diagnostics on stderr. Test pipes, `NO_COLOR`, quiet and verbose output, narrow terminals and keyboard navigation.
 - [ ] Document exit codes after a compatibility review. Test success, invalid input, unavailable tools, failed required checks, conflicts and interruption. In `--non-interactive` mode return a documented user-action-required result instead of waiting for approval.
 

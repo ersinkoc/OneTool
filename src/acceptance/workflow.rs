@@ -629,11 +629,14 @@ async fn failure_comparison_recognizes_the_same_cargo_target_after_repair() -> R
     Ok(())
 }
 
+mod automation;
 mod diagnostics;
 mod manual_compact;
+mod modes;
 mod publication;
 mod quality;
 mod reads;
+mod restore;
 mod results;
 mod storage;
 mod structured;

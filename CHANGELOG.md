@@ -4,6 +4,14 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Add [versioned JSON results and JSONL session events](docs/cli.md#machine-output). Machine output preserves missing counts and holds edits requiring approval without reading stdin. Default text and checkpoint formats are unchanged.
+
+- Preview both directions of a journaled change with [`/undo N` and `/redo N`](docs/cli.md#restore-a-project). Both commands are local and preview-only. Redo checks the original publication and completed restore.
+
+- Add local [`/checkpoints` and `/restore N [apply]`](docs/cli.md#restore-a-project) for journaled pre-sync backups. Restore requires explicit confirmation, protects local edits and records separate recovery progress. No session migration or file deletion.
+
+- Add [working modes](docs/cli.md#working-modes) to coding sessions. `ask`, `plan` and `review` block model writes; `edit` requires approval before sync. The default `auto` keeps existing checkpoint formats. Non-auto sessions require a version 3 checkpoint reader.
+
 ## [0.0.10](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.10) - 2026-12-14
 
 **Storage, Performance & Recovery.** Close older processes before upgrading. Existing checkpoints remain self-contained; no migration or automatic cleanup runs. Finish interrupted publications with this version before downgrading, since older binaries do not read the journal.

@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 
 const CONTEXT: usize = 96 * 1024;
 
@@ -151,7 +151,8 @@ struct Args {
 pub struct Agent {
     pub(crate) base: Value,
     pub(crate) turns: VecDeque<Vec<Value>>,
-    seen: HashSet<String>,
+    // Stable ordering lets restore compare the saved and live session after reload.
+    seen: BTreeSet<String>,
     #[serde(skip)]
     pub(crate) budget: Option<usize>,
 }
@@ -173,7 +174,7 @@ impl Agent {
         Self {
             base,
             turns: VecDeque::new(),
-            seen: HashSet::new(),
+            seen: BTreeSet::new(),
             budget: None,
         }
     }

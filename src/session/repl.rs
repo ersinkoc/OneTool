@@ -14,6 +14,10 @@ const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /sessions      List saved session names
   /storage [NAME] Show saved session sizes and read-only cleanup preview
   /resume NAME   Switch to a checkpoint and continue unfinished tasks
+  /checkpoints   List this session's pre-sync backups
+  /restore N [apply] Preview affected paths; apply asks before writing
+  /undo N        Preview reversing publication N (no writes)
+  /redo N        Preview reapplying N after restore (no writes)
   /last          Print the last completed answer again
   /plan          Show saved workflow, criteria and checks
   /checks        Review required and manual checks (commands may be private)
@@ -109,9 +113,27 @@ fn show_output(session: Option<&Session>, arg: &str, out: &mut impl Write) -> Re
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Direction {
+    Undo,
+    Redo,
+}
+
+impl Direction {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Undo => "UNDO",
+            Self::Redo => "REDO",
+        }
+    }
+}
+
 pub(super) enum Event {
+    Preview(u64, Direction),
     Tasks(VecDeque<String>),
     Verify(String),
+    Checkpoints,
+    Restore(u64, bool),
     Compact,
     Resume(String, Box<Session>, fs::File),
     Exit,
@@ -245,6 +267,35 @@ fn dispatch(
         ("/history", arg) => super::activity::history(session, arg, &mut io::stderr())?,
         ("/output", arg) => show_output(session, arg, &mut io::stderr())?,
         ("/storage", name) => storage::report(root, name, &mut io::stderr())?,
+        ("/checkpoints", "") => {
+            if session.is_some() {
+                return Ok(Some(Event::Checkpoints));
+            }
+            eprintln!("CHECKPOINTS  No saved session yet.");
+        }
+        ("/restore" | "/undo" | "/redo", args) => {
+            session.context("No saved session yet.")?;
+            let usage = match cmd {
+                "/undo" => "usage: /undo N",
+                "/redo" => "usage: /redo N",
+                _ => "usage: /restore N [apply]",
+            };
+            let mut words = args.split_whitespace();
+            let raw = words.next().context(usage)?;
+            let id = raw
+                .parse::<u64>()
+                .ok()
+                .filter(|n| *n > 0 && n.to_string() == raw)
+                .context(usage)?;
+            let event = match (cmd, words.next()) {
+                ("/undo", None) => Event::Preview(id, Direction::Undo),
+                ("/redo", None) => Event::Preview(id, Direction::Redo),
+                ("/restore", None) => Event::Restore(id, false),
+                ("/restore", Some("apply")) if words.next().is_none() => Event::Restore(id, true),
+                _ => anyhow::bail!(usage),
+            };
+            return Ok(Some(event));
+        }
         ("/sessions", "") => {
             let mut names = Vec::new();
             if root.try_exists()? {

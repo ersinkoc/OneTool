@@ -1,0 +1,208 @@
+//! Invocation-local delivery. Never serialize a checkpoint, tool payload or
+//! verifier diagnostic to the public wire format.
+use super::{Policy, Session, verify};
+use anyhow::{Result, ensure};
+use serde_json::{Value, json};
+use std::io::Write;
+
+pub(super) trait Delivery {
+    fn can_prompt(&self) -> bool;
+    fn start_task(&mut self, _task: u64) -> Result<()> {
+        Ok(())
+    }
+    fn deliver(&mut self, session: &Session) -> Result<()>;
+}
+
+impl<W: Write> Delivery for W {
+    fn can_prompt(&self) -> bool {
+        true
+    }
+    fn deliver(&mut self, session: &Session) -> Result<()> {
+        session.print_last(self)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Format {
+    Text,
+    Json,
+    Jsonl,
+}
+
+impl Format {
+    pub(super) fn select(json: bool, jsonl: bool) -> Self {
+        if json {
+            Self::Json
+        } else if jsonl {
+            Self::Jsonl
+        } else {
+            Self::Text
+        }
+    }
+
+    // Check both sides of a resume before changing a saved policy or publishing.
+    pub(super) fn validate(
+        self,
+        saved: Option<&Session>,
+        queued: usize,
+        policy: Option<Policy>,
+    ) -> Result<()> {
+        if self == Self::Text {
+            return Ok(());
+        }
+        let pending = saved.map_or(0, |s| {
+            s.pending.len() + usize::from(s.active.is_some()) + usize::from(s.answer_pending)
+        });
+        ensure!(
+            pending + queued > 0,
+            "no pending task; supply a prompt or --file"
+        );
+        ensure!(
+            self != Self::Json || pending + queued == 1,
+            "--json requires one task; use --jsonl for a queue"
+        );
+        ensure!(
+            !saved.is_some_and(|s| s.held && policy == Some(Policy::Ask)),
+            "retry held approval without --json or --jsonl"
+        );
+        Ok(())
+    }
+}
+
+pub(super) struct Output<W> {
+    writer: W,
+    format: Format,
+    name: String,
+    seq: u64,
+    broken: bool,
+}
+
+impl<W: Write> Output<W> {
+    pub(super) fn open(writer: W, format: Format, name: &str, resume: bool) -> Result<Self> {
+        let mut out = Self {
+            writer,
+            format,
+            name: name.into(),
+            seq: 0,
+            broken: false,
+        };
+        out.event(
+            if resume {
+                "session.resumed"
+            } else {
+                "session.started"
+            },
+            None,
+            None,
+        )?;
+        Ok(out)
+    }
+
+    fn line(&mut self, value: &Value) -> Result<()> {
+        let mut bytes = serde_json::to_vec(value)?;
+        bytes.push(b'\n');
+        // Never append a failure event to a partial record.
+        self.broken = true;
+        self.writer.write_all(&bytes)?;
+        self.writer.flush()?;
+        self.broken = false;
+        Ok(())
+    }
+
+    fn event(&mut self, kind: &str, task: Option<u64>, result: Option<Value>) -> Result<()> {
+        if self.format == Format::Jsonl {
+            self.seq += 1;
+            self.line(&json!({"version":1,"session":self.name,"seq":self.seq,"event":kind,"task":task,"result":result}))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(&mut self, run: Result<()>) -> Result<()> {
+        if !self.broken {
+            let event = if run.is_ok() {
+                "session.finished"
+            } else {
+                "session.failed"
+            };
+            if let Err(error) = self.event(event, None, None) {
+                return match run {
+                    Ok(()) => Err(error),
+                    Err(task) => {
+                        Err(task.context(format!("also failed to write final event: {error}")))
+                    }
+                };
+            }
+        }
+        run
+    }
+}
+
+impl<W: Write> Delivery for Output<W> {
+    fn can_prompt(&self) -> bool {
+        self.format == Format::Text
+    }
+
+    fn start_task(&mut self, task: u64) -> Result<()> {
+        self.event("task.started", Some(task), None)
+    }
+
+    fn deliver(&mut self, session: &Session) -> Result<()> {
+        if self.format == Format::Text {
+            return self.writer.deliver(session);
+        }
+        let snapshot = verify::digest(&session.project)?;
+        let plan = session.plan.as_ref();
+        let result = json!({
+            "version": 1,
+            "session": self.name,
+            "task": session.completed,
+            "answer": session.last_answer()?,
+            "snapshot": snapshot,
+            "verification": plan.map_or("unavailable", |p| p.status(&snapshot)),
+            "checks": plan.map(|p| p.check_results(&snapshot)),
+            "publication": session.publication_status(),
+            "changes": session.change_counts().map(|c| json!({"added":c.added,"modified":c.modified,"removed":c.removed})),
+            "usage": session.task_usage.as_ref().map(|u| u.token_counts()),
+        });
+        if self.format == Format::Json {
+            self.line(&result)
+        } else {
+            self.event("task.result", Some(session.completed), Some(result))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn automation_flush_failure_keeps_pending_delivery() -> Result<()> {
+        struct Broken(Vec<u8>);
+        impl Write for Broken {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.0.write(data)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+        }
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let mut s = Session::new("demo".into(), None, ["Explain".into()].into())?;
+        s.complete(dir, "saved".into())?;
+        let mut out = Output::open(Broken(Vec::new()), Format::Json, "demo", false)?;
+        assert!(s.publish(dir, &mut out).await.is_err());
+        let mut saved = Session::load(dir)?;
+        assert!(saved.answer_pending);
+        let mut retry = Output::open(Vec::new(), Format::Json, "demo", true)?;
+        saved.publish(dir, &mut retry).await?;
+        assert_eq!(retry.writer, out.writer.0);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&retry.writer)?["answer"],
+            "saved"
+        );
+        assert!(!Session::load(dir)?.answer_pending);
+        Ok(())
+    }
+}

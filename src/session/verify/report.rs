@@ -30,6 +30,10 @@ pub(in crate::session) struct Report {
 }
 
 impl Report {
+    pub(in crate::session) fn counts(&self) -> serde_json::Value {
+        serde_json::json!(self.counts)
+    }
+
     pub(super) fn read(scope: Option<Suite>, result: &CommandOutput) -> (Self, Outcome) {
         let counts = if result.truncated {
             None

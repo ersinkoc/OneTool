@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OneTool session event v1 (one JSONL line)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "seq", "session", "event", "task", "result"],
+  "properties": {
+    "version": { "const": 1 },
+    "seq": { "type": "integer", "minimum": 1 },
+    "session": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+    "event": { "type": "string" },
+    "task": { "type": ["integer", "null"], "minimum": 1 },
+    "result": { "type": ["object", "null"] }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "event": { "enum": ["session.started", "session.resumed", "session.finished", "session.failed"] },
+        "task": { "type": "null" },
+        "result": { "type": "null" }
+      }
+    },
+    {
+      "properties": {
+        "event": { "const": "task.started" },
+        "task": { "type": "integer" },
+        "result": { "type": "null" }
+      }
+    },
+    {
+      "properties": {
+        "event": { "const": "task.result" },
+        "task": { "type": "integer" },
+        "result": { "$ref": "result-v1.schema.json" }
+      }
+    }
+  ]
+}

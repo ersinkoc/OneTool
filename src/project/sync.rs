@@ -108,6 +108,23 @@ impl Workspace {
         self.before.is_some()
     }
 
+    // Use the recorded published bytes, never a fresh scan that could grant
+    // permission to replace intervening editor changes.
+    pub(crate) fn for_restore(&self, published: &Project) -> Result<Self> {
+        ensure!(
+            !self.pending(),
+            "finish pending publication before restoring"
+        );
+        Ok(Self {
+            root: self.root.clone(),
+            before: Some(published.clone()),
+        })
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     // Never send host ignore files to Docker. Filter new candidates with the
     // same nested rules as import. Previously imported files remain subject
     // to publication checks even if the host rules changed during the task.
@@ -373,7 +390,14 @@ fn checked_dir(dir: &Path) -> Result<()> {
 
 // Session sidecars must also be bounded, regular, unlinked files. Canonicalize
 // the directory first: session paths on Windows need not use the extended prefix.
+pub(crate) fn check_storage_dir(dir: &Path) -> Result<()> {
+    let meta = fs::symlink_metadata(dir)?;
+    ensure!(meta.is_dir() && !linked(&meta), "unsafe session directory");
+    Ok(())
+}
+
 pub(crate) fn sidecar(dir: &Path, name: &str, limit: usize) -> Result<Option<Vec<u8>>> {
+    check_storage_dir(dir)?;
     let path = dir.canonicalize()?.join(name);
     let Some(meta) = metadata(&path)? else {
         return Ok(None);

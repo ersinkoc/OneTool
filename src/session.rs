@@ -14,12 +14,13 @@ use std::{
     collections::VecDeque,
     fs,
     io::{Read, Write},
-    path::{Path, PathBuf},
+    path::Path,
     time::Duration,
 };
 use tokio::time::timeout;
 
 mod activity;
+mod automation;
 mod compact;
 mod metrics;
 mod publication;
@@ -31,98 +32,11 @@ mod tests;
 pub(crate) mod verify;
 mod workflow;
 
-#[derive(clap::Args)]
-#[command(after_help = "Examples:
-  session calculator
-  session calculator --resume 'Add tests and run them.'
-  session demo --file tasks.md
-  session trial --isolated --file tasks.md --export ./trial
-
-No prompt: interactive, one prompt per line, /exit to save and quit.
-By default, sessions sync eligible files here after each answer. See --publish.
-Use --isolated for a blank project. Code runs offline in Docker. Prompts, results
-and files are saved locally. Never include secrets. Export only to a new directory.")]
-pub struct Options {
-    /// A local session name (letters, digits, hyphens and underscores)
-    name: String,
-    /// Reopen the last saved checkpoint and continue unfinished work
-    #[arg(long)]
-    resume: bool,
-    /// A single prompt; omit to enter interactive mode
-    prompt: Option<String>,
-    #[command(flatten)]
-    input: Input,
-}
-
-#[derive(clap::Args)]
-pub struct Quick {
-    /// Name the new project (default: generated and printed)
-    #[arg(long, conflicts_with = "resume")]
-    name: Option<String>,
-    /// Continue a saved project, including any unfinished queue
-    #[arg(long, value_name = "NAME")]
-    resume: Option<String>,
-    /// A single quoted task; omit to enter interactive mode
-    #[arg(value_parser = quick_prompt)]
-    prompt: Option<String>,
-    #[command(flatten)]
-    input: Input,
-}
-
-// With root options present, clap otherwise treats e.g. `--name demo logout`
-// as a task to send to the provider rather than a misplaced command.
-fn quick_prompt(text: &str) -> Result<String> {
-    use clap::Subcommand;
-    ensure!(
-        !crate::Action::has_subcommand(text),
-        "put the subcommand before its options"
-    );
-    validate(text)?;
-    Ok(text.to_owned())
-}
-
-impl From<Quick> for Options {
-    fn from(quick: Quick) -> Self {
-        let resume = quick.resume.is_some();
-        let name = quick
-            .resume
-            .or(quick.name)
-            .unwrap_or_else(|| format!("work-{:08x}", uuid::Uuid::new_v4().as_fields().0));
-        Self {
-            name,
-            resume,
-            prompt: quick.prompt,
-            input: quick.input,
-        }
-    }
-}
-
-#[derive(clap::Args)]
-struct Input {
-    /// Host sync policy (default: always). Saved across resume; use never for a project copy without write-back.
-    #[arg(long, value_enum, conflicts_with = "isolated")]
-    publish: Option<Policy>,
-    /// Start empty and never sync to this directory. Use --export for a copy.
-    #[arg(long, conflicts_with = "resume")]
-    isolated: bool,
-    /// Stay at the prompt after the initial task or queue. Use /export there.
-    #[arg(short, long, conflicts_with = "export")]
-    interactive: bool,
-    /// UTF-8 prompt chain separated by lines containing only ---
-    #[arg(long, conflicts_with = "prompt")]
-    file: Option<PathBuf>,
-    /// Save a copy of the project to a new directory
-    #[arg(long)]
-    export: Option<PathBuf>,
-    /// Model ID for a new session (default: first listed)
-    #[arg(short, long, conflicts_with = "resume")]
-    model: Option<String>,
-    /// Reasoning effort for a new session
-    #[arg(short,long,conflicts_with="resume",value_parser=["none","minimal","low","medium","high","xhigh"])]
-    effort: Option<String>,
-    #[command(flatten)]
-    limits: Limits,
-}
+mod cli;
+use cli::Input;
+pub use cli::{Options, Quick};
+mod mode;
+use mode::WorkingMode;
 
 #[derive(clap::Args)]
 struct Limits {
@@ -191,6 +105,8 @@ fn chain(path: &Path) -> Result<VecDeque<String>> {
 #[derive(Serialize, Deserialize)]
 struct Session {
     version: u8,
+    #[serde(default, skip_serializing_if = "WorkingMode::automatic")]
+    mode: WorkingMode,
     #[serde(default, skip_serializing_if = "Policy::automatic")]
     policy: Policy,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -252,6 +168,7 @@ impl Session {
         );
         Ok(Self {
             version: 1,
+            mode: WorkingMode::Auto,
             policy: Policy::Always,
             held: false,
             agent,
@@ -286,14 +203,7 @@ impl Session {
             buf
         })
         .map_err(|_| anyhow::anyhow!("unreadable session checkpoint"))?;
-        ensure!(
-            matches!(saved.version, 1 | 2),
-            "unsupported checkpoint version"
-        );
-        ensure!(
-            saved.version == 1 || !saved.policy.automatic(),
-            "missing checkpoint publication policy"
-        );
+        saved.validate_mode()?;
         ensure!(
             !saved.held || saved.workspace.as_ref().is_some_and(Workspace::pending),
             "missing held baseline"
@@ -397,11 +307,12 @@ impl Session {
                 return self.complete(dir, text);
             }
             self.check_milestone(dir, shell, limits).await?;
-            let workflow = self
+            let mut workflow = self
                 .plan
                 .as_ref()
                 .map(workflow::Plan::instructions)
                 .unwrap_or_default();
+            workflow.push_str(self.mode.directive());
             let budget = limits.budget(self.agent.budget);
             let response = progress::watch(&format!("{label} | model"), async {
                 let reserved = serde_json::to_vec(&workflow)?.len();
@@ -422,6 +333,12 @@ impl Session {
             let step = self.agent.accept(response.items)?;
             if details && let Some(input) = activity::input(&step) {
                 eprintln!("  IN     {input}");
+            }
+            if self.mode.read_only() {
+                ensure!(
+                    self.plan.as_ref().is_some_and(workflow::Plan::inspection),
+                    "invalid read-only task plan"
+                );
             }
             let denied = self.plan.as_ref().and_then(|plan| plan.rejected(&step));
             let (id, key, label, mut result) = match step {
@@ -539,16 +456,20 @@ impl Session {
         Ok(())
     }
 
-    fn print_last(&self, out: &mut impl Write) -> Result<()> {
-        let text = self
-            .agent
+    fn last_answer(&self) -> Result<&str> {
+        self.agent
             .turns
             .back()
             .and_then(|group| group.last())
             .filter(|item| item["role"] == "assistant")
             .and_then(|item| item["content"].as_str())
-            .context("no completed answer yet")?;
-        let clean = text.replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "");
+            .context("no completed answer yet")
+    }
+
+    fn print_last(&self, out: &mut impl Write) -> Result<()> {
+        let clean = self
+            .last_answer()?
+            .replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "");
         writeln!(out, "{clean}")?;
         out.flush()?;
         Ok(())
@@ -557,7 +478,7 @@ impl Session {
     async fn drain(
         &mut self,
         name: &str,
-        out: &mut impl Write,
+        out: &mut impl automation::Delivery,
         dir: &Path,
         shell: &mut Shell,
         limits: &Limits,
@@ -565,6 +486,11 @@ impl Session {
     ) -> Result<()> {
         self.publish(dir, out).await?;
         while self.next(dir)? {
+            out.start_task(
+                self.completed
+                    .checked_add(1)
+                    .context("task number overflow")?,
+            )?;
             let progress = progress::Prompt::start(name);
             self.metrics.begin();
             let mut pause = recovery_state::Pause::armed(dir, self.metrics.clone());
@@ -615,6 +541,9 @@ pub async fn run(
         input,
     } = options;
     let Input {
+        json,
+        jsonl,
+        mode,
         publish,
         isolated,
         interactive,
@@ -637,6 +566,7 @@ pub async fn run(
     let mut _owner = claim(&root, &name)?;
     let mut session = if resume {
         let saved = Session::load(&dir)?;
+        saved.check_mode(mode)?;
         if queue.is_empty()
             && let Some(dest) = &export
         {
@@ -654,29 +584,40 @@ pub async fn run(
         );
         None
     };
+    let format = automation::Format::select(json, jsonl);
+    format.validate(session.as_ref(), queue.len(), publish)?;
     // Preserve unattended resume: a paused chain exits after draining unless -i was given.
     let chat = interactive
         || (queue.is_empty()
             && session
                 .as_ref()
                 .is_none_or(|s| !s.answer_pending && s.active.is_none() && s.pending.is_empty()));
-    if chat {
-        let sync = session
+    let selected_mode = session
+        .as_ref()
+        .map_or_else(|| mode.unwrap_or_default(), |s| s.mode);
+    let policy = publish.unwrap_or_else(|| {
+        session
             .as_ref()
-            .map_or(!isolated, |s| s.workspace.is_some());
-        repl::welcome(
-            &cwd,
-            sync,
-            publish
-                .or_else(|| session.as_ref().map(|s| s.policy))
-                .unwrap_or_default(),
-        );
+            .map_or_else(|| selected_mode.default_policy(), |s| s.policy)
+    });
+    let sync = session
+        .as_ref()
+        .map_or(!isolated, |s| s.workspace.is_some());
+    if sync {
+        selected_mode.check_policy(policy)?;
+    }
+    if chat {
+        repl::welcome(&cwd, sync, policy);
     }
     // No model lookup or new checkpoint until the user actually submits a task.
     if session.is_none() && queue.is_empty() {
         match repl::read(&name, &root, None, &limits).await? {
             repl::Event::Exit => return Ok(()),
-            repl::Event::Verify(_) | repl::Event::Compact => anyhow::bail!("no snapshot yet"),
+            repl::Event::Verify(_)
+            | repl::Event::Compact
+            | repl::Event::Checkpoints
+            | repl::Event::Preview(..)
+            | repl::Event::Restore(..) => anyhow::bail!("no snapshot yet"),
             repl::Event::Tasks(tasks) => queue = tasks,
             repl::Event::Resume(next, saved, owner) => {
                 _owner = owner;
@@ -687,6 +628,7 @@ pub async fn run(
         }
     }
     let mut session = if let Some(mut saved) = session {
+        saved.check_mode(mode)?;
         if let Some(policy) = publish {
             saved
                 .workspace
@@ -717,7 +659,11 @@ pub async fn run(
         let mut state = Session::new(selected.slug, effort, queue)?;
         state.agent.budget = Some(limits.budget(selected.budget));
         state.workspace = workspace;
-        if let Some(policy) = publish {
+        state.mode = selected_mode;
+        if !selected_mode.automatic() {
+            state.version = 3;
+        }
+        if state.workspace.is_some() {
             state.set_policy(policy)?;
         }
         if let Some(workspace) = &mut state.workspace {
@@ -732,21 +678,17 @@ pub async fn run(
         state.create(&dir)?;
         state
     };
-    let mut out = std::io::stdout();
+    use automation::Delivery;
     loop {
         if let Some(workspace) = &session.workspace {
             ensure!(!isolated, "--isolated cannot open a synchronized session");
             workspace.check(&cwd, account)?;
         }
+        if !session.mode.automatic() {
+            eprintln!("MODE     {:?}", session.mode);
+        }
         eprintln!("Continue later: onetool --resume {name}");
-        // Recover the previous answer even if the next model lookup is unavailable.
-        if let Err(error) = session.publish(&dir, &mut out).await {
-            Session::report_failure(&dir);
-            return Err(error.context(recovery(&name)));
-        }
-        if session.active.is_some() || !session.pending.is_empty() {
-            session.ensure_budget(http, login, &limits).await?;
-        }
+        let mut out = automation::Output::open(std::io::stdout(), format, &name, resume)?;
         let meter = session.metrics.clone();
         let mut respond = async |request: &Value| {
             api::respond_counted(http, &login.access(http).await?, request, |retry| {
@@ -754,14 +696,52 @@ pub async fn run(
             })
             .await
         };
-        session
-            .drain(&name, &mut out, &dir, shell, &limits, &mut respond)
-            .await?;
+        let result = async {
+            // Recover the previous answer even if the next model lookup is unavailable.
+            if session.answer_pending {
+                out.start_task(session.completed)?;
+            }
+            if let Err(error) = session.publish(&dir, &mut out).await {
+                Session::report_failure(&dir);
+                return Err(error.context(recovery(&name)));
+            }
+            if session.active.is_some() || !session.pending.is_empty() {
+                session.ensure_budget(http, login, &limits).await?;
+            }
+            session
+                .drain(&name, &mut out, &dir, shell, &limits, &mut respond)
+                .await
+        }
+        .await;
+        out.finish(result)?;
         if !chat {
             break;
         }
         match repl::read(&name, &root, Some(&session), &limits).await? {
             repl::Event::Exit => break,
+            repl::Event::Checkpoints => {
+                if let Err(error) = session.checkpoints(&dir) {
+                    eprintln!("CHECKPOINTS  {error:#}");
+                }
+            }
+            repl::Event::Preview(id, direction) => {
+                if let Err(error) = session.preview_history(&dir, &cwd, account, id, direction) {
+                    eprintln!("{}  {error:#}", direction.label());
+                }
+            }
+            repl::Event::Restore(id, apply) => {
+                if let Err(error) = session
+                    .restore_checkpoint(&dir, &cwd, account, id, apply)
+                    .await
+                {
+                    // Do not turn a piped confirmation into the next model prompt
+                    // when a preflight failure prevented the question.
+                    if apply && !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+                        return Err(error.context("RESTORE blocked"));
+                    }
+                    eprintln!("RESTORE  {error:#}");
+                }
+            }
             repl::Event::Compact => {
                 if let Err(e) = session
                     .manual_compact(&dir, http, login, &limits, respond)
@@ -784,6 +764,7 @@ pub async fn run(
                     publish.is_none_or(|policy| saved.policy == policy),
                     "different --publish policy; reopen this session directly"
                 );
+                saved.check_mode(Some(session.mode))?;
                 session = *saved;
             }
         }

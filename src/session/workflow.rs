@@ -141,6 +141,10 @@ impl Plan {
         text
     }
 
+    pub(super) fn inspection(&self) -> bool {
+        self.mode == Mode::Inspect
+    }
+
     pub(super) fn disposable_bash(&self) -> bool {
         self.mode.access() == Access::Disposable
     }
@@ -213,6 +217,23 @@ impl Plan {
                             && e.report.as_ref().is_some_and(|r| r.proves_pass(*suite))
                     })
             })
+    }
+
+    pub(super) fn check_results(&self, hash: &str) -> Vec<serde_json::Value> {
+        self.suites
+            .iter()
+            .map(|suite| {
+                let check = self
+                    .checks
+                    .iter()
+                    .find(|e| e.snapshot == hash && e.check == suite.reason());
+                serde_json::json!({
+                    "suite": suite,
+                    "outcome": check.map(|e| e.outcome),
+                    "counts": check.and_then(|e| e.report.as_ref()).map(|report| report.counts()),
+                })
+            })
+            .collect()
     }
 
     pub(super) fn status(&self, hash: &str) -> &'static str {
@@ -317,6 +338,10 @@ impl Session {
         {
             let before = self.baseline();
             let mut plan = Plan::new(goal, before.unwrap_or(&self.project));
+            if self.mode.read_only() {
+                plan.mode = Mode::Inspect;
+                plan.phase = Phase::Inspect;
+            }
             if before.is_none_or(|p| self.project.changes_since(p) != Default::default()) {
                 plan.invalidate(&self.project);
             }
@@ -405,13 +430,7 @@ impl Session {
             None if self.active.is_some() => (Phase::Work, "unavailable"),
             None => (Phase::Answered, "unavailable"),
         };
-        let publication = match &self.workspace {
-            None => "isolated",
-            Some(_) if self.held => "held",
-            Some(w) if w.pending() && self.sync_conflict => "conflict",
-            Some(w) if w.pending() => "pending",
-            Some(_) => "sync complete",
-        };
+        let publication = self.publication_status();
         let delivery = if self.active.is_some() {
             "not ready"
         } else if self.answer_pending {

@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OneTool session task result v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "session", "task", "answer", "snapshot", "verification", "checks", "publication", "changes", "usage"],
+  "properties": {
+    "version": { "const": 1 },
+    "session": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+    "task": { "type": "integer", "minimum": 1 },
+    "answer": { "type": "string" },
+    "snapshot": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$" },
+    "verification": { "enum": ["not required", "unavailable", "not run", "stale", "failed", "partial", "passed"] },
+    "publication": { "enum": ["isolated", "held", "sync complete"] },
+    "checks": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["suite", "outcome", "counts"],
+        "properties": {
+          "suite": { "enum": ["Cargo", "Unittest", "TestsDir"] },
+          "outcome": { "enum": [null, "passed", "skipped", "compilation", "assertion", "dependency", "environment", "failed"] },
+          "counts": {
+            "type": ["object", "null"],
+            "required": ["passed", "failed", "skipped"],
+            "properties": {
+              "passed": { "$ref": "#/$defs/count" },
+              "failed": { "$ref": "#/$defs/count" },
+              "skipped": { "$ref": "#/$defs/count" }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "changes": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["added", "modified", "removed"],
+      "properties": {
+        "added": { "$ref": "#/$defs/count" },
+        "modified": { "$ref": "#/$defs/count" },
+        "removed": { "$ref": "#/$defs/count" }
+      }
+    },
+    "usage": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["input", "output", "cached", "reasoning", "reported", "missing"],
+      "properties": {
+        "input": { "$ref": "#/$defs/optionalCount" },
+        "output": { "$ref": "#/$defs/optionalCount" },
+        "cached": { "$ref": "#/$defs/optionalCount" },
+        "reasoning": { "$ref": "#/$defs/optionalCount" },
+        "reported": { "$ref": "#/$defs/count" },
+        "missing": { "$ref": "#/$defs/count" }
+      }
+    }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0 },
+    "optionalCount": { "type": ["integer", "null"], "minimum": 0 }
+  }
+}

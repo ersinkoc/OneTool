@@ -21,17 +21,19 @@ impl Session {
         }
     }
 
-    pub(in crate::session) fn report_outcome(&self) -> Result<()> {
-        let changes = self
-            .workspace
+    pub(in crate::session) fn change_counts(&self) -> Option<crate::project::SnapshotChanges> {
+        self.workspace
             .as_ref()
             .and_then(|w| w.baseline())
             .map(|before| self.project.changes_since(before))
             .or_else(|| self.review.as_ref().map(|r| r.counts(&self.project)))
-            .map_or_else(
-                || "changes unavailable".into(),
-                |c| format!("+{} ~{} -{}", c.added, c.modified, c.removed),
-            );
+    }
+
+    pub(in crate::session) fn report_outcome(&self) -> Result<()> {
+        let changes = self.change_counts().map_or_else(
+            || "changes unavailable".into(),
+            |c| format!("+{} ~{} -{}", c.added, c.modified, c.removed),
+        );
         let usage = self
             .task_usage
             .as_ref()
