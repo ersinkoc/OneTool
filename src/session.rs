@@ -21,6 +21,7 @@ use tokio::time::timeout;
 
 mod activity;
 mod automation;
+pub(crate) use automation::ApprovalRequired;
 mod compact;
 mod metrics;
 mod publication;
@@ -34,7 +35,7 @@ mod workflow;
 
 mod cli;
 use cli::Input;
-pub use cli::{Options, Quick};
+pub use cli::{Options, Quick, run};
 mod mode;
 use mode::WorkingMode;
 
@@ -282,7 +283,7 @@ impl Session {
         }
         let previous = self.turn_count();
         self.prepare_plan(dir, shell, limits).await?;
-        let details = limits.tool_details.enabled();
+        let details = !progress::quiet() && limits.tool_details.enabled();
         loop {
             // A resume gets a fresh optional allowance, not a fresh turn number.
             let turn = self
@@ -391,11 +392,13 @@ impl Session {
                         .context("sandbox file operation failed; last checkpoint retained")?
                     };
                     let status = if result.success { "ok" } else { "rejected" };
-                    eprintln!(
-                        "{} | {} B",
-                        progress::accent(&format!("{label}: {status}")),
-                        result.output.len()
-                    );
+                    if !result.success || !progress::quiet() {
+                        eprintln!(
+                            "{} | {} B",
+                            progress::accent(&format!("{label}: {status}")),
+                            result.output.len()
+                        );
+                    }
                     (id, key, label, result)
                 }
             };
@@ -412,7 +415,7 @@ impl Session {
             let stalled = guard.check(&key, &mut result);
             self.agent.result(id, result.output);
             self.save(dir)?;
-            eprintln!("Checkpoint saved");
+            progress::routine(format_args!("Checkpoint saved"));
             ensure!(
                 !stalled,
                 "{label} loop: three identical cycles without new output or snapshot changes; resume to try another approach"
@@ -494,11 +497,11 @@ impl Session {
             let progress = progress::Prompt::start(name);
             self.metrics.begin();
             let mut pause = recovery_state::Pause::armed(dir, self.metrics.clone());
-            eprintln!(
+            progress::routine(format_args!(
                 "\nPROMPT   {}  |  {name}  |  {} queued",
                 self.completed + 1,
                 self.pending.len()
-            );
+            ));
             let result = async {
                 timeout(
                     Duration::from_secs(3600),
@@ -517,6 +520,7 @@ impl Session {
                 return Err(error);
             }
             progress.finish();
+            out.check_hold(self)?;
         }
         Ok(())
     }
@@ -528,7 +532,7 @@ fn recovery(name: &str) -> String {
     )
 }
 
-pub async fn run(
+async fn run_session(
     options: Options,
     http: &reqwest::Client,
     login: &Login,
@@ -541,6 +545,9 @@ pub async fn run(
         input,
     } = options;
     let Input {
+        non_interactive,
+        quiet: _,
+        verbose: _,
         json,
         jsonl,
         mode,
@@ -585,10 +592,17 @@ pub async fn run(
         None
     };
     let format = automation::Format::select(json, jsonl);
-    format.validate(session.as_ref(), queue.len(), publish)?;
+    format.validate(
+        session.as_ref(),
+        queue.len(),
+        publish,
+        non_interactive,
+        &name,
+    )?;
     // Preserve unattended resume: a paused chain exits after draining unless -i was given.
     let chat = interactive
-        || (queue.is_empty()
+        || (format.can_prompt(non_interactive)
+            && queue.is_empty()
             && session
                 .as_ref()
                 .is_none_or(|s| !s.answer_pending && s.active.is_none() && s.pending.is_empty()));
@@ -640,7 +654,9 @@ pub async fn run(
                     || (saved.active.is_none() && saved.pending.is_empty() && !saved.held),
                 "resume without a new prompt before changing publication policy"
             );
-            saved.resume_policy(policy, &dir).await?;
+            saved
+                .resume_policy(policy, &dir, format.can_prompt(non_interactive))
+                .await?;
         }
         if !queue.is_empty() {
             saved.enqueue(queue)?;
@@ -688,9 +704,16 @@ pub async fn run(
             eprintln!("MODE     {:?}", session.mode);
         }
         eprintln!("Continue later: onetool --resume {name}");
-        let mut out = automation::Output::open(std::io::stdout(), format, &name, resume)?;
+        let mut out =
+            automation::Output::open(std::io::stdout(), format, &name, resume, non_interactive)?;
         let meter = session.metrics.clone();
         let mut respond = async |request: &Value| {
+            if progress::verbose() {
+                progress::detail(format_args!(
+                    "REQUEST  {} bytes",
+                    serde_json::to_vec(request)?.len()
+                ));
+            }
             api::respond_counted(http, &login.access(http).await?, request, |retry| {
                 meter.attempt(retry)
             })
@@ -705,6 +728,7 @@ pub async fn run(
                 Session::report_failure(&dir);
                 return Err(error.context(recovery(&name)));
             }
+            out.check_hold(&session)?;
             if session.active.is_some() || !session.pending.is_empty() {
                 session.ensure_budget(http, login, &limits).await?;
             }

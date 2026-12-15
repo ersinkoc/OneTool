@@ -4,6 +4,10 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Add [`--non-interactive` and document exit codes](docs/cli.md#exit-codes-and-non-interactive-sessions). A publication approval hold now stops an opted-in queue with exit `3` after delivering the current answer. Existing invocations keep their exit behavior.
+
+- Add [session verbosity](docs/cli.md#following-a-task) with `--quiet` and `--verbose`. Approval prompts and errors remain visible; narrow terminals can use line-based progress.
+
 - Add [versioned JSON results and JSONL session events](docs/cli.md#machine-output). Machine output preserves missing counts and holds edits requiring approval without reading stdin. Default text and checkpoint formats are unchanged.
 
 - Preview both directions of a journaled change with [`/undo N` and `/redo N`](docs/cli.md#restore-a-project). Both commands are local and preview-only. Redo checks the original publication and completed restore.

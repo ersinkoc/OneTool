@@ -93,11 +93,13 @@ impl Workspace {
     pub fn begin(&mut self, project: &mut Project) -> Result<()> {
         if self.before.is_none() {
             let scan = self.scan()?;
-            eprintln!(
-                "SYNC     {} files  |  {}",
-                scan.files.0.len(),
-                crate::progress::path_label(&self.root)
-            );
+            if !crate::progress::quiet() {
+                eprintln!(
+                    "SYNC     {} files  |  {}",
+                    scan.files.0.len(),
+                    crate::progress::path_label(&self.root)
+                );
+            }
             self.before = Some(scan.files.clone());
             *project = scan.files;
         }

@@ -77,8 +77,22 @@ Limits: 24 turns, 15 minutes per task, 30 seconds per Bash call. Ctrl+C cancels.
 }
 
 #[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<()> {
-    launch(Cli::parse()).await
+async fn main() -> std::process::ExitCode {
+    exit_status(launch(Cli::parse()).await).into()
+}
+
+fn exit_status(result: Result<()>) -> u8 {
+    match result {
+        Ok(()) => 0,
+        Err(error) if error.is::<session::ApprovalRequired>() => {
+            eprintln!("{error:#}");
+            3
+        }
+        Err(error) => {
+            eprintln!("Error: {error:#}");
+            1
+        }
+    }
 }
 
 async fn launch(Cli { action, quick }: Cli) -> Result<()> {

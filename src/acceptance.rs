@@ -91,6 +91,7 @@ async fn serve(
 }
 
 struct Run {
+    code: i32,
     stdout: String,
     stderr: String,
     requests: Vec<Value>,
@@ -189,6 +190,7 @@ async fn invoke(
         .split_once("--CLI--\n")
         .context("child did not enter CLI")?;
     Ok(Run {
+        code: output.status.code().context("missing CLI exit code")?,
         stdout: stdout.replace("\r\n", "\n"),
         stderr,
         requests,
@@ -497,14 +499,7 @@ async fn coding_workflow() -> Result<()> {
             "session only"
         );
         println!("--CLI--");
-        let code = match crate::launch(cli).await {
-            Ok(()) => 0,
-            Err(e) => {
-                eprintln!("Error: {e:#}");
-                1
-            }
-        };
-        std::process::exit(code);
+        std::process::exit(i32::from(crate::exit_status(crate::launch(cli).await)));
     }
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();

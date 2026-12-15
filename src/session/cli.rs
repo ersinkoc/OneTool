@@ -69,8 +69,36 @@ impl From<Quick> for Options {
     }
 }
 
+pub async fn run(
+    options: Options,
+    http: &reqwest::Client,
+    login: &super::Login,
+    shell: &mut super::Shell,
+) -> Result<()> {
+    use crate::progress::{LEVEL, Level};
+    let level = if options.input.quiet {
+        Level::Quiet
+    } else if options.input.verbose {
+        Level::Verbose
+    } else {
+        Level::Normal
+    };
+    LEVEL
+        .scope(level, super::run_session(options, http, login, shell))
+        .await
+}
+
 #[derive(clap::Args)]
 pub(super) struct Input {
+    /// Never prompt or enter chat. Stop with exit 3 if publication needs approval.
+    #[arg(long, conflicts_with = "interactive")]
+    pub(super) non_interactive: bool,
+    /// Hide routine progress and tool previews, not approvals, outcomes or errors
+    #[arg(short, long, conflicts_with = "verbose")]
+    pub(super) quiet: bool,
+    /// Add request sizes and verification details on stderr (does not enable tool previews)
+    #[arg(short, long)]
+    pub(super) verbose: bool,
     /// One v1 task result on stdout (one task only; ask holds edits without prompting)
     #[arg(long, conflicts_with_all = ["jsonl", "interactive", "export"])]
     pub(super) json: bool,

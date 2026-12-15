@@ -631,6 +631,7 @@ async fn failure_comparison_recognizes_the_same_cargo_target_after_repair() -> R
 
 mod automation;
 mod diagnostics;
+mod exits;
 mod manual_compact;
 mod modes;
 mod publication;
@@ -640,3 +641,4 @@ mod restore;
 mod results;
 mod storage;
 mod structured;
+mod terminal;

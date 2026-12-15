@@ -58,13 +58,18 @@ impl Session {
         }
     }
 
-    pub(super) async fn resume_policy(&mut self, policy: Policy, dir: &Path) -> Result<()> {
+    pub(super) async fn resume_policy(
+        &mut self,
+        policy: Policy,
+        dir: &Path,
+        can_prompt: bool,
+    ) -> Result<()> {
         let changed = self.policy != policy;
         self.set_policy(policy)?;
         if self.held && policy != Policy::Never {
             // Explicit reconsideration, never an implicit retry on plain resume.
             // Keep the durable hold until the guarded write succeeds.
-            self.publish_changes(dir, true).await?;
+            self.publish_changes(dir, can_prompt).await?;
         } else if changed {
             self.save(dir)?;
         }
@@ -152,8 +157,12 @@ impl Session {
                 error.context("could not acknowledge the saved answer; resume may print it again")
             );
         }
-        self.task_stats.report("answered", &self.usage);
-        self.report_outcome()?;
+        if crate::progress::quiet() {
+            eprintln!("{}", self.outcome()?);
+        } else {
+            self.task_stats.report("answered", &self.usage);
+            self.report_outcome()?;
+        }
         Ok(())
     }
 
@@ -172,7 +181,7 @@ impl Session {
             let _publishing = crate::locking::acquire(&root.join("publish.lock"))
                 .await
                 .context("cannot lock workspace publication; checkpoint retained")?;
-            eprintln!("Sync: checking workspace changes");
+            crate::progress::routine(format_args!("Sync: checking workspace changes"));
             let result = journal::publish(dir, self.completed, workspace, &self.project).await;
             drop(_publishing);
             if let Err(error) = &result {

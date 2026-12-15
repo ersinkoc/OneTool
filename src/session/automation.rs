@@ -5,8 +5,26 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::io::Write;
 
+#[derive(Debug)]
+pub(crate) struct ApprovalRequired(String);
+
+impl std::fmt::Display for ApprovalRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "user-action-required: review publication in the original directory with onetool --resume {} --publish ask",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for ApprovalRequired {}
+
 pub(super) trait Delivery {
     fn can_prompt(&self) -> bool;
+    fn check_hold(&self, _session: &Session) -> Result<()> {
+        Ok(())
+    }
     fn start_task(&mut self, _task: u64) -> Result<()> {
         Ok(())
     }
@@ -40,14 +58,35 @@ impl Format {
         }
     }
 
+    pub(super) fn can_prompt(self, non_interactive: bool) -> bool {
+        self == Self::Text && !non_interactive
+    }
+
     // Check both sides of a resume before changing a saved policy or publishing.
     pub(super) fn validate(
         self,
         saved: Option<&Session>,
         queued: usize,
         policy: Option<Policy>,
+        non_interactive: bool,
+        name: &str,
     ) -> Result<()> {
-        if self == Self::Text {
+        if self.can_prompt(non_interactive) {
+            return Ok(());
+        }
+        // Stop before an explicit retry can call resume_policy and prompt.
+        // A pending delivery still owes its result; let it replay first.
+        if non_interactive
+            && let Some(s) = saved
+            && s.held
+            && policy.unwrap_or(s.policy) == Policy::Ask
+            && !s.answer_pending
+        {
+            return Err(ApprovalRequired(name.to_owned()).into());
+        }
+        // A held text session can change policy without producing a new result.
+        // JSON and JSONL still require work to deliver.
+        if self == Self::Text && policy.is_some() && saved.is_some_and(|s| s.held) {
             return Ok(());
         }
         let pending = saved.map_or(0, |s| {
@@ -62,7 +101,7 @@ impl Format {
             "--json requires one task; use --jsonl for a queue"
         );
         ensure!(
-            !saved.is_some_and(|s| s.held && policy == Some(Policy::Ask)),
+            non_interactive || !saved.is_some_and(|s| s.held && policy == Some(Policy::Ask)),
             "retry held approval without --json or --jsonl"
         );
         Ok(())
@@ -72,16 +111,24 @@ impl Format {
 pub(super) struct Output<W> {
     writer: W,
     format: Format,
+    non_interactive: bool,
     name: String,
     seq: u64,
     broken: bool,
 }
 
 impl<W: Write> Output<W> {
-    pub(super) fn open(writer: W, format: Format, name: &str, resume: bool) -> Result<Self> {
+    pub(super) fn open(
+        writer: W,
+        format: Format,
+        name: &str,
+        resume: bool,
+        non_interactive: bool,
+    ) -> Result<Self> {
         let mut out = Self {
             writer,
             format,
+            non_interactive,
             name: name.into(),
             seq: 0,
             broken: false,
@@ -127,6 +174,9 @@ impl<W: Write> Output<W> {
             if let Err(error) = self.event(event, None, None) {
                 return match run {
                     Ok(()) => Err(error),
+                    Err(task) if task.is::<ApprovalRequired>() => {
+                        Err(error.context(task.to_string()))
+                    }
                     Err(task) => {
                         Err(task.context(format!("also failed to write final event: {error}")))
                     }
@@ -139,7 +189,14 @@ impl<W: Write> Output<W> {
 
 impl<W: Write> Delivery for Output<W> {
     fn can_prompt(&self) -> bool {
-        self.format == Format::Text
+        self.format.can_prompt(self.non_interactive)
+    }
+
+    fn check_hold(&self, session: &Session) -> Result<()> {
+        if self.non_interactive && session.held && session.policy == Policy::Ask {
+            return Err(ApprovalRequired(self.name.clone()).into());
+        }
+        Ok(())
     }
 
     fn start_task(&mut self, task: u64) -> Result<()> {
@@ -191,11 +248,11 @@ mod tests {
         let dir = tmp.path();
         let mut s = Session::new("demo".into(), None, ["Explain".into()].into())?;
         s.complete(dir, "saved".into())?;
-        let mut out = Output::open(Broken(Vec::new()), Format::Json, "demo", false)?;
+        let mut out = Output::open(Broken(Vec::new()), Format::Json, "demo", false, false)?;
         assert!(s.publish(dir, &mut out).await.is_err());
         let mut saved = Session::load(dir)?;
         assert!(saved.answer_pending);
-        let mut retry = Output::open(Vec::new(), Format::Json, "demo", true)?;
+        let mut retry = Output::open(Vec::new(), Format::Json, "demo", true, false)?;
         saved.publish(dir, &mut retry).await?;
         assert_eq!(retry.writer, out.writer.0);
         assert_eq!(

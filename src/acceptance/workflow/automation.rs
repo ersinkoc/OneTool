@@ -119,6 +119,7 @@ async fn automation_jsonl_resume_keeps_task_order_and_holds_approval() -> Result
         false,
     )
     .await?;
+    assert_eq!(invalid.code, 1);
     assert!(invalid.stderr.contains("--jsonl") && invalid.stdout.is_empty());
     let first = invoke(
         root,
@@ -142,6 +143,7 @@ async fn automation_jsonl_resume_keeps_task_order_and_holds_approval() -> Result
         &first,
         &["session.started", "task.started", "session.failed"],
     )?;
+    assert_eq!(first.code, 1);
     assert!(!first.stdout.contains("private"));
     let resume = invoke(
         root,
@@ -162,6 +164,7 @@ async fn automation_jsonl_resume_keeps_task_order_and_holds_approval() -> Result
             "session.finished",
         ],
     )?;
+    assert_eq!(resume.code, 0);
     assert_eq!(rows[1]["task"], 1);
     assert_eq!(rows[2]["result"]["task"], 1);
     assert_eq!(rows[2]["result"]["answer"], "one");

@@ -20,6 +20,26 @@ onetool --resume fixes --jsonl
 - `verification` describes required suites for the saved project (`snapshot` is its Base64 SHA-256 digest). `checks` lists required suites only; missing current evidence has null outcome and counts. `changes` counts saved changes, not actual host writes. `usage` is per task: `reported` and `missing` count responses. Input/output are subtotals if reports are missing; cached and reasoning are reported subsets. Unknown counts are `null`, not zero. Older checkpoints can lack entire sections.
 - Neither format enters the REPL, accepts `-i` or `--export`, or reads approval from stdin. Supply a prompt, task file or unfinished session. The normal default **can write to the project**. `--publish ask` holds edits without showing a diff; reopen in text mode with `--resume NAME --publish ask` to review. A successful exit alone does not mean tests passed or changes synced. Check `verification` and `publication` separately. Answers and stderr can contain private text.
 
+## Exit codes and non-interactive sessions
+
+Source builds accept `--non-interactive` for coding sessions, including `--resume`, with text, `--json` or `--jsonl`. It applies to this invocation only. Supply a prompt, `--file` or unfinished work. In text mode, `--resume NAME --non-interactive --publish POLICY` can also reconsider held edits without another task. The saved mode still limits the policy: `edit` rejects `always` and `verified`. The CLI never enters chat or reads approval from stdin. It rejects `-i`. **This does not disable host writes**: the default `always` policy still applies unless the session uses another policy.
+
+| Code | Meaning |
+| --- | --- |
+| `0` | The command completed. A delivered answer can still have failed checks or edits held by `verified` or `never`. Check `verification` and `publication` separately. |
+| `1` | Execution or session validation failed, e.g. no pending task, Docker unavailable, conflicting local edits, interrupted transport, turn limit or a handled Ctrl+C. A checkpoint may be resumable. |
+| `2` | Command-line parsing failed, e.g. incompatible flags or an invalid option value. |
+| `3` | `user-action-required` on stderr: `--non-interactive` stopped for an `ask` publication hold, including the default in synchronized `edit` mode. |
+
+```powershell
+onetool --name fixes --non-interactive --publish ask --jsonl --file tasks.md
+$code = $LASTEXITCODE
+```
+
+On code `3`, the current answer is delivered and the remaining queue stays saved. JSON reports `publication: held`; JSONL emits `task.result` followed by `session.failed` for the stopped invocation. Retrying an already delivered hold without changing policy returns `3` before emitting more output. If delivery was not acknowledged, resume can replay the result. A final `--export` does not run on this stop; `onetool --resume fixes --export ../copy` still exports a separate copy without continuing.
+
+For a fresh preview and decision, run `onetool --resume fixes --publish ask` from the original directory in an interactive terminal. Local conflict checks still apply. This command also continues any remaining queue. Without `--non-interactive`, the existing behavior is unchanged: machine output can hold edits and continue the queue without a nonzero exit.
+
 ## Start from the command line
 
 ```sh
@@ -244,6 +264,13 @@ Use one item per line, for example `Requirement: keep UTF-8`, `Decision: use tab
 The checkpoint retains up to 32 entries per text category (whole lines up to 1,024 bytes each), up to 128 net sandbox paths, and current snapshot check outcomes by task and source. A changed snapshot invalidates paths and checks, not user constraints. See `/checks` for detailed reports. After compaction, up to 4 KiB of historical data fits into spare request space, prioritizing user notes and excluding manual checks. This transient block is separate from the assembled byte meter and grants no permissions or verification credit.
 
 ## Following a task
+
+**Session verbosity (source builds).** Use one of these flags per invocation, including on resume. Neither changes stdout, the saved session format or the publication policy. Both work with `--json` and `--jsonl`.
+
+- `-q`, `--quiet` hides timers, automatic tool previews (even with `--tool-details on`), routine checkpoint notices and detailed success cards. The task outcome, verification results, approvals, errors and recovery instructions remain visible. This is not unattended mode.
+- `-v`, `--verbose` adds serialized model request sizes and check exit codes, durations and available test counts to stderr. It does not enable tool previews in redirected logs.
+
+Type `/help`, `/status` or `/diff` and press Enter to inspect a session even in quiet mode. Enter alone declines publication at `[y/N]`. Use `/exit` or EOF to leave. If `COLUMNS` reports 14 or fewer columns, the timer uses separate lines rather than overwriting a wrapped line.
 
 The task card, `/status` and `/checks` read the same saved result. `SAVED` lists the checkpoint, sandbox additions (`+`), modifications (`~`), removals (`-`), active task time and reported task tokens. Held changes are cumulative. Time covers task execution across resumes, not idle time between processes, publication or delivery. `NEXT` suggests a recovery or review action. `/checks` shows the recorded suite and latest manual command, exit, duration and snapshot without rerunning anything. Commands are stored locally; avoid secrets. `/checks` and `/context` write only to stderr, not the checkpoint.
 

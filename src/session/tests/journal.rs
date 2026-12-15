@@ -111,7 +111,7 @@ async fn journal_retry_rechecks_policy_and_snapshot_identity() -> Result<()> {
     let dir = root.join("session-demo");
     cancel_first(root).await?;
     let mut saved = Session::load(&dir)?;
-    saved.resume_policy(Policy::Never, &dir).await?;
+    saved.resume_policy(Policy::Never, &dir, true).await?;
     saved.publish(&dir, &mut Vec::new()).await?;
     let held = Session::load(&dir)?;
     assert!(held.held && !held.answer_pending);
@@ -128,7 +128,7 @@ async fn journal_retry_rechecks_policy_and_snapshot_identity() -> Result<()> {
         fs::write(&path, serde_json::to_vec(&record)?)?;
         assert!(
             Session::load(&dir)?
-                .resume_policy(Policy::Always, &dir)
+                .resume_policy(Policy::Always, &dir, true)
                 .await
                 .is_err()
         );
@@ -137,7 +137,7 @@ async fn journal_retry_rechecks_policy_and_snapshot_identity() -> Result<()> {
     }
     fs::write(path, original)?;
     Session::load(&dir)?
-        .resume_policy(Policy::Always, &dir)
+        .resume_policy(Policy::Always, &dir, true)
         .await?;
     assert_eq!(fs::read(root.join("project Ω/b"))?, b"new");
     Ok(())

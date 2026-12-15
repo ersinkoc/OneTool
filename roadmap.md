@@ -323,8 +323,8 @@ Use measured failures to prioritize changes. Preserve existing calls and output 
 ### 11.2 Automation contract
 
 - [x] **v0.0.11 source:** [Session machine output](docs/cli.md#machine-output) provides one `--json` [result](docs/schemas/result-v1.schema.json) or ordered `--jsonl` [events](docs/schemas/event-v1.schema.json). [CLI tests](src/acceptance/workflow/automation.rs) cover missing versus zero counts, approval holds and interrupted queue order. [Schema validation](tests/automation.ps1) checked 3 results and 9 events. [Kanban evidence](docs/kanban.md#ot-11-06--session-automation-output).
-- [ ] Keep answers or machine data on stdout and progress and diagnostics on stderr. Test pipes, `NO_COLOR`, quiet and verbose output, narrow terminals and keyboard navigation.
-- [ ] Document exit codes after a compatibility review. Test success, invalid input, unavailable tools, failed required checks, conflicts and interruption. In `--non-interactive` mode return a documented user-action-required result instead of waiting for approval.
+- [x] **v0.0.11 source:** [Session verbosity](docs/cli.md#following-a-task) keeps answers and machine data on stdout, progress and diagnostics on stderr. [Pipe and keyboard tests](src/acceptance/workflow/terminal.rs) cover `--quiet`, `--verbose`, approvals, pause and resume. [Rendering tests](src/progress.rs) cover `NO_COLOR` behavior and narrow timers. [Kanban evidence](docs/kanban.md#ot-11-07--terminal-output).
+- [x] **v0.0.11 source:** [Exit codes and `--non-interactive`](docs/cli.md#exit-codes-and-non-interactive-sessions). Keep codes 0–2 for existing invocations. Stop before the next task with `3` for approval in opt-in mode. [CLI cases](src/acceptance/workflow/exits.rs) cover success, invalid input, unavailable Docker, failed checks, conflicts and recovery. [Interruption and compatibility](src/acceptance/workflow/automation.rs) · [Kanban evidence](docs/kanban.md#ot-11-08--exit-behavior).
 
 - [ ] Export the same task result as Markdown and JSON without another model call. Compare snapshot identity, check outcomes and usage across formats.
 

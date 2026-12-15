@@ -358,17 +358,19 @@ impl Session {
         let Some(plan) = &self.plan else {
             return Ok(());
         };
-        eprintln!(
-            "PLAN     {} | {:?} | milestone {}",
-            plan.mode.name(),
-            plan.phase,
-            plan.milestone
-        );
+        if !progress::quiet() {
+            eprintln!(
+                "PLAN     {} | {:?} | milestone {}",
+                plan.mode.name(),
+                plan.phase,
+                plan.milestone
+            );
+        }
         if let Some(pause) = &plan.pause {
             eprintln!("Resuming after {}", progress::snippet(pause, 96));
         }
         if plan.phase == Phase::Baseline {
-            eprintln!("BASELINE Checking starting project");
+            progress::routine(format_args!("BASELINE Checking starting project"));
             let checks = verify::suites(
                 shell,
                 &self.project,
@@ -397,7 +399,10 @@ impl Session {
         if let Some(plan) = &mut self.plan
             && plan.phase == Phase::Milestone
         {
-            eprintln!("MILESTONE {} | checking saved changes", plan.milestone);
+            progress::routine(format_args!(
+                "MILESTONE {} | checking saved changes",
+                plan.milestone
+            ));
             plan.checks = verify::suites(
                 shell,
                 &self.project,
@@ -495,7 +500,7 @@ impl Session {
             return Ok(Some(text));
         };
         if plan.mode == Mode::Inspect || (plan.mode == Mode::Edit && plan.milestone == 0) {
-            eprintln!("VERIFY   not run (no project edit)");
+            progress::routine(format_args!("VERIFY   not run (no project edit)"));
             return Ok(Some(text));
         }
         if plan.suites.is_empty() {

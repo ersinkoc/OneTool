@@ -97,15 +97,64 @@ pub fn path_label(path: &std::path::Path) -> String {
     )
 }
 
+// Scoped to one coding invocation, including nested model and Docker waits.
+// Direct diagnostics, explicit REPL views and approval prompts stay visible.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Quiet,
+    Normal,
+    Verbose,
+}
+
+tokio::task_local! { pub(crate) static LEVEL: Level; }
+
+pub fn quiet() -> bool {
+    LEVEL
+        .try_with(|level| *level == Level::Quiet)
+        .unwrap_or(false)
+}
+
+pub fn verbose() -> bool {
+    LEVEL
+        .try_with(|level| *level == Level::Verbose)
+        .unwrap_or(false)
+}
+
+pub fn routine(message: std::fmt::Arguments<'_>) {
+    if !quiet() {
+        eprintln!("{message}");
+    }
+}
+
 pub fn interactive() -> bool {
     io::stderr().is_terminal() && std::env::var_os("TERM").as_deref() != Some("dumb".as_ref())
+}
+
+fn live_timer(terminal: bool, columns: Option<usize>) -> bool {
+    // Leave room for CLEAR without wrapping onto the next line.
+    terminal && columns.is_none_or(|width| width > CLEAR.trim_matches('\r').len())
+}
+
+fn live() -> bool {
+    live_timer(
+        interactive(),
+        std::env::var("COLUMNS").ok().and_then(|s| s.parse().ok()),
+    )
 }
 
 pub fn accent(text: &str) -> String {
     let ansi = !cfg!(windows)
         || std::env::var_os("WT_SESSION").is_some()
         || std::env::var_os("TERM").is_some();
-    if interactive() && ansi && std::env::var_os("NO_COLOR").is_none() {
+    styled(
+        text,
+        interactive() && ansi,
+        std::env::var_os("NO_COLOR").is_some(),
+    )
+}
+
+fn styled(text: &str, ansi: bool, no_color: bool) -> String {
+    if ansi && !no_color {
         format!("\x1b[1;33m{text}\x1b[0m")
     } else {
         text.to_owned()
@@ -126,7 +175,10 @@ pub fn bash_status(success: bool) -> String {
 const CLEAR: &str = "\r              \r";
 
 pub fn detail(message: std::fmt::Arguments<'_>) {
-    let clear = if interactive() { CLEAR } else { "" };
+    if quiet() {
+        return;
+    }
+    let clear = if live() { CLEAR } else { "" };
     eprintln!("{clear}{message}");
 }
 
@@ -155,8 +207,11 @@ fn waiting(label: &str, seconds: u64, live: bool) -> String {
 }
 
 pub async fn watch<T>(label: &str, work: impl Future<Output = Result<T>>) -> Result<T> {
+    if quiet() {
+        return work.await;
+    }
     let started = Instant::now();
-    let live = interactive();
+    let live = live();
     let line = WaitLine(live);
     if live {
         eprintln!("  {}  {}", accent(">"), accent(label));
@@ -206,6 +261,9 @@ impl<'a> Prompt<'a> {
 
 impl Drop for Prompt<'_> {
     fn drop(&mut self) {
+        if self.complete && quiet() {
+            return;
+        }
         use std::io::Write;
         let mut err = std::io::stderr().lock();
         let status = if self.complete { "complete" } else { "paused" };
@@ -242,6 +300,19 @@ mod tests {
             assert!(!plain.contains(['\r', '\x1b']));
         }
         assert_eq!(screen.rsplit('\r').next(), Some("  ...  03:05"));
+    }
+
+    #[test]
+    fn terminal_color_and_narrow_timer_are_independent() {
+        assert_eq!(styled("ok", true, true), "ok");
+        assert_eq!(styled("ok", false, false), "ok");
+        assert!(styled("ok", true, false).contains('\x1b'));
+        for columns in [0, 8, 14] {
+            let line = waiting("model", 15, live_timer(true, Some(columns)));
+            assert!(line.ends_with('\n') && !line.contains('\r'));
+        }
+        assert!(live_timer(true, Some(15)) && live_timer(true, None));
+        assert!(!live_timer(false, Some(100)));
     }
 
     #[test]

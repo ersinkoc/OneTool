@@ -368,7 +368,9 @@ pub(super) async fn read(
     limits: &super::Limits,
 ) -> Result<Event> {
     let budget = session.map(|s| limits.budget(s.agent.budget));
-    if let Some(s) = session {
+    if !crate::progress::quiet()
+        && let Some(s) = session
+    {
         eprintln!("\n{}", context(s, budget)?);
     }
     loop {

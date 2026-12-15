@@ -424,6 +424,9 @@ impl Shell {
             let code = status
                 .code()
                 .map_or_else(|| "signal".to_owned(), |v| v.to_string());
+            if crate::progress::quiet() && !status.success() {
+                eprintln!("Bash: failed (exit {code})");
+            }
             crate::progress::detail(format_args!(
                 "{} (exit {code})\n         stdout: {}  |  stderr: {}",
                 crate::progress::bash_status(status.success()),

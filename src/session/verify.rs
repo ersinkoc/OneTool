@@ -182,7 +182,11 @@ pub(super) async fn run(
         report: Some(report),
         diagnostic,
     };
-    eprintln!("{}", evidence.summary());
+    if progress::verbose() {
+        eprintln!("{}", evidence.details());
+    } else {
+        eprintln!("{}", evidence.summary());
+    }
     Ok(evidence)
 }
 
