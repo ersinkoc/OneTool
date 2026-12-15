@@ -4,6 +4,8 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Add [Rust and Python development profiles](docs/runtime.md#reproducible-development-profiles) to `doctor` and the local `prepare` subcommand. Check a pinned input fingerprint before exporting a filtered copy with optional offline dependencies. No downloads or runtime policy changes.
+
 - Replay compatible original Rust integration and Python unittest targets against the current snapshot in offline Docker. [Preserved regressions](docs/cli.md#preserved-regressions) contribute to verification and bounded repair. The v1 result schema adds an optional `preserved` field; publication policies are unchanged.
 
 ## [0.0.11](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.11) - 2026-12-15

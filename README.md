@@ -105,7 +105,7 @@ Exclude sensitive files with `.onetoolignore` **before** starting. Filters canno
 
 **Long tasks:** Coding prompts have no default turn limit. Set `--turns N` to cap usage per prompt. Use `/history` to inspect recent tool calls or `--tool-details off` to hide automatic previews. Disposable `run` is unchanged.
 
-**Development build:** [Preserved regressions](docs/cli.md#preserved-regressions) check compatible original Rust and Python tests against current code. Weakening a test can leave the current suite green while verification fails.
+**Development build:** [Prepare a pinned Rust or Python project](docs/runtime.md#reproducible-development-profiles) with reviewed offline sources using `onetool prepare`. [Preserved regressions](docs/cli.md#preserved-regressions) check compatible original Rust and Python tests against current code. Weakening a test can leave the current suite green while verification fails.
 
 **Planning and verification.** In four-tool sessions, start a question with `Read-only:` to restrict the agent to search and file reads. `/plan` shows the saved goal, steps, remaining checks and pause reason. OneTool checks supported Rust and Python projects in disposable offline copies, compares bug fixes and refactors with a baseline, and can request up to two repair rounds. Use `/verify` to rerun selected checks or `/verify COMMAND` for a separate check on the saved snapshot. `doctor` reports likely offline gaps without running project code.
 

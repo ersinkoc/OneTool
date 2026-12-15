@@ -51,6 +51,8 @@ Doctor does not start containers, pull images, contact OpenAI, refresh login, cr
 
 `doctor` also inspects eligible root manifests (`Cargo.toml`, `requirements.txt`, `pyproject.toml`, `package.json`, `go.mod`, `Makefile`). It lists the toolchains expected in the pinned coding image, flags likely offline dependency gaps and lists detected checks as **unverified**. These hints do not resolve dependencies, run compilers or prove a build. Run [verification](cli.md#planning-and-verification) on a saved snapshot for execution evidence.
 
+In the source build, `doctor` also suggests [development profiles](runtime.md#reproducible-development-profiles). `onetool prepare --help` explains how to fingerprint and stage reviewed local dependencies separately. A profile suggestion is not proof of readiness.
+
 ## Troubleshooting
 
 | Symptom | What to check |

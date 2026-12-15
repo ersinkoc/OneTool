@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::Write, path::Path};
 
 mod map;
+pub(crate) mod prepare;
 pub mod review;
 pub mod sync;
 mod transfer;

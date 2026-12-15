@@ -17,6 +17,44 @@
 
 **Model streams.** A response can keep streaming past two minutes. Reads time out after 40 seconds without data; one model call has a ten-minute total limit including backoff. Connection failures, interrupted streams and HTTP 408, 429 or 5xx responses allow up to three attempts total. Retrying sends the same model input again and may consume additional tokens. It does not rerun Bash. Only a validated completion can trigger a command. If the prompt pauses, run `onetool --resume NAME -i` from the original directory. `--command-seconds` controls Bash, not the model.
 
+## Reproducible development profiles
+
+The development build's `onetool prepare` fingerprints a filtered project and optionally stages it with **local source dependencies**. This command runs outside the sandbox without executing project code. Both profiles use the existing coding image; they do not enable network access, change working modes or introduce separate session formats.
+
+| Profile | Pinned tools | Reviewed inputs |
+| --- | --- | --- |
+| `rust` (`rust-v1`) | Rust and Cargo 1.99.1, GCC 12.2.0 | Nonempty root `Cargo.toml` and `Cargo.lock`; local crates referenced by path |
+| `python` (`python-v1`) | Python 3.11.2, standard-library `unittest` | `.py` source or root `requirements.txt` / `pyproject.toml`; unpacked pure Python modules |
+
+Both use `rust@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c` (tested on Linux amd64). `doctor` checks for the cached image and suggests profiles without executing tools. Before taking a machine offline, use the pull command from `doctor` if needed. Preparation itself does not require Docker or login. Normal coding still needs Docker and model connectivity.
+
+### Stage a reviewed copy
+
+Start with sibling directories `app/` and `inputs/` under a trusted, private parent. Obtain and review dependencies and their licenses separately, outside OneTool. Check their origins and hashes against your trusted lock or release records. Use a dedicated input directory, not a package cache or a home directory.
+
+- **Rust example:** put a source crate at `inputs/calc/Cargo.toml` with `inputs/calc/src/lib.rs`. In `app/Cargo.toml` use `calc = { path = "offline_deps/calc" }` under `[dependencies]`. Supply a matching `Cargo.lock` from a trusted build of that layout, including transitive local crates. For a strict lock check in a coding session run `/verify cargo test --locked --offline --workspace`.
+- **Python example:** put `calc.py` in `inputs/` and use `from offline_deps import calc` in `app/test_calc.py`. No `pip`, wheel installation, import rewriting or implicit `PYTHONPATH` is involved. Use relative imports within packages. Standard-library-only projects can omit `--deps`.
+
+From `app/`, using PowerShell and the development binary:
+
+```powershell
+onetool prepare python --deps ../inputs
+# After reviewing the inputs, store the trusted hash outside both trees.
+$pin = Read-Host 'Reviewed SHA-256'
+onetool prepare python --deps ../inputs --expect $pin --output ../ready
+if ($LASTEXITCODE) { throw 'Preparation failed' }
+Set-Location ../ready
+onetool prepare python --expect $pin
+if ($LASTEXITCODE) { throw 'Prepared copy differs' }
+onetool doctor
+```
+
+Substitute `rust` for `python` for the Rust example. `--deps` adds eligible files under `offline_deps/` without merging with an existing dependency directory. Without `--output` the operation is read-only. Use `../NAME` for both paths; the output must be a **new sibling directory**. Each input tree uses its own [workspace filters](workspace.md#which-files-are-included); the combined project must fit 8 MiB and 4,096 files. Hidden files, ignore files themselves and directories such as `vendor/` are not copied. Check the prepared directory and restore any needed local ignore rules before further development. Treat every included dependency as project code: a coding tool may read it, change it or send it to the model.
+
+The 64-digit SHA-256 covers the profile, image reference and sorted filtered snapshot, including names, contents, lockfiles and executable flags. A mismatch prevents export. Keep the approved hash separately; computing a fresh hash from untrusted files does not authenticate them. A match does **not** prove dependency resolution, lockfile consistency, passing tests or byte-identical builds. No scripts run during preparation. Registry caches, package downloads, custom images and native package installation are not supported.
+
+Start a normal synchronized session **in the prepared directory**. It owns its own baseline and follows the existing publication rules. No subsequent command implicitly reruns preparation or enforces the pin. Resume uses saved task files, not a new scan of the external dependency tree. Recheck the pin before starting a new session and use [verification](cli.md#planning-and-verification) for actual test evidence.
+
 ## Context and compaction
 
 **Context windows.** OneTool uses **828,000 tokens** for `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6.1-sol`. This local override takes precedence over the catalog window in `onetool models`, `run`, and new or resumed coding sessions. It does not change server-side limits. For other models, OneTool uses the [OpenAI model catalog](https://developers.openai.com/api/reference/resources/models/methods/list) and displays `context unknown` when no window is available.

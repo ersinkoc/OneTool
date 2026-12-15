@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 
 // Use the same compact serializer as checkpoints. The BTreeMap determines
 // key order; executable flags remain part of the digest.
-pub(super) fn digest(project: &Project) -> Result<String> {
+pub(crate) fn digest(project: &Project) -> Result<String> {
     struct Sink(Sha256);
     impl std::io::Write for Sink {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {

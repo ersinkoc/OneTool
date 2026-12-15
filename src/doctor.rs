@@ -30,6 +30,7 @@ fn readiness(
         "[INFO] Toolchains: Rust/Cargo, Python 3, GCC (pinned coding image {}; not executed)",
         if available { "present" } else { "unavailable" }
     )?;
+    crate::project::prepare::describe(out, project)?;
     for name in [
         "Cargo.toml",
         "requirements.txt",
@@ -185,6 +186,8 @@ mod tests {
             "Cargo.toml",
             "Rust",
             "likely unavailable offline",
+            "Preparation profile: rust-v1",
+            "onetool prepare --help",
             "unverified",
             "cargo test --offline",
         ] {

@@ -43,6 +43,8 @@ struct Cli {
 enum Action {
     /// Check Docker, cached images, local login and this workspace without making changes
     Doctor,
+    /// Fingerprint or stage a filtered offline development project (no login or execution)
+    Prepare(project::prepare::Options),
     /// Continue with ChatGPT in your browser
     Login,
     /// Revoke the session and remove local tokens
@@ -161,6 +163,7 @@ fn cleanup_preserves_task_failure() {
 async fn execute(action: Action, http: &reqwest::Client, shell: &mut shell::Shell) -> Result<()> {
     match action {
         Action::Doctor => doctor::run().await,
+        Action::Prepare(options) => options.run(),
         Action::Session(options) => session::run(options, http, &auth::Login::open()?, shell).await,
         Action::Login => auth::Login::open()?.sign_in(http).await,
         Action::Logout => auth::Login::open()?.logout(http).await,

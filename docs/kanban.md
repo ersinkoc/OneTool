@@ -2,8 +2,19 @@
 
 | Ready | In progress (limit 1) | Done |
 | --- | --- | --- |
-| — | — | OT-Core-02 · [Preserved Regression Runs](cli.md#preserved-regressions) |
+| — | — | OT-Core-03 · [Reproducible Development Profiles](runtime.md#reproducible-development-profiles) |
+| | | OT-Core-02 · [Preserved Regression Runs](cli.md#preserved-regressions) |
 | | | OT-Core-01 · [Test-change warnings](workspace.md#reviewing-test-changes) |
+
+## OT-Core-03 · Reproducible Development Profiles
+
+**Verified in source.** Windows 11 x64, Rust 1.99.1, PowerShell 7.7.0, Docker 29.10.1 (offline Linux amd64). [Docker tests](../src/project/prepare/tests.rs) checked Rust/Cargo 1.99.1, GCC 12.2.0 and Python 3.11.2. Both sample suites failed for missing sources before staging and passed in fresh offline checks after export and re-import. The [CLI tests](../tests/prepare.rs) caught an incorrect rejection of valid `../NAME` paths; the fix keeps the sibling-only rule and rejects changed inputs and existing destinations.
+
+- `cargo test --locked --test prepare -j 1 -- --test-threads=1`: 2 passed. `cargo test --locked --bin onetool -j 1 -- project::prepare:: doctor:: --test-threads=1`: 5 passed.
+- `cargo test --locked --workspace --all-targets --all-features -j 1 -- --test-threads=1`: 234 passed (231 binary, 1 doctor, 2 prepare), 0 failed or ignored, including the focused tests.
+- `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets --all-features -j 1 -- -D warnings` and `cargo build --locked` passed.
+
+Limited to reviewed local source inputs within workspace limits. The fingerprint does not certify resolution or builds. No live model or native Linux/macOS host evaluation.
 
 ## OT-Core-02 · Preserved Regression Runs
 

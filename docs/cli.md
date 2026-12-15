@@ -4,6 +4,12 @@
 
 Commands apply to v0.0.11. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
 
+## Prepare a development project
+
+Source build only: `onetool prepare <rust|python> [--deps ../INPUTS] [--expect HASH] [--output ../NEW_DIR]`. Run in the source project, separately from any session. The default prints one SHA-256 on stdout, with profile and image details on stderr. `--expect` checks a previously reviewed fingerprint; `--output` requires it. Invalid syntax exits 2, input or export errors exit 1. Success (0) means the requested preparation step completed, **not** that tests passed.
+
+See [pinned tools, offline dependency layouts and examples](runtime.md#reproducible-development-profiles). Preparation does not log in, start Docker, install packages, read approval from stdin or run project code. The single word `prepare` is now a subcommand; use `onetool session NAME 'prepare'` for that literal prompt.
+
 ## Machine output
 
 Coding sessions support two machine-readable formats. The choice applies to this invocation, not the saved session. Text remains the default.
