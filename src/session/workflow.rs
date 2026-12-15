@@ -162,6 +162,7 @@ impl Plan {
             output: "Read-only task: use search or read_file. No changes were made.".into(),
             success: false,
             changed: false,
+            report: None,
         })
     }
 

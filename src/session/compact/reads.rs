@@ -40,10 +40,15 @@ pub(super) fn shorten(input: &mut [Value]) {
         let Ok(FileCall::ReadFile(read)) = FileCall::parse("read_file", args) else {
             continue;
         };
+        // Outlines skip lines, so their rows cannot prove a full read.
+        if read.outline() {
+            continue;
+        }
+        let ranges: Vec<_> = read.ranges().collect();
         let body = output.strip_suffix(REPEAT_NOTICE).unwrap_or(output);
         // The helper emits numbered rows only for a successful read. Errors,
         // EOF and its unnumbered truncation marker must stay verbatim.
-        let mut numbers = read.start_line..=read.end_line;
+        let mut numbers = ranges.iter().flat_map(|r| r.start_line..=r.end_line);
         if !body.split('\n').all(|line| {
             line.split_once(": ").is_some_and(|(n, _)| {
                 numbers
@@ -53,7 +58,7 @@ pub(super) fn shorten(input: &mut [Value]) {
         }) {
             continue;
         }
-        let key = (read.path, read.start_line, read.end_line);
+        let key = (read.path, ranges);
         if let Some(&(previous, anchor)) = anchors.get(&key)
             && previous == body
         {

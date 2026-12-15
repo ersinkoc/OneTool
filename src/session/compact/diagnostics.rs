@@ -62,6 +62,10 @@ fn summarize(output: &str) -> Option<String> {
         return None;
     }
     let (status, streams) = output.split_once("\nstdout:\n")?;
+    // Newer results add one `result:` line below the status.
+    let status = status
+        .split_once("\nresult: {")
+        .map_or(status, |(status, _)| status);
     status
         .strip_prefix("exit status: ")
         .or_else(|| status.strip_prefix("exit code: "))?

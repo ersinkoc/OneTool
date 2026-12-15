@@ -4,6 +4,10 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Add [optional tool arguments](docs/cli.md#tool-arguments-and-results) to new four-tool sessions: multiple ranges and outlines for `read_file`, path filters, case folding and continuation for `search`, and all-or-nothing grouped edits for `apply_patch`. Existing sessions keep their saved tool definitions. Do not resume new sessions with an older binary; it rejects these arguments.
+
+- Report the exit code, duration and saved path changes of each Bash call to the model in four-tool sessions, including resumed ones. `/output` shows the same line. Truncated logs now keep the first recognizable error in every session, in `run` and in verification.
+
 - Add [versioned session budget settings](docs/cli.md#session-configuration). `--project-config` opts into a reviewed project file for this invocation; `--no-config` skips file defaults.
 
 - Add [local project memory](docs/cli.md#project-memory) for user notes and named verification suites. `--memory` shares only current notes for one invocation. Remembered checks require explicit manual verification.

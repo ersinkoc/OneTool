@@ -252,6 +252,30 @@ Otherwise OneTool sends the earlier transcript (which may contain private text a
 
 If the request fails, asks to run a tool, returns blank text or does not yield a smaller request within budget, the previous checkpoint remains usable. Check `/last` or retry `/compact`. Attempts and reported usage from a rejected response remain in memory until a later checkpoint. Automatic compaction and publication policies are unchanged.
 
+## Tool arguments and results
+
+New four-tool sessions can use these optional arguments. Existing sessions keep the tool definitions saved in their checkpoint, and their calls still work.
+
+| Tool | Option | Effect |
+|---|---|---|
+| `read_file` | `more_ranges` | Up to 7 more ranges of the same file, returned in request order. The 200-line and 8 KiB limits cover the whole call. |
+| `read_file` | `outline` | Only lines that look like declarations or headings within the ranges, which may span the whole file. This matches common line patterns by file extension; it does not parse the code. |
+| `search` | `glob` | A file, directory or gitignore-style pattern. It narrows the eligible project files and never adds excluded ones. |
+| `search` | `ignore_case` | Unicode case folding. The query is still a literal. |
+| `search` | `after` | Continue after the `path:line` named by a `[truncated] after …` marker. |
+| `apply_patch` | `more_edits` | Up to 15 more edits in the same or other files. |
+
+Grouped edits are all matched against the files as saved in the checkpoint. If any file has changed, or any anchor is missing, ambiguous or overlapping, no file in the group changes.
+
+Bash results contain a JSON line below the exit status:
+
+```text
+exit status: 0
+result: {"changed_paths":[{"change":"modified","path":"src/lib.rs"}],"duration_ms":412,"exit_code":0,"paths_omitted":0}
+```
+
+`changed_paths` is the net change to the saved project, at most 32 paths or 2 KiB of names. It is empty for disposable checks and excludes filtered files and build output. OneTool ignores the duration when it looks for repeated results.
+
 ## Verbose diagnostics
 
 In four-tool coding requests, OneTool shortens Bash results of at least 2 KiB when they contain six or more consecutive lines of recognizable Cargo build progress or passing Rust or Python unittest cases. It keeps the first and last lines of each run and counts the omitted lines. This is separate from the `[truncated]` marker for bytes lost during capture.
@@ -260,7 +284,7 @@ Exit status, stream labels, captured diagnostics, failure locations, totals and 
 
 ## Repeated file reads
 
-Every `read_file` still runs in Docker. After context assembly and any compaction, OneTool can replace duplicate numbered lines in the outgoing coding request with a shorter reference to an earlier call. The full result must be in that same request, with the same path, range and text. A new task, Bash or a patch starts a fresh comparison. Errors, truncation markers and repetition warnings stay visible.
+Every `read_file` still runs in Docker. After context assembly and any compaction, OneTool can replace duplicate numbered lines in the outgoing coding request with a shorter reference to an earlier call. The full result must be in that same request, with the same path, ranges and text. Outlines are never replaced. A new task, Bash or a patch starts a fresh comparison. Errors, truncation markers and repetition warnings stay visible.
 
 Checkpoints, local history, the `/context` byte meter and compaction thresholds still use the original results. This reduces repeated request bytes, not tool calls.
 

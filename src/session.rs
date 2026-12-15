@@ -398,7 +398,13 @@ impl Session {
             }
             self.task_stats.record_tool(result.success, label != "Bash");
             let stalled = guard.check(&key, &mut result);
-            self.agent.result(id, result.output);
+            // Older Bash-only sessions keep the result format they started with.
+            let output = if self.agent.coding_tools() {
+                result.into_output()
+            } else {
+                result.output
+            };
+            self.agent.result(id, output);
             self.save(dir)?;
             progress::routine(format_args!("Checkpoint saved"));
             ensure!(
