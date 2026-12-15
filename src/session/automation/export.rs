@@ -62,6 +62,9 @@ fn markdown(result: &Value, out: &mut impl Write) -> Result<()> {
     writeln!(out, "- Result version: {}", result["version"])?;
     writeln!(out, "- Snapshot: `{}`", field("snapshot")?)?;
     writeln!(out, "- Verification: {}", field("verification")?)?;
+    if let Some(status) = result["preserved"].as_str() {
+        writeln!(out, "- Preserved regressions: {status}")?;
+    }
     writeln!(out, "- Publication: {}", field("publication")?)?;
     let changes = &result["changes"];
     if changes.is_null() {

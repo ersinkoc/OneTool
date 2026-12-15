@@ -344,7 +344,7 @@ Use measured failures to prioritize changes. Preserve existing calls and output 
 **Outcome:** Publish a tested support envelope for real projects and upgrades.
 
 - [x] **v0.1.0 source:** Flag removed or renamed tests, added skip markers and changed or removed assertions in [Rust and Python review previews](docs/workspace.md#reviewing-test-changes). [Focused evidence](docs/kanban.md#ot-core-01--test-change-warnings).
-- [ ] Run preserved regression cases against the final code where compatible; report incompatible checks as unavailable.
+- [x] **v0.1.0 source:** Run [preserved regression cases](docs/cli.md#preserved-regressions) against the final code where compatible; report incompatible checks as unavailable. [OT-Core-02 evidence](docs/kanban.md#ot-core-02--preserved-regression-runs).
 - [ ] Provide reproducible development profiles with pinned tooling and explicit offline dependency preparation outside the runtime sandbox.
 - [ ] Validate medium and large project fixtures against documented file-count, size, memory, latency and disk budgets. Document unsupported cases.
 - [ ] Measure verified task success, failed repairs, no-progress stops and recovery rates. Separate deterministic fixtures from opt-in live model evaluations.

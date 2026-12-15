@@ -54,6 +54,79 @@ pub(super) fn warnings(path: &str, old: &str, new: &str) -> Result<Vec<&'static 
     Ok(warnings)
 }
 
+// `before` may contain only Review::Changes originals after publication.
+// Compare contents, not mode bits, and never select a newly created file.
+pub(crate) fn changed_tests<'a>(
+    before: &'a super::Project,
+    current: &super::Project,
+) -> Result<Vec<&'a str>> {
+    let mut paths = Vec::new();
+    for (path, (old, _)) in &before.0 {
+        let rust = path.ends_with(".rs");
+        if !(rust || path.ends_with(".py")) {
+            continue;
+        }
+        let new = current.0.get(path).map_or("", |f| f.0.as_str());
+        if old == new {
+            continue;
+        }
+        let a = STANDARD.decode(old)?;
+        let b = STANDARD.decode(new)?;
+        let dedicated = if rust {
+            path.starts_with("tests/") || path.contains("/tests/")
+        } else {
+            path.rsplit('/')
+                .next()
+                .is_some_and(|s| s.starts_with("test"))
+        };
+        let (Ok(a), Ok(b)) = (std::str::from_utf8(&a), std::str::from_utf8(&b)) else {
+            paths.push(path.as_str());
+            continue;
+        };
+        if dedicated || inline_changed(a, b, rust) {
+            paths.push(path.as_str());
+        }
+    }
+    Ok(paths)
+}
+
+fn inline_changed(old: &str, new: &str, rust: bool) -> bool {
+    // Never restore a mixed source file. Avoid flagging an appended API or
+    // implementation-only changes preceding the same test/attribute block.
+    if rust
+        && old.ends_with('\n')
+        && new.strip_prefix(old).is_some_and(|suffix| {
+            suffix.lines().map(str::trim).all(|line| {
+                line.is_empty()
+                    || (line.starts_with("pub fn ") && line.find('}') == line.len().checked_sub(1))
+            })
+        })
+    {
+        return false;
+    }
+    let start = |text: &str| {
+        text.lines().position(|line| {
+            if rust {
+                line.contains("#[")
+            } else {
+                let line = line.trim_start();
+                line.starts_with('@') || line.starts_with("def test")
+            }
+        })
+    };
+    if let (Some(i), Some(j)) = (start(old), start(new))
+        && old.lines().skip(i).eq(new.lines().skip(j))
+    {
+        return false;
+    }
+    if old.len() > MAX_TEXT {
+        // Bound scan's per-case maps without treating every large source
+        // file as a test target.
+        return old.contains(if rust { "#[" } else { "def test" });
+    }
+    !scan(old, rust).cases.is_empty() || (rust && old.contains("#[test]"))
+}
+
 fn scan(text: &str, rust: bool) -> Signals<'_> {
     let mut signals = Signals::default();
     let mut test_attribute = false;

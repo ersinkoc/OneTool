@@ -69,6 +69,7 @@ impl Session {
         };
         let hash = verify::digest(&self.project)?;
         eprintln!("CHECKS   {} | snapshot {hash}", plan.status(&hash));
+        plan.show_preserved(&hash);
         for suite in &plan.suites {
             if !plan.checks.iter().any(|e| e.check == suite.reason()) {
                 eprintln!("Required: {} | not run", suite.command());
@@ -112,7 +113,13 @@ fn recovery(outcome: Outcome) -> Option<&'static str> {
 
 impl Plan {
     fn next_action(&self) -> &'static str {
-        if let Some(action) = self.checks.iter().find_map(|e| recovery(e.outcome)) {
+        if self
+            .preserved
+            .as_ref()
+            .is_some_and(|p| matches!(p.summary(), "failed" | "unavailable"))
+        {
+            "Inspect preserved regressions in /checks and /diff; rerun with /verify."
+        } else if let Some(action) = self.checks.iter().find_map(|e| recovery(e.outcome)) {
             action
         } else if self.checks.iter().any(|e| e.outcome != Outcome::Passed) {
             "Inspect /checks; rerun required suites with /verify."

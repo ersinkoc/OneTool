@@ -150,7 +150,12 @@ impl Report {
         }
     }
 
-    fn identified(&self) -> Option<&Failures> {
+    pub(in crate::session::verify) fn identifies_failure(&self, name: &str) -> bool {
+        self.identified()
+            .is_some_and(|ids| ids.contains_key(&hash(name)))
+    }
+
+    pub(in crate::session::verify) fn identified(&self) -> Option<&Failures> {
         let failures = self.failures.as_ref()?;
         let counts = self.counts.as_ref()?;
         (self.complete

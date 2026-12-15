@@ -97,6 +97,7 @@ impl Outcome {
     }
 }
 
+pub(super) mod preserved;
 mod report;
 use report::Report;
 

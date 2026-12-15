@@ -84,6 +84,15 @@ impl Project {
             .collect()
     }
 
+    /// Only for disposable checks. Everything except this single test target
+    /// comes from the current snapshot, including other changed files.
+    pub(crate) fn with_original_test(&self, before: &Self, path: &str) -> Option<Self> {
+        let original = before.0.get(path)?;
+        let mut copy = self.clone();
+        copy.0.insert(path.into(), original.clone());
+        Some(copy)
+    }
+
     /// Inspect only files already admitted by the workspace scan.
     pub fn manifest(&self, path: &str) -> Result<Option<String>> {
         self.0

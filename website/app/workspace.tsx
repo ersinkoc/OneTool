@@ -19,7 +19,7 @@ const modes = [
   {
     name: 'One-shot', command: `onetool run --source ./src 'Count files by extension in /input.'`, input: 'Read-only /input', output: 'Answer only',
     headline: 'Ask once. Keep no session.',
-    detail: 'Give Bash a read-only copy of a source folder. The temporary workspace is discarded after the answer. Nothing is written back to your project.',
+    detail: 'Start without sharing files, or use --source to give Bash a read-only copy at /input. The workspace lasts one task. There’s no checkpoint or write-back.',
     guide: '/docs/cli/#disposable-tasks', labels: ['Read-only snapshot', 'Temporary workspace', 'Terminal output'],
   },
 ];

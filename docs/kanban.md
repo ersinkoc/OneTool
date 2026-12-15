@@ -2,7 +2,18 @@
 
 | Ready | In progress (limit 1) | Done |
 | --- | --- | --- |
-| Preserved regression runs | — | OT-Core-01 · [Test-change warnings](workspace.md#reviewing-test-changes) |
+| — | — | OT-Core-02 · [Preserved Regression Runs](cli.md#preserved-regressions) |
+| | | OT-Core-01 · [Test-change warnings](workspace.md#reviewing-test-changes) |
+
+## OT-Core-02 · Preserved Regression Runs
+
+**Verified in source**, Windows 11 x64, Rust 1.99.1, PowerShell 7.7.0, Docker 29.10.1 (offline Linux, 1 CPU / 1 GiB per coding container). The [CLI reproduction](../src/acceptance/workflow/automation/preserved.rs) originally passed and synced a weakened assertion under `verified`. It now reports the original failure and holds the edit. [Runner cases](../src/session/verify/preserved/tests.rs) cover Rust and Python, isolation, incomplete evidence, timeout and cancellation. The first full run caught an unchanged inline test misclassified after appending an API; fixed selection without changing the existing fixture.
+
+- `cargo test --locked --bin onetool -j 1 -- preserved:: acceptance::coding_workflow --test-threads=1`: 11 passed (10 new). `cargo test --locked --bin onetool -j 1 -- session::verify:: session::workflow:: project::review:: recovery automation:: test_review local_review --test-threads=1`: 52 passed. These sets overlap.
+- `cargo test --locked --bin onetool -j 1 -- --test-threads=1`: 229 passed, 0 failed, 0 ignored (434.70 s). `cargo test --locked --test doctor -j 1 -- --test-threads=1`: 1 passed. `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo build --locked` passed.
+- Cargo was not on PATH. With `RUSTUP_TOOLCHAIN=1.99.1`, `pwsh -NoProfile -Command 'Set-Alias cargo "$HOME/.cargo/bin/cargo.exe"; & ./tests/automation.ps1 -ExitCriteria'` validated 13 JSON results and 21 JSONL events; 7 additional checks passed.
+
+[Compatibility limits](workspace.md#preserved-test-copies) apply. Cancellation was tested by dropping the running future and closing the shell, not by killing the process. No live model or native Linux/macOS host evaluation.
 
 ## OT-Core-01 · Test-change warnings
 

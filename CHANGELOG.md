@@ -4,6 +4,8 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Replay compatible original Rust integration and Python unittest targets against the current snapshot in offline Docker. [Preserved regressions](docs/cli.md#preserved-regressions) contribute to verification and bounded repair. The v1 result schema adds an optional `preserved` field; publication policies are unchanged.
+
 ## [0.0.11](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.11) - 2026-12-15
 
 **Developer Experience & Automation.** Automatic sync remains the default. Use `--mode edit` to review changes before publication. Close older processes before upgrading. Before downgrading, finish pending restores and back up your sessions. Older versions cannot open non-auto checkpoints or enforce budget files.

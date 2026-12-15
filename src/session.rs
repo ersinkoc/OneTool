@@ -193,6 +193,7 @@ impl Session {
         if let Some(review) = &saved.review {
             review.validate(&saved.project)?;
         }
+        saved.restore_preserved()?;
         // v0.0.2 printed only after sync, so a failed publication still owes an answer.
         if !saved.held
             && saved.active.is_none()

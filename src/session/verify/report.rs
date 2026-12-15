@@ -76,6 +76,26 @@ impl Report {
             && self.classify("") == Outcome::Passed
     }
 
+    pub(super) fn proves_preserved_pass(&self, check: &str) -> bool {
+        self.scope
+            .is_some_and(|s| s.reason() == check && self.proves_pass(s))
+            && self.identified().is_some()
+    }
+
+    pub(super) fn consistent(&self, suite: Suite, passed: usize, failed: usize) -> bool {
+        self.scope == Some(suite)
+            && self.identified().is_some()
+            && self.counts.as_ref().is_some_and(|c| {
+                usize::try_from(c.passed) == Ok(passed) && usize::try_from(c.failed) == Ok(failed)
+            })
+            && self.exit_code
+                == Some(match (failed, suite) {
+                    (0, _) => 0,
+                    (_, Suite::Cargo) => 101,
+                    _ => 1,
+                })
+    }
+
     fn classify(&self, stderr: &str) -> Outcome {
         if self.exit_code != Some(0) {
             // Python 3.12+ returns 5 when discovery finds no tests.

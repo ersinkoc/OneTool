@@ -11,6 +11,7 @@
     "answer": { "type": "string" },
     "snapshot": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$" },
     "verification": { "enum": ["not required", "unavailable", "not run", "stale", "failed", "partial", "passed"] },
+    "preserved": { "enum": [null, "not applicable", "unavailable", "failed", "passed"] },
     "publication": { "enum": ["isolated", "held", "sync complete"] },
     "checks": {
       "type": ["array", "null"],

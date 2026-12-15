@@ -48,8 +48,10 @@ export function destinations(): Destination[] {
     { name: 'Compare workspace modes', group: 'OneTool', href: sitePath('/#workspace') },
     { name: 'Install OneTool', group: 'OneTool', href: sitePath('/#install') },
     { name: 'First task · Build a calculator', group: 'OneTool', href: sitePath('/#first-task') },
+    { name: 'Working modes · --mode auto, ask, plan, review, edit', group: 'OneTool', href: sitePath('/#publish-title') },
     { name: 'Publish policies · --publish always, verified, ask, never', group: 'OneTool', href: sitePath('/#publish') },
-    { name: 'Saved sessions · /status /map /context /checks /compact /usage', group: 'OneTool', href: sitePath('/#session') },
+    { name: 'Saved sessions · /status /map /context /checks /compact /usage /budget /checkpoints', group: 'OneTool', href: sitePath('/#session') },
+    { name: 'Automation · --non-interactive --json --jsonl --export-result', group: 'OneTool', href: sitePath('/#automation') },
     ...library.flatMap(g => [
       { name: g.title, group: 'Reference', href: g.href },
       ...g.sections.map(s => ({ name: s.name, group: g.title, href: `${g.href}#${s.id}` })),

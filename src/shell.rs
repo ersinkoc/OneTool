@@ -16,7 +16,7 @@ pub(crate) const IMAGE: &str =
     "debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e";
 pub(crate) const DEV_IMAGE: &str =
     "rust@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c";
-const LIMIT: usize = 8192;
+pub(crate) const LIMIT: usize = 8192;
 
 pub struct ToolResult {
     pub output: String,

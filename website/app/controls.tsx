@@ -126,12 +126,15 @@ export function Install() {
     <div className="platforms" role="group" aria-label="Operating system">
       {platforms.map(name => <button key={name} onClick={() => set(name)} aria-pressed={name === platform}>{name}</button>)}
     </div>
-    <p>Review the <a href={`${source}/install.${win ? 'ps1' : 'sh'}`}>installer from main</a> before running it in {win ? 'PowerShell' : 'your shell'}. It installs the binary and updates PATH.</p>
+    <p>{win ? 'Windows x64, including x64 emulation on Windows 11 Arm. Use PowerShell 5.1 or 7.' : platform === 'Linux' ? 'Linux x64 or ARM64 with glibc, OpenSSL 3, curl and sha256sum or shasum.' : 'Apple Silicon or Intel Mac with curl and shasum.'}</p>
+    <p>Review the <a href={`${source}/install.${win ? 'ps1' : 'sh'}`}>installer from main</a> before running it. It checks the checksum and version, installs OneTool and updates PATH.</p>
     <Snippet key={platform} text={win ? windows : unix}/>
     <div className="login-step"><span className="vendor openai" aria-hidden="true"/>Sign in with ChatGPT</div>
     <p>{win ? 'In the same PowerShell window, run' : 'Open a new terminal and run'} the command below. Complete sign-in in your browser before continuing.</p>
     <Snippet text="onetool login"/>
-    <p>Back in your terminal, start an empty workspace without write-back.</p>
+    <p>Start Docker, then check your local login, Linux container support, cached images and project dependencies. This check doesn’t pull images or run project code.</p>
+    <Snippet text="onetool doctor"/>
+    <p>Start with an empty workspace. The first task may need to download a Docker image.</p>
     <Snippet text="onetool --isolated"/>
     <p>By default, <code>onetool</code> syncs eligible edits even if tests fail. <a href="#publish">Choose a publish policy</a> to control write-back. Bash runs in Docker without approval. <a href={sitePath('/docs/installation/')}>Installation guide ↗</a></p>
   </div>;

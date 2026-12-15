@@ -240,7 +240,22 @@ A root `Cargo.toml` selects `cargo test --offline --workspace`. Root `test*.py` 
 
 For each required suite, `/plan` compares the latest check with the starting baseline. An **existing** failure matches the same runner, scope, test and diagnostic. A different diagnostic is **new**, even if the last 2 KiB look identical. **Resolved** requires the original test to pass; a missing or renamed test is **unknown**. Missing baselines, ambiguous identities and incomplete reports cannot prove a match. The checkpoint stores hashes for comparison, not longer failure logs.
 
-`/verify` reruns selected suites. `/verify COMMAND` runs the supplied Bash command separately; success does not replace required suites. Both record evidence in the checkpoint without inference, project writes or automatic repair. Failure previews can show private text.
+`/verify` reruns selected suites and applicable preserved regressions. `/verify COMMAND` runs the supplied Bash command separately; success does not replace either kind of required evidence. Both record evidence in the checkpoint without inference, project writes or automatic repair. Failure previews can show private text.
+
+### Preserved regressions
+
+In the development build, verification also checks **the original tests against the current implementation**. For example, replacing `assertEqual` with an unconditional pass can make the current suite green. The original assertion can still fail, so `checks[0].outcome` can be `passed` while `preserved` and overall `verification` are `failed`.
+
+Automatic checks at changed milestones and before answering share evidence for the same snapshot. `/plan` and `/checks` show the saved result and available target reports. `/changes`, `/diff` and the approval preview show the applicable result without running commands. See [target selection and limits](workspace.md#preserved-test-copies).
+
+| `preserved` | Meaning |
+| --- | --- |
+| `passed` | All selected original targets ran, with matching named cases, counts and successful exits. The current suites must also pass. |
+| `failed` | At least one compatible original target produced a confirmed test failure. The usual baseline comparison and repair limits apply. |
+| `unavailable` | Without a confirmed failure, at least one target could not be restored, run or confirmed. This prevents a pass but does not request repair by itself. |
+| `not applicable` | No original test target needed replay. Only current suites count. |
+
+JSON, JSONL `task.result` and JSON result export share this optional v1 field. Absent or `null` means no recorded assessment, not success. The `checks` array and counts still describe current suites only. Markdown export includes a recorded assessment. Consumers validating against a closed schema should update to the [current result schema](schemas/result-v1.schema.json); it also accepts old records. No new approval prompt or exit code is introduced.
 
 For repairable failures OneTool withholds the proposed answer and sends a bounded diagnostic back to the model. It reruns the selected suites after edits. The engine allows at most two rounds, one per distinct failing snapshot, with a shared budget of eight tool calls and ten minutes since the first repair request, checked between turns and preserved on resume. Missing tools or dependencies require local action; run `onetool doctor`. `TASK` reports verification, publication and delivery separately. **Even unverified edits can sync by default.** Use `--isolated` to start empty or see [publish policies](#publish-policies) for a project copy.
 

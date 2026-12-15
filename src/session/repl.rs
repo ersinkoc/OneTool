@@ -263,6 +263,7 @@ fn dispatch(
         ("/changes", "") | ("/diff", _) => {
             let saved = session.context("No task yet. Send a task before reviewing changes.")?;
             let preview = (cmd == "/diff").then_some(arg);
+            saved.review_preserved()?;
             if saved.held {
                 eprint!("{}", saved.pending_preview(preview)?);
                 return Ok(None);

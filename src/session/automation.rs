@@ -31,6 +31,7 @@ fn task_result(session: &Session, name: &str) -> Result<Value> {
         "snapshot": snapshot,
         "verification": plan.map_or("unavailable", |p| p.status(&snapshot)),
         "checks": plan.map(|p| p.check_results(&snapshot)),
+        "preserved": plan.and_then(|p| p.preserved_status(&snapshot)),
         "publication": session.publication_status(),
         "changes": session.change_counts().map(|c| json!({"added":c.added,"modified":c.modified,"removed":c.removed})),
         "usage": session.task_usage.as_ref().map(|u| u.token_counts()),

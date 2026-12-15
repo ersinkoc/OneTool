@@ -2,6 +2,8 @@
 //! supplied to /diff; these are keys into validated snapshots, not host paths.
 mod test_changes;
 
+pub(crate) use test_changes::changed_tests;
+
 use super::{Project, STANDARD, SnapshotChanges};
 use anyhow::{Result, ensure};
 use base64::Engine;
@@ -185,7 +187,7 @@ impl Review {
     }
 }
 
-const MAX_TEXT: usize = 256 * 1024;
+pub(crate) const MAX_TEXT: usize = 256 * 1024;
 const MAX_BYTES: usize = 16 * 1024;
 const MAX_LINES: usize = 120;
 

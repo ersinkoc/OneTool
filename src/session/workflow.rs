@@ -13,6 +13,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod regressions;
 mod results;
 mod routing;
 use routing::Access;
@@ -83,6 +84,8 @@ pub(super) struct Plan {
     suites: Vec<Suite>,
     baseline: Vec<Evidence>,
     checks: Vec<Evidence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    preserved: Option<verify::preserved::Preserved>,
     manual: Option<Evidence>,
     pub(super) repairs: u8,
     repair_calls: u8,
@@ -116,6 +119,7 @@ impl Plan {
             suites: verify::select(project),
             baseline: Vec::new(),
             checks: Vec::new(),
+            preserved: None,
             manual: None,
             repairs: 0,
             repair_calls: 0,
@@ -133,6 +137,9 @@ impl Plan {
             self.phase,
             self.milestone
         );
+        if let Some(result) = &self.preserved {
+            text.push_str(&format!(" Preserved regressions: {}.", result.summary()));
+        }
         for (stage, checks) in [("Baseline", &self.baseline), ("Current", &self.checks)] {
             for check in checks {
                 text.push_str(&format!(" {stage}: {}.", check.outcome.label()));
@@ -184,6 +191,7 @@ impl Plan {
             Phase::Verify
         };
         self.checks.clear();
+        self.preserved = None;
         self.manual = None;
         for suite in verify::select(project) {
             if !self.suites.contains(&suite) {
@@ -205,6 +213,7 @@ impl Plan {
     pub(super) fn verified_for_publication(&self, project: &Project, hash: &str) -> bool {
         let selected = verify::select(project);
         self.allows_edits()
+            && self.status(hash) == "passed"
             && !selected.is_empty()
             && selected.len() == self.suites.len()
             && self.checks.len() == selected.len()
@@ -249,7 +258,8 @@ impl Plan {
         if self.checks.iter().any(|e| e.snapshot != hash) {
             return "stale";
         }
-        if self.checks.iter().any(|e| e.outcome.repairable()) {
+        let preserved = self.preserved_status(hash);
+        if preserved == Some("failed") || self.checks.iter().any(|e| e.outcome.repairable()) {
             return "failed";
         }
         // Count required suites, not successful commands. A duplicate result
@@ -259,6 +269,9 @@ impl Plan {
             .iter()
             .filter(|suite| self.passed(**suite, hash))
             .count();
+        if preserved == Some("unavailable") {
+            return "unavailable";
+        }
         if passed == self.suites.len() && self.checks.len() == passed {
             "passed"
         } else if passed > 0 {
@@ -303,6 +316,7 @@ impl Plan {
             eprintln!("[{}] {}", if met { "x" } else { " " }, suite.reason());
         }
         eprintln!("Suite status: {}", self.status(&hash));
+        self.show_preserved(&hash);
         for e in &self.baseline {
             eprintln!("Baseline: {}", e.details());
         }
@@ -420,6 +434,13 @@ impl Session {
                 facts.checks(self.completed + 1, "required", &plan.checks);
             }
             plan.phase = Phase::Work;
+            self.check_preserved(
+                shell,
+                limits.command_seconds,
+                &verify::digest(&self.project)?,
+                false,
+            )
+            .await?;
             self.save(dir)?;
         }
         Ok(())
@@ -510,7 +531,15 @@ impl Session {
         }
         if plan.suites.is_empty() {
             eprintln!("VERIFY   skipped (no supported suite; use /verify COMMAND)");
-            if plan.mode == Mode::Verify {
+            let verify_only = plan.mode == Mode::Verify;
+            self.check_preserved(
+                shell,
+                limits.command_seconds,
+                &verify::digest(&self.project)?,
+                false,
+            )
+            .await?;
+            if verify_only {
                 return Ok(Some(
                     "Not verified: no supported suite; use /verify COMMAND.".into(),
                 ));
@@ -538,16 +567,42 @@ impl Session {
         if let Some(facts) = &mut self.structured {
             facts.checks(self.completed + 1, "required", &plan.checks);
         }
+        self.check_preserved(shell, limits.command_seconds, &hash, false)
+            .await?;
+        let plan = self.plan.as_mut().context("missing plan")?;
         if plan.status(&hash) == "passed" {
             return Ok(Some(text));
         }
         let existing = |e: &Evidence| e.compare(&plan.baseline).all_existing();
-        let failed = plan
+        let regression = plan
+            .preserved
+            .iter()
+            .flat_map(|p| &p.checks)
+            .filter(|e| e.outcome == Outcome::Assertion)
+            .min_by_key(|e| existing(e));
+        let ordinary = plan
             .checks
             .iter()
             .filter(|e| e.outcome != Outcome::Passed)
-            .min_by_key(|e| (e.outcome.repairable(), existing(e)))
-            .context("missing check evidence")?;
+            .min_by_key(|e| (e.outcome.repairable(), existing(e)));
+        // Keep dependency/environment blockers ahead of repair. A skipped
+        // current suite (e.g. a deleted test) must not hide a real regression.
+        let Some((source, failed)) = regression
+            .map(|e| ("preserved regression ", e))
+            .into_iter()
+            .chain(ordinary.map(|e| ("", e)))
+            .min_by_key(|(_, e)| {
+                (
+                    !matches!(e.outcome, Outcome::Dependency | Outcome::Environment),
+                    !e.outcome.repairable(),
+                    existing(e),
+                )
+            })
+        else {
+            return Ok(Some(
+                "Not verified: preserved regression unavailable. Review /checks and /diff.".into(),
+            ));
+        };
         let prior = existing(failed);
         let fresh = !plan.attempted.contains(&hash);
         if plan.mode.access() == Access::Workspace
@@ -589,7 +644,7 @@ impl Session {
             _ => "Review /plan and /diff; use /verify to rerun.",
         };
         Ok(Some(format!(
-            "Not verified: {reason}{} ({}). {next}",
+            "Not verified: {reason}{source}{} ({}). {next}",
             failed.outcome.label(),
             failed.check
         )))
@@ -626,6 +681,13 @@ impl Session {
             if let Some(facts) = &mut self.structured {
                 facts.checks(self.completed, "required", &plan.checks);
             }
+            self.check_preserved(
+                shell,
+                limits.command_seconds,
+                &verify::digest(&self.project)?,
+                true,
+            )
+            .await?;
         } else {
             let check = verify::run(
                 shell,
