@@ -101,6 +101,30 @@ def collect(case, revision):
     return run_driver(case, revision, full=True)
 
 
+def failure_stage(output, revision, full):
+    # The candidate prints a partial record even on failure. Never echo it or
+    # treat it as acceptance evidence; only report a known phase in sequence.
+    if len(output) > 8192 or len(output.splitlines()) != 1:
+        return 'unknown'
+    try:
+        row = json.loads(output.decode('utf-8'), object_pairs_hook=unique_fields)
+    except (ValueError, RecursionError):
+        return 'unknown'
+    if (not isinstance(row, dict) or row.get('fixture') != 'native/v1'
+            or row.get('revision') != revision or row.get('scope') != ('full' if full else 'host')):
+        return 'unknown'
+    stages = ('build', 'installer', 'cli', 'docker')
+    for index, stage in enumerate(stages):
+        status = row.get(stage)
+        if status == 'passed':
+            continue
+        if (stage != 'docker' or full) and (status == 'failed' or (stage == 'docker' and status == 'unavailable')):
+            if all(row.get(later) == 'not_run' for later in stages[index + 1:]):
+                return stage
+        break
+    return 'unknown'
+
+
 def run_driver(case, revision, *, full):
     command = [sys.executable, '-B', 'tests/native.py']
     if not full:
@@ -114,7 +138,10 @@ def run_driver(case, revision, *, full):
         process = subprocess.run(command, env=dict(os.environ, CARGO_TARGET_DIR=output),
                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  stderr=subprocess.DEVNULL, timeout=3300)
-        process.check_returncode()
+        if process.returncode:
+            stage = failure_stage(process.stdout, revision, full)
+            print(f'native/v1 failure stage: {stage}', file=sys.stderr)
+            process.check_returncode()
         validator = validate if full else validate_host
         row = validator(process.stdout.decode('utf-8'), case, revision)
         binary = 'onetool.exe' if case == 'windows-arm64' else 'onetool'

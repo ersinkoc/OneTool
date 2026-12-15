@@ -1,5 +1,6 @@
 """Offline contract tests for the platform evidence used by CI."""
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -206,6 +207,22 @@ class FullReportTests(unittest.TestCase):
 
 
 class HostedTests(unittest.TestCase):
+    @patch.object(subprocess, 'run')
+    def test_failed_driver_reports_only_a_bounded_stage(self, launch):
+        case = 'windows-arm64'
+        row = dict(FullReportTests().report(case), revision=hosted.REVISION, scope='host',
+                   installer='failed', cli='not_run', docker='not_run', tests={})
+        del row['engine'], row['images']
+        text = json.dumps(row).encode()
+        for output, stage in [(text, 'installer'), (text.replace(b'failed', b'private'), 'unknown'),
+                              (text + b'\n' + text, 'unknown'), (b'private', 'unknown'),
+                              (text + b' ' * 8192, 'unknown')]:
+            launch.return_value = subprocess.CompletedProcess(['native.py'], 1, stdout=output)
+            with self.subTest(stage=stage), patch('sys.stderr', new_callable=io.StringIO) as log:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self_hosted.run_driver(case, hosted.REVISION, full=False)
+                self.assertEqual(log.getvalue(), f'native/v1 failure stage: {stage}\n')
+
     def test_local_invocation_cannot_write_hosted_evidence(self):
         with tempfile.TemporaryDirectory() as output:
             process = subprocess.run(
