@@ -271,6 +271,7 @@ async fn retries_compaction_and_delivery_across_resume() -> Result<()> {
         "resume lost the compacted request"
     );
     counts.observe(&delivered, &final_reply, &checkpoint)?;
+    outcomes::saved("stream", &checkpoint, &delivered)?;
     assert_eq!(delivered.stdout, "Finished\n");
     assert_eq!(fs::read_to_string(host.join("trace.txt"))?, "firstsecond");
     assert!(!host.join("unexpected.txt").exists());

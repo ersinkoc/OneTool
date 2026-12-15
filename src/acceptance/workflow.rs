@@ -79,6 +79,8 @@ async fn task_status_survives_conflict_retry_and_local_review() -> Result<()> {
     fs::write(&file, "before")?;
     let recovered = invoke(root, &resume, "", &[], true).await?;
     let delivered = "TASK     Answered | verification: unavailable | publication: sync complete | delivery: delivered";
+    quality::outcomes::saved("conflict", &checkpoint, &recovered)?;
+    assert!(recovered.requests.is_empty());
     assert!(recovered.stderr.contains(delivered), "{}", recovered.stderr);
     assert_eq!(recovered.stdout, "done\n");
     assert_eq!(fs::read_to_string(&file)?, "after");
@@ -393,6 +395,13 @@ async fn equivalent_reads_stop_after_three_with_no_progress() -> Result<()> {
         false,
     )
     .await?;
+    let state = quality::outcomes::saved(
+        "stall",
+        &root.join(".onetool/sessions/session-loop/state.json"),
+        &run,
+    )?;
+    assert_eq!(state["completed"], 0);
+    assert_eq!(fs::read(root.join("project Ω/value.py"))?, b"value = 1");
     assert!(run.stderr.contains("Bash loop"), "{}", run.stderr);
     assert_eq!(run.stderr.matches("Checkpoint saved").count(), 3);
     Ok(())
@@ -519,6 +528,13 @@ async fn repair_survives_interruption_and_rechecks_snapshot() -> Result<()> {
         true,
     )
     .await?;
+    let saved = quality::outcomes::saved(
+        "repair",
+        &root.join(".onetool/sessions/session-repair/state.json"),
+        &done,
+    )?;
+    assert_eq!(saved["plan"]["repairs"], 1);
+    assert_eq!(saved["plan"]["checks"][0]["outcome"], "passed");
     assert_eq!(done.last()?["call_id"], "fix");
     assert_eq!(done.stdout, "Fixed\n");
     assert!(

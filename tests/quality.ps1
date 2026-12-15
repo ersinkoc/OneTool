@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [ValidateRange(5, 30)][int]$Samples = 5,
-    [ValidateSet('quality', 'timing', 'scale')][string]$Suite = 'quality'
+    [ValidateSet('quality', 'timing', 'scale', 'outcomes')][string]$Suite = 'quality'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,6 +69,17 @@ if ($Suite -eq 'scale') {
         architecture = 'workflow::quality::architecture_question_requires_no_checks_or_writes'
         stale = 'workflow::quality::later_edit_invalidates_a_passing_milestone'
     }
+    if ($Suite -eq 'outcomes') {
+        . (Join-Path $PSScriptRoot 'outcomes.ps1')
+        $metric = 'scenario_ms'
+        $cases += [ordered]@{
+            repair = 'workflow::repair_survives_interruption_and_rechecks_snapshot'
+            stall = 'workflow::equivalent_reads_stop_after_three_with_no_progress'
+            rerun = 'workflow::quality::outcomes::equivalent_reads_after_edit_are_not_a_stall'
+            conflict = 'workflow::task_status_survives_conflict_retry_and_local_review'
+            stream = 'workflow::quality::accounting::retries_compaction_and_delivery_across_resume'
+        }
+    }
 }
 $environment = [ordered]@{
     kind = 'environment'; suite = $Suite.ToLowerInvariant(); metric = $metric; model = 'scripted loopback'; samples = $Samples
@@ -79,7 +90,7 @@ $environment = [ordered]@{
     rust = (rustc -V); docker = (docker version --format '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}')
     cache = 'local image; fresh projects and containers; round 0 excluded from warm summary'
 }
-if ($Suite -in 'timing','scale') {
+if ($Suite -in 'timing','scale','outcomes') {
     # Separate independent batches, and bind comparisons to the same test driver
     # and scripted workloads without including application code in that identity.
     $environment.run_id = [guid]::NewGuid().ToString()
@@ -91,6 +102,17 @@ if ($Suite -in 'timing','scale') {
         $drivers = $PSCommandPath, 'tests/scale.ps1', 'src/session/tests/phases/scale.rs',
             'src/session/tests/phases.rs', 'src/shell/tests/phases.rs'
         $environment.dirty = $environment.dirty -or [bool](git status --porcelain -- tests/scale.ps1)
+    }
+    if ($Suite -eq 'outcomes') {
+        $environment.source = 'scripted'
+        $environment.fixture = 'outcomes/v1'
+        $environment.checkable = $checkableTasks
+        $environment.repair = $repairTasks
+        $environment.progress = $progressTasks
+        $environment.recovery = $recoveryTasks
+        $drivers += 'tests/outcomes.ps1', 'src/acceptance/workflow/quality.rs',
+            'src/acceptance/workflow/quality/accounting.rs', 'src/acceptance/workflow/quality/outcomes.rs'
+        $environment.dirty = $environment.dirty -or [bool](git status --porcelain -- tests/outcomes.ps1)
     }
     $hashes = (Get-FileHash -LiteralPath $drivers -Algorithm SHA256).Hash -join ':'
     $environment.workload_sha256 = [Convert]::ToHexString(
@@ -112,6 +134,7 @@ if ($Suite -eq 'scale') {
     return
 }
 
+$allOutcomes = @()
 $warm = @()
 $failed = $false
 for ($round = 0; $round -le $Samples; $round++) {
@@ -124,15 +147,20 @@ for ($round = 0; $round -le $Samples; $round++) {
         $timer.Stop()
         $code = $LASTEXITCODE
         $PSNativeCommandUseErrorActionPreference = $true
-        $records = @($log | ForEach-Object {
-            # Protocol markers are ASCII. Culture-sensitive -match misses TIMING under tr-TR.
-            if ("$_" -cmatch ($Suite.ToUpperInvariant() + ' (\{.*\})$')) {
-                $Matches[1] | ConvertFrom-Json -AsHashtable
-            }
-        })
-        $data = if ($records.Count -eq 1 -and $records[0].task -eq $task) { $records[0] }
+        if ($Suite -eq 'outcomes') {
+            $data = Read-OutcomeRecord $log $task
+        } else {
+            $records = @($log | ForEach-Object {
+                # Protocol markers are ASCII. Culture-sensitive -match misses TIMING under tr-TR.
+                if ("$_" -cmatch ($Suite.ToUpperInvariant() + ' (\{.*\})$')) {
+                    $Matches[1] | ConvertFrom-Json -AsHashtable
+                }
+            })
+            $data = if ($records.Count -eq 1 -and $records[0].task -eq $task) { $records[0] }
+        }
         $ok = $code -eq 0 -and $null -ne $data -and [bool]($log -match 'test result: ok\. 1 passed;')
-        if ($Suite -eq 'timing') {
+        if ($Suite -eq 'outcomes') { $ok = $ok -and (Test-Outcome $data $task) }
+        if ($metric -eq 'scenario_ms') {
             # Include startup, setup, all CLI invocations and cleanup, even on failure.
             if ($null -eq $data) { $data = @{} }
             $data.scenario_ms = $timer.ElapsedMilliseconds
@@ -140,6 +168,7 @@ for ($round = 0; $round -le $Samples; $round++) {
         $attempt = [ordered]@{kind='attempt'; round=$round; task=$task; ok=$ok; exit_code=$code; data=$data}
         $attempt | ConvertTo-Json -Depth 4 -Compress
         if (!$ok) { $failed = $true }
+        if ($Suite -eq 'outcomes') { $allOutcomes += [pscustomobject]$attempt }
         if ($round -gt 0) { $warm += [pscustomobject]$attempt }
     }
 }
@@ -148,5 +177,11 @@ $summary = [ordered]@{
     timings = @(Get-Timings $warm $metric)
 }
 if ($Suite -eq 'quality') { $summary += (Get-QualitySummary $warm) }
+if ($Suite -eq 'outcomes') {
+    $summary.source = 'scripted'
+    $summary.metrics = Get-OutcomeSummary $warm
+    [ordered]@{kind='all_summary'; source='scripted'; metrics=(Get-OutcomeSummary $allOutcomes)} |
+        ConvertTo-Json -Depth 4 -Compress
+}
 $summary | ConvertTo-Json -Depth 4 -Compress
 if ($failed) { throw 'One or more benchmark checks failed; inspect attempts and rerun the named Rust tests.' }

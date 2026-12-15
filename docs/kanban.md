@@ -2,10 +2,39 @@
 
 | Ready | In progress (limit 1) | Done |
 | --- | --- | --- |
-| — | — | OT-Core-04 · [Medium and Large Project Benchmarks](benchmarks.md) |
+| — | OT-Core-06 · Cross-Platform Native Acceptance Matrix | OT-Core-05 · [Task Success, Repair and Recovery Metrics](outcomes.md) |
+| | | OT-Core-04 · [Medium and Large Project Benchmarks](benchmarks.md) |
 | | | OT-Core-03 · [Reproducible Development Profiles](runtime.md#reproducible-development-profiles) |
 | | | OT-Core-02 · [Preserved Regression Runs](cli.md#preserved-regressions) |
 | | | OT-Core-01 · [Test-change warnings](workspace.md#reviewing-test-changes) |
+
+## OT-Core-06 · Cross-Platform Native Acceptance Matrix
+
+**In progress.** [Matrix and reproduction](native-acceptance.md). Local working tree over af33402 (dirty), Rust 1.99.1, locked release builds with Cargo offline, one job. Not evidence of published binaries or a clean candidate.
+
+- Windows 11 x64 build 26300: `python -B tests/native.py --expect onetool-windows-x86_64.exe` exited 0. Installer passed on PowerShell 7.7.0 and Windows PowerShell 5.1.26100.10068 after explicitly loading the built-in Utility module in the 5.1 test. CLI 3/3 and Docker 3/3 passed (29.10.1 linux/amd64, both images amd64). Binary SHA-256 `71f9b8270cb14bc9174e8cdde19d20bd530b95b10f60632713e30ed1279bbcf9`.
+- Ubuntu WSL2 x86_64, supplemental only: `python3 -B tests/native.py --host-only` passed the Unix installer and 3/3 CLI tests. Full invocation exited 1 with Docker unavailable (no integration in this distro); no Docker tests counted. Binary SHA-256 `32048a99c869d72e9630c76492228a5745d593635267b4136481c98b181cd791`.
+- `python -B tests/test_native.py` (Windows) and `python3 -B tests/test_native.py` (WSL): same 5 contract tests passed on each. A truncated test summary was accepted before tightening the parser; the regression test now rejects it. A wrong expected macOS asset on Windows exited 1 before build. Local YAML parsing and the five runner/asset pairs matched the release workflow. No local actionlint or hosted CI run.
+
+**Environment recheck (2026-12-15).** No new native or emulated target passes. The only remote branch was `main` at `af3340238441cf7b0bd01451f4f2fcaf10630e6f`, without `tests/native.py`. [CI 49596663190](https://github.com/ersinkoc/OneTool/actions/runs/49596663190) therefore cannot establish `native/v1` coverage. No repository self-hosted runners were registered. No dispatch or system settings changes.
+
+| Requested environment | Installer / CLI / Docker | Evidence or blocker |
+| --- | --- | --- |
+| Native Linux x64 | Not run | Ubuntu WSL2 was the only accessible Linux environment. The native asset guard rejected it before build (exit 1). |
+| Linux ARM64 | Not run | No accessible aarch64 Linux host with this driver. |
+| macOS Intel | Not run | No accessible x86_64 Mac with this driver. Hosted host-only jobs cannot certify Docker. |
+| macOS Apple Silicon | Not run | No accessible arm64 Mac with this driver. Intel results cannot substitute. |
+| Windows 11 ARM64 | Not run | The available Windows host is x64. The x64-on-Arm emulation case requires actual Arm hardware. |
+
+Supplemental Ubuntu rerun: `python3 -B tests/test_native.py` passed 5/5. `python3 -B tests/native.py --host-only` exited 0 with `wsl: true`, matching revision and binary hash above, installer passed, doctor 1/1 and prepare 2/2. Full `python3 -B tests/native.py` exited 1 after the same CLI checks with Docker unavailable; zero Docker tests ran. Keep the matrix open until full reports for the same clean candidate are available.
+
+## OT-Core-05 · Task Success, Repair and Recovery Metrics
+
+**Verified in source.** [Scripted outcomes/v1](outcomes.md), Windows 11 x64, Rust 1.99.1, PowerShell 7.7.0 (process-local Cargo and rustc aliases), offline Docker 29.10.1 linux/amd64. Local changes over af33402; workload SHA-256 `296BB1A4565C348D6D17595C7AD7170054FDC1C7487462EA970523C17AAA34FB`. No live model or native Linux/macOS host evaluation.
+
+- `./tests/quality.ps1 -Suite outcomes -Samples 5`: 57 JSON lines, 54/54 fixture checks passed. All six rounds produced the same outcomes. Including round zero: 12/24 verified, 6/24 first try, 6 failed, 6 unavailable. 6/12 failed repairs, 6/12 no-progress stops, 0/6 false stops on valid reruns, 18/18 recoveries. No missing checkable evidence or usage. Synthetic input/output/cached: 81,444/2,772/33,792; 7,018 tokens per verified success. Warm only: 10/20 verified, 5/10 failed repairs, 5/10 stops, 15/15 recoveries. Five warm timings per case do not support p95.
+- `cargo test --locked -j 1 --bin onetool -- calculator_repair_passes missing_offline_dependency architecture_question_requires later_edit_invalidates repair_survives_interruption equivalent_reads_ task_status_survives_conflict retries_compaction_and_delivery --test-threads=1 --nocapture`: 9 passed. The [outcomes contract](../tests/outcomes.tests.ps1) caught the omitted failed repair in the checkable denominator. It passed after correction, as did `./tests/compare-timing.tests.ps1` and `./tests/scale.tests.ps1`.
+- `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets --all-features -j 1 -- -D warnings` and `cargo build --locked -j 1` passed. `cargo test --locked --workspace --all-targets --all-features -j 1 -- --test-threads=1`: 236 binary (including the nine focused tests) + 3 integration passed, 0 failed or ignored.
 
 ## OT-Core-04 · Medium and Large Project Benchmarks
 
