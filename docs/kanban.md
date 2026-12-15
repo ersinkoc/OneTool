@@ -22,7 +22,9 @@
 
 Both Linux jobs used Docker 28.0.4 with matching Debian and Rust image architectures. [Workspace checks](https://github.com/ersinkoc/OneTool/actions/runs/49616464532/job/152799669989) passed formatting, Clippy and 241 Rust tests (238 binary + 3 integration, 0 failed or ignored). Do not add repeated platform checks to this total. These hashes identify CI builds, not published binaries.
 
-**Remaining coverage:** full Docker runs on Intel and Apple Silicon macOS and Windows x64 on the same clean candidate, plus a separate x64 emulation run on Windows 11 ARM64. Hosted host-only jobs do not establish Docker or emulation coverage.
+**Local Windows x64, full scope (2026-12-15).** On a clean detached checkout of the same `db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c` candidate, `python -B tests/test_native.py` passed 5/5. `python -B tests/native.py --expect onetool-windows-x86_64.exe` exited 0 (`native/v1`, `dirty: false`, `scope: full`). Windows 11 build 26300, native `x86_64-pc-windows-msvc`, Rust 1.99.1, offline locked release build. Both PowerShell installers passed, CLI 3/3 (doctor 1, prepare 2), Docker 3/3 (29.10.1 linux/amd64, both pinned images linux/amd64). Local binary SHA-256 `aef10024cad8c27f382040c0b177bca471a3e087cc6b10986358923d73a851a4` was checked against the executable. This is separate from the host-only CI build above.
+
+**Remaining coverage:** full Docker runs on Intel and Apple Silicon macOS and a separate x64 emulation run on Windows 11 ARM64 at `db9d966`. No repository self-hosted runners were registered at the time of this check. Hosted host-only jobs do not establish Docker or emulation coverage.
 
 **Earlier local evidence** (working tree over af33402, not the clean CI checkout):
 
