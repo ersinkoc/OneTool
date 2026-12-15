@@ -115,16 +115,18 @@ Exclude sensitive files with `.onetoolignore` **before** starting. Filters canno
 
 New coding sessions use four strict functions in the same `shell` namespace. Only one call per completed response is allowed (`parallel_tool_calls: false`). Unknown fields, invalid arguments and reused call IDs are rejected before execution. Existing Bash-only checkpoints keep their saved tools; `run` remains Bash-only.
 
-| Function | Required arguments | Behavior |
+| Function | Arguments | Behavior |
 |---|---|---|
-| `bash` | `command` | Execute a script (up to 16 KiB), including file creation and tests. Returns exit status, stdout and stderr. |
-| `read_file` | `path`, `start_line`, `end_line` | Numbered UTF-8 lines, 1-based inclusive, up to 200 lines. |
-| `search` | `query` | Case-sensitive single-line literal, up to 512 bytes. Returns up to 100 matching lines with paths and line numbers. |
-| `apply_patch` | `path`, `old_text`, `new_text` | Replace one unique exact match in an existing UTF-8 file (8 KiB per text). Missing, stale or ambiguous anchors return an error without editing. |
+| `bash` | `command` | Execute a script (up to 16 KiB), including file creation and tests. Returns exit status, stdout and stderr, plus a `result:` JSON line with exit code, duration and saved path changes. |
+| `read_file` | `path`, `start_line`, `end_line`, `more_ranges`?, `outline`? | Numbered UTF-8 lines, 1-based inclusive, up to 200 lines across at most 8 ranges. An outline lists likely declarations or headings instead. |
+| `search` | `query`, `glob`?, `ignore_case`?, `after`? | Single-line literal, up to 512 bytes, case-sensitive by default. Returns up to 100 matching lines ordered by path and line; `after` continues a truncated result. |
+| `apply_patch` | `path`, `old_text`, `new_text`, `more_edits`? | Replace one unique exact match in an existing UTF-8 file (8 KiB per text), or up to 16 related matches as one group (16 KiB in total). Missing, stale, ambiguous or overlapping anchors return an error without changing any file. |
+
+Arguments marked `?` accept `null`. See [tool arguments and results](docs/cli.md#tool-arguments-and-results).
 
 File tools operate on eligible checkpointed files in the sandbox, not the host. Paths are relative to `/work` and use forward slashes. Links are not followed. File tool replies are bounded to 8 KiB. Reads and searches do not edit files. Successful patches use the same snapshot and guarded publication path as Bash. `/output` shows Bash history only.
 
-On Windows, PowerShell starts the CLI; the model still runs Bash inside offline Linux Docker, never the host shell. Stdout and stderr each retain up to 8 KiB of original bytes. For longer output, OneTool keeps the first and last 4 KiB and reports the omitted byte count so test summaries remain visible.
+On Windows, PowerShell starts the CLI; the model still runs Bash inside offline Linux Docker, never the host shell. Stdout and stderr each retain up to 8 KiB of original bytes. For longer output, OneTool keeps the first and last 4 KiB and reports the omitted byte count so test summaries remain visible. If the first recognizable error falls in between, up to 512 bytes of it replace the end of the first part.
 
 <details>
 <summary>Exact prompts and disposable tool schema</summary>

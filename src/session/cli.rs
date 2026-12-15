@@ -1,7 +1,15 @@
 //! Command-line options shared by quick and named coding sessions.
-use super::{Limits, Policy, WorkingMode, validate};
+use super::{Limits, Policy, WorkingMode};
 use anyhow::{Result, ensure};
 use std::path::PathBuf;
+
+pub(super) fn validate(prompt: &str) -> Result<()> {
+    ensure!(
+        !prompt.trim().is_empty() && prompt.len() <= 16384 && !prompt.contains('\0'),
+        "each prompt must be 1–16384 bytes of nonempty text"
+    );
+    Ok(())
+}
 
 #[derive(clap::Args)]
 #[command(after_help = "Examples:

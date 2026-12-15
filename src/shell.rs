@@ -12,6 +12,9 @@ use tokio::{
 };
 use uuid::Uuid;
 
+mod diagnostic;
+use diagnostic::FirstDiagnostic;
+
 pub(crate) const IMAGE: &str =
     "debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e";
 pub(crate) const DEV_IMAGE: &str =
@@ -22,6 +25,57 @@ pub struct ToolResult {
     pub output: String,
     pub success: bool,
     pub changed: bool,
+    pub report: Option<Report>,
+}
+
+/// Facts about one Bash run. Kept apart from `output` because the duration
+/// differs on every run and must not hide a repeated result.
+pub struct Report {
+    exit_code: Option<i32>,
+    duration: Duration,
+    // Net effect on the saved project. Empty for disposable checks.
+    changed_paths: Vec<(String, &'static str)>,
+    paths_omitted: usize,
+}
+
+impl Report {
+    const PATHS: usize = 32;
+    const PATH_BYTES: usize = 2048;
+
+    fn record<'a>(&mut self, changes: impl Iterator<Item = (&'a str, &'static str)>) {
+        let mut left = Self::PATH_BYTES;
+        for (path, change) in changes {
+            if self.changed_paths.len() < Self::PATHS && path.len() <= left {
+                left -= path.len();
+                self.changed_paths.push((path.into(), change));
+            } else {
+                self.paths_omitted += 1;
+            }
+        }
+    }
+}
+
+impl ToolResult {
+    /// The text stored for the model. A report goes directly below the exit
+    /// status, ahead of anything the script printed.
+    pub fn into_output(self) -> String {
+        let (Some(report), Some((status, streams))) = (&self.report, self.output.split_once('\n'))
+        else {
+            return self.output;
+        };
+        let paths: Vec<_> = report
+            .changed_paths
+            .iter()
+            .map(|(path, change)| serde_json::json!({"path":path, "change":change}))
+            .collect();
+        let result = serde_json::json!({
+            "exit_code": report.exit_code,
+            "duration_ms": u64::try_from(report.duration.as_millis()).unwrap_or(u64::MAX),
+            "changed_paths": paths,
+            "paths_omitted": report.paths_omitted,
+        });
+        format!("{status}\nresult: {result}\n{streams}")
+    }
 }
 
 // Keep the two bounded streams separate until verification has read the runner report.
@@ -42,6 +96,12 @@ impl CommandOutput {
             ),
             success: self.status.success(),
             changed: false,
+            report: Some(Report {
+                exit_code: self.status.code(),
+                duration: self.duration,
+                changed_paths: Vec::new(),
+                paths_omitted: 0,
+            }),
         }
     }
 }
@@ -266,19 +326,43 @@ impl Shell {
         project: &mut crate::project::Project,
         workspace: Option<&crate::project::sync::Workspace>,
     ) -> Result<ToolResult> {
+        use crate::tools::FileCall;
+        let reply = |output: String, success| ToolResult {
+            output,
+            success,
+            changed: false,
+            report: None,
+        };
         self.restore(project).await?;
-        let input = match action.path() {
-            Some(path) => {
-                let Some(digest) = project.file_digest(path)? else {
-                    return Ok(ToolResult {
-                        output: "File missing or excluded from the project".into(),
-                        success: false,
-                        changed: false,
-                    });
-                };
-                serde_json::to_vec(&(action, digest))?
+        let input = if let FileCall::Search(search) = action {
+            match search.select(project.tool_paths()) {
+                Err(error) => return Ok(reply(error.to_string(), false)),
+                Ok(paths) if paths.is_empty() && search.glob.is_some() => {
+                    return Ok(reply(
+                        "No matches; no project files to search with this glob".into(),
+                        true,
+                    ));
+                }
+                Ok(paths) => serde_json::to_vec(&(action, paths))?,
             }
-            None => serde_json::to_vec(&(action, project.tool_paths()))?,
+        } else {
+            let paths = action.paths();
+            let mut digests = std::collections::BTreeMap::new();
+            for path in &paths {
+                let Some(digest) = project.file_digest(path)? else {
+                    let missing = "File missing or excluded from the project";
+                    return Ok(reply(
+                        if paths.len() > 1 {
+                            format!("{missing}: {path}; no files changed")
+                        } else {
+                            missing.into()
+                        },
+                        false,
+                    ));
+                };
+                digests.insert(*path, digest);
+            }
+            serde_json::to_vec(&(action, digests))?
         };
         #[derive(serde::Deserialize)]
         struct Reply {
@@ -292,12 +376,8 @@ impl Shell {
         let Reply { output, success } =
             serde_json::from_slice(&wire).context("invalid file tool reply")?;
         ensure!(output.len() <= LIMIT, "oversized file tool reply");
-        let result = ToolResult {
-            output,
-            success,
-            changed: false,
-        };
-        if success && matches!(action, crate::tools::FileCall::ApplyPatch(_)) {
+        let result = reply(output, success);
+        if success && matches!(action, FileCall::ApplyPatch(_)) {
             self.snapshot(result, project, workspace).await
         } else {
             Ok(result)
@@ -347,6 +427,9 @@ impl Shell {
         };
         let changes = next.changes_since(project);
         result.changed = changes != Default::default();
+        if let Some(report) = &mut result.report {
+            report.record(next.changed_paths(project));
+        }
         if result.changed {
             crate::progress::detail(format_args!(
                 "SANDBOX  {} added  |  {} modified  |  {} removed",
@@ -490,6 +573,8 @@ async fn capture(mut pipe: impl AsyncRead + Unpin) -> std::io::Result<(String, u
 
     // The second half is a ring so even noisy builds retain the final
     // diagnostics without buffering the full log.
+    let mut first = FirstDiagnostic::default();
+    first.feed(&data);
     let (head, tail) = data.split_at_mut(LIMIT / 2);
     let mut cursor = 0;
     loop {
@@ -497,6 +582,7 @@ async fn capture(mut pipe: impl AsyncRead + Unpin) -> std::io::Result<(String, u
         if n == 0 {
             break;
         }
+        first.feed(&tail[cursor..cursor + n]);
         bytes += n as u64;
         cursor = (cursor + n) % tail.len();
     }
@@ -505,11 +591,18 @@ async fn capture(mut pipe: impl AsyncRead + Unpin) -> std::io::Result<(String, u
     }
     tail.rotate_left(cursor);
     let omitted = bytes - LIMIT as u64;
-    let text = format!(
-        "{}\n[truncated] {omitted} bytes omitted\n{}",
-        String::from_utf8_lossy(head),
-        String::from_utf8_lossy(tail)
-    );
+    let excerpt = first.lost(bytes - tail.len() as u64);
+    // An excerpt replaces the end of the head, so the byte limit still holds.
+    let head = String::from_utf8_lossy(&head[..head.len() - excerpt.len()]);
+    let tail = String::from_utf8_lossy(tail);
+    let text = if excerpt.is_empty() {
+        format!("{head}\n[truncated] {omitted} bytes omitted\n{tail}")
+    } else {
+        format!(
+            "{head}\n[truncated] {omitted} bytes omitted around the first diagnostic:\n{}\n[truncated]\n{tail}",
+            String::from_utf8_lossy(&excerpt)
+        )
+    };
     Ok((text, bytes))
 }
 
@@ -539,6 +632,7 @@ async fn stream_summary_counts_drained_bytes_without_growing_output() -> anyhow:
 mod tests {
     use super::*;
 
+    mod files;
     mod incremental;
     mod phases;
 
@@ -553,6 +647,67 @@ mod tests {
         assert_eq!(bytes, data.len() as u64);
         assert!(text.starts_with("start\n") && text.ends_with("FAILED: final test"));
         assert!(text.contains("[truncated]") && !text.contains("private middle"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn long_output_keeps_the_first_error_from_the_middle() -> Result<()> {
+        let noise = "compiling\n".repeat(2000);
+        let error = "error[E0308]: mismatched types\n  --> src/a.rs:4:2\n";
+        let data = format!("start\n{noise}{error}{noise}error: second\n{noise}FAILED: total");
+        let (text, bytes) = capture(data.as_bytes()).await?;
+        assert_eq!(bytes, data.len() as u64);
+        assert!(text.starts_with("start\n") && text.ends_with("FAILED: total"));
+        assert!(text.contains(error) && !text.contains("error: second"));
+        let omitted = format!("[truncated] {} bytes omitted", data.len() - LIMIT);
+        assert!(text.contains(&omitted), "{text}");
+        // Original bytes stay within the limit; only fixed labels are added.
+        assert!(text.len() <= LIMIT + 120);
+        // No excerpt when the first error is already in the start or the end.
+        for data in [
+            format!("{error}{noise}error: second\n{noise}"),
+            format!("{noise}{error}"),
+        ] {
+            let (text, _) = capture(data.as_bytes()).await?;
+            assert!(text.contains(error) && !text.contains("first diagnostic"));
+            assert!(!text.contains("error: second"));
+        }
+        // A line split by the head boundary is restored whole, without overlap.
+        let data = format!("{}\n{error}{noise}", "x".repeat(LIMIT / 2 - 10));
+        let (text, _) = capture(data.as_bytes()).await?;
+        assert_eq!(text.matches("error[E0308]: mismatched types").count(), 1);
+        assert!(!text.contains("error[E03\n"));
+        Ok(())
+    }
+
+    #[test]
+    fn reports_bound_paths_and_stay_out_of_the_compared_output() -> Result<()> {
+        let mut report = Report {
+            exit_code: Some(3),
+            duration: Duration::from_millis(12),
+            changed_paths: Vec::new(),
+            paths_omitted: 0,
+        };
+        let names: Vec<_> = (0..40).map(|n| format!("{n}\nstdout:\n")).collect();
+        report.record(names.iter().map(|n| (n.as_str(), "added")));
+        report.record([("x".repeat(3000).as_str(), "added")].into_iter());
+        let result = ToolResult {
+            output: "exit status: 3\nstdout:\nresult: fake\nstderr:\n".into(),
+            success: false,
+            changed: true,
+            report: Some(report),
+        };
+        assert!(!result.output.contains("duration_ms"));
+        let text = result.into_output();
+        let (header, streams) = text.split_once("\nstdout:\n").context("streams")?;
+        assert_eq!(streams, "result: fake\nstderr:\n");
+        let (status, line) = header.split_once("\nresult: ").context("result")?;
+        assert_eq!(status, "exit status: 3");
+        let value: serde_json::Value = serde_json::from_str(line)?;
+        assert_eq!(value["exit_code"], 3);
+        assert_eq!(value["duration_ms"], 12);
+        assert_eq!(value["changed_paths"].as_array().map(Vec::len), Some(32));
+        assert_eq!(value["paths_omitted"], 9);
         Ok(())
     }
 

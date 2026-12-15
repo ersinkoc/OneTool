@@ -33,15 +33,38 @@ fn bash_input(command: &str) -> String {
 fn file_input(action: &FileCall) -> String {
     let args = match action {
         FileCall::ReadFile(a) => {
-            format!("{}:{}-{}", snippet(&a.path, 80), a.start_line, a.end_line)
+            let ranges: Vec<_> = a
+                .ranges()
+                .map(|r| format!("{}-{}", r.start_line, r.end_line))
+                .collect();
+            let outline = if a.outline() { "  |  outline" } else { "" };
+            format!("{}:{}{outline}", snippet(&a.path, 80), ranges.join(","))
         }
-        FileCall::Search(a) => snippet(&a.query, 96),
-        FileCall::ApplyPatch(a) => format!(
-            "{}  |  {} -> {}",
-            snippet(&a.path, 48),
-            snippet(&a.old_text, 32),
-            snippet(&a.new_text, 32)
-        ),
+        FileCall::Search(a) => {
+            let mut text = snippet(&a.query, 96);
+            if let Some(glob) = &a.glob {
+                text.push_str(&format!("  |  in {}", snippet(glob, 48)));
+            }
+            if a.ignore_case == Some(true) {
+                text.push_str("  |  ignore case");
+            }
+            if let Some(after) = &a.after {
+                text.push_str(&format!("  |  after {}", snippet(after, 48)));
+            }
+            text
+        }
+        FileCall::ApplyPatch(a) => {
+            let mut text = format!(
+                "{}  |  {} -> {}",
+                snippet(&a.path, 48),
+                snippet(&a.old_text, 32),
+                snippet(&a.new_text, 32)
+            );
+            if !a.more().is_empty() {
+                text.push_str(&format!("  |  +{} more edits", a.more().len()));
+            }
+            text
+        }
     };
     format!("{}  {args}", progress::accent(action.name()))
 }
@@ -166,7 +189,24 @@ mod tests {
                 json!({"path":"a","start_line":1,"end_line":2}),
                 "read_file  a:1-2",
             ),
+            (
+                "read_file",
+                json!({"path":"a","start_line":1,"end_line":2,"outline":true,
+                    "more_ranges":[{"start_line":5,"end_line":9}]}),
+                "read_file  a:1-2,5-9  |  outline",
+            ),
             ("search", json!({"query":"a"}), "search  a"),
+            (
+                "search",
+                json!({"query":"a","glob":"src","ignore_case":true,"after":"src/a:1"}),
+                "search  a  |  in src  |  ignore case  |  after src/a:1",
+            ),
+            (
+                "apply_patch",
+                json!({"path":"a","old_text":"x","new_text":"y",
+                    "more_edits":[{"path":"b","old_text":"x","new_text":"y"}]}),
+                "apply_patch  a  |  x -> y  |  +1 more edits",
+            ),
             (
                 "apply_patch",
                 json!({"path":"a","old_text":"x","new_text":"y"}),

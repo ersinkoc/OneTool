@@ -77,6 +77,43 @@ async fn read_references_require_matching_complete_results_and_save_space() -> R
         read(&mut s, &format!("f{i}"), "test.txt", 1, body)?;
         read(&mut s, &format!("g{i}"), "test.txt", 1, body)?;
     }
+    // Multiple ranges never match a single range, an outline or a partial read.
+    let more = json!([{"start_line":5,"end_line":6}]);
+    let rows = format!("1: {0}\n2: {0}\n5: {0}\n6: {0}", "x".repeat(300));
+    for (id, args, body) in [
+        ("m1", json!({"more_ranges":more}), rows.clone()),
+        ("m2", json!({}), rows[..607].to_owned()),
+        (
+            "m3",
+            json!({"more_ranges":more,"outline":true}),
+            rows.clone(),
+        ),
+        (
+            "m4",
+            json!({"more_ranges":more,"outline":true}),
+            rows.clone(),
+        ),
+        (
+            "m5",
+            json!({"more_ranges":more}),
+            format!("{rows}\n[end of file at line 6]"),
+        ),
+        (
+            "m6",
+            json!({"more_ranges":more}),
+            format!("{rows}\n[end of file at line 6]"),
+        ),
+    ] {
+        let mut all = json!({"path":"m.txt","start_line":1,"end_line":2});
+        for (key, value) in args.as_object().context("args")? {
+            all[key] = value.clone();
+        }
+        s.agent.accept(vec![
+            json!({"type":"function_call", "name":"read_file", "call_id":id,
+            "namespace":"shell", "arguments":all.to_string()}),
+        ])?;
+        s.agent.result(id.into(), body);
+    }
     let raw = s.agent.assembled()?;
     let request = s
         .request(tmp.path(), 65536, async |_| anyhow::bail!("extra summary"))

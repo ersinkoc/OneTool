@@ -231,10 +231,10 @@ As in §5.5, 5 of 10 warm checkable tasks verified on the first attempt and 5 re
 
 Use measured failures to prioritize changes. Preserve existing calls and output bounds.
 
-- [ ] `read_file`: support multiple ranges and bounded outlines with numbered lines and explicit truncation.
-- [ ] `search`: add path/glob filters, case options and deterministic pagination. Preserve literal defaults and test continuation without duplicates.
-- [ ] `apply_patch`: preflight grouped edits against expected file versions. Prove a stale or ambiguous edit leaves the entire sandbox group unchanged.
-- [ ] `bash`: expose structured exit status, duration and changed paths. Preserve the first useful diagnostic and final summary when shortening logs.
+- [x] `read_file`: support [multiple ranges and bounded outlines](src/shell/tests/files.rs) with numbered lines and explicit truncation.
+- [x] `search`: add [path/glob filters](src/tools/tests.rs), case options and [deterministic pagination](src/shell/tests/files.rs). Preserve literal defaults and test continuation without duplicates.
+- [x] `apply_patch`: preflight grouped edits against expected file versions (the checkpoint digests). [Prove](src/shell/tests/files.rs) a stale or ambiguous edit leaves the entire sandbox group unchanged.
+- [x] `bash`: expose [structured exit status, duration and changed paths](src/shell/tests/files.rs). [Preserve](src/shell.rs) the first useful diagnostic and final summary when shortening logs.
 
 **Exit evidence:** The linked regressions cover the original goal, active task, constraints and current checks after compaction and restart. Request sizes above compare identical inputs with and without shortening. The scripted §5.5 comparison measures outcomes and synthetic usage, not model-selected reads. A matched repeated-read comparison remains open for v0.1.0 evaluation; scripted usage alone cannot establish that effect.
 

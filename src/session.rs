@@ -35,21 +35,13 @@ pub(crate) mod verify;
 mod workflow;
 
 mod cli;
-use cli::Input;
+use cli::{Input, validate};
 pub use cli::{Options, Quick, run};
 mod mode;
 use mode::WorkingMode;
 
 mod budget;
 use budget::Limits;
-
-fn validate(prompt: &str) -> Result<()> {
-    ensure!(
-        !prompt.trim().is_empty() && prompt.len() <= 16384 && !prompt.contains('\0'),
-        "each prompt must be 1–16384 bytes of nonempty text"
-    );
-    Ok(())
-}
 
 fn chain(path: &Path) -> Result<VecDeque<String>> {
     let mut text = String::new();
@@ -399,7 +391,13 @@ impl Session {
             }
             self.task_stats.record_tool(result.success, label != "Bash");
             let stalled = guard.check(&key, &mut result);
-            self.agent.result(id, result.output);
+            // Older Bash-only sessions keep the result format they started with.
+            let output = if self.agent.coding_tools() {
+                result.into_output()
+            } else {
+                result.output
+            };
+            self.agent.result(id, output);
             self.save(dir)?;
             progress::routine(format_args!("Checkpoint saved"));
             ensure!(

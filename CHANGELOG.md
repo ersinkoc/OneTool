@@ -4,6 +4,10 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Add [optional tool arguments](docs/cli.md#tool-arguments-and-results) to new four-tool sessions: multiple ranges and outlines for `read_file`, path filters, case folding and continuation for `search`, and all-or-nothing grouped edits for `apply_patch`. Existing sessions keep their saved tool definitions. Do not resume new sessions with an older binary; it rejects these arguments.
+
+- Report the exit code, duration and saved path changes of each Bash call to the model in four-tool sessions, including resumed ones. `/output` shows the same line. Truncated logs now keep the first recognizable error in every session, in `run` and in verification.
+
 - Add an offline [project capacity benchmark](docs/benchmarks.md) with memory, disk and latency checks. The synchronized workspace limits remain 4,096 files and 8 MiB.
 
 - Add [Rust and Python development profiles](docs/runtime.md#reproducible-development-profiles) to `doctor` and the local `prepare` subcommand. Check a pinned input fingerprint before exporting a filtered copy with optional offline dependencies. No downloads or runtime policy changes.

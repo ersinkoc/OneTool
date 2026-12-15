@@ -594,7 +594,6 @@ async fn coding_workflow() -> Result<()> {
     assert_eq!(fixed.stderr.matches("Bash + snapshot: running").count(), 1);
     let summary = "SANDBOX  1 added  |  1 modified  |  0 removed";
     assert_eq!(fixed.stderr.matches(summary).count(), 1, "{}", fixed.stderr);
-    assert!(!fixed.stderr.contains("edits.txt"));
     assert!(
         !fixed.last()?["output"]
             .as_str()
@@ -620,6 +619,9 @@ async fn coding_workflow() -> Result<()> {
         .split_once("BASH OUTPUT")
         .context("missing local output preview")?;
     assert!(progress.contains(" B (truncated)  |  stderr:") && !progress.contains("1 passed"));
+    // Live progress counts changes. Only the requested preview names them.
+    assert!(!progress.contains("edits.txt"));
+    assert!(preview.contains("edits.txt"));
     let (latest, earlier) = preview
         .split_once("BASH OUTPUT")
         .context("missing earlier Bash result")?;
