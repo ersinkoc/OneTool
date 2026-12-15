@@ -33,7 +33,7 @@ cmp "$root/before" "$HOME/.bashrc"
     . "$HOME/.bashrc"
     [ "$PATH" = "$HOME/.onetool/bin:$original" ]
     [ "$(command -v onetool)" = "$HOME/.onetool/bin/onetool" ]
-    [ "$(onetool --version)" = 'onetool 0.0.10' ]
+    [ "$(onetool --version)" = 'onetool 0.0.11' ]
 )
 export SHELL=/bin/zsh
 sh "$installer" "$dir" "$root"
@@ -44,7 +44,7 @@ cmp "$root/zsh-before" "$HOME/.zshrc"
 (
     . "$HOME/.zshrc"
     [ "$(command -v onetool)" = "$dir/onetool" ]
-    [ "$(onetool --version)" = 'onetool 0.0.10' ]
+    [ "$(onetool --version)" = 'onetool 0.0.11' ]
 )
 # A temporary PATH does not prove a future shell will find this installation.
 mkdir "$root/old" "$root/fresh"
@@ -63,7 +63,7 @@ for shell in sh bash zsh; do
             . "$HOME/.zshrc"; . "$HOME/.zshrc"
             test "$PATH" = "$EXPECTED_BIN:$1"
             test "$(command -v onetool)" = "$EXPECTED_BIN/onetool"
-            test "$(onetool --version)" = "onetool 0.0.10"
+            test "$(onetool --version)" = "onetool 0.0.11"
         ' test "$root/old:$PATH" || fail "$shell: earlier copy wins or duplicate entry"
     fi
 done
@@ -81,7 +81,7 @@ else
         case $(uname -s) in Darwin) utf8=en_US.UTF-8 ;; *) utf8=C.UTF-8 ;; esac
         LC_ALL=$utf8 PATH="$root/old:$dir:$PATH" fish -c '
             test (command -s onetool) = "$EXPECTED_BIN/onetool"; or exit 1
-            test (onetool --version) = "onetool 0.0.10"; or exit 1
+            test (onetool --version) = "onetool 0.0.11"; or exit 1
             test (count (string match -- "$EXPECTED_BIN" $PATH)) -eq 1
         ' || fail 'Fish did not prefer the installed binary'
     fi
@@ -122,7 +122,7 @@ done
 exit 1
 CURL
 HOME="$root/quick" SHELL=/bin/sh PATH="$root/old:$PATH" sh -c "$bootstrap"
-HOME="$root/quick" PATH="$root/old:$PATH" sh -ec '. "$HOME/.profile"; test "$(onetool --version)" = "onetool 0.0.10"'
+HOME="$root/quick" PATH="$root/old:$PATH" sh -ec '. "$HOME/.profile"; test "$(onetool --version)" = "onetool 0.0.11"'
 [ "$failed" = 0 ] || exit 1
 
 printf 'damaged' > "$root/$asset"

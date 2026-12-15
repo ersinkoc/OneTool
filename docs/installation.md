@@ -1,10 +1,10 @@
 # Installation and troubleshooting
 
-[Quick start](../README.md#quick-start) · [Install commands](../README.md#install-v0010) · [Contributing](../CONTRIBUTING.md)
+[Quick start](../README.md#quick-start) · [Install commands](../README.md#install-v0011) · [Contributing](../CONTRIBUTING.md)
 
 ## Prebuilt binaries
 
-Use the installer for your platform or download a binary and `SHA256SUMS` from the [GitHub release](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.10). No Rust toolchain is required.
+Use the installer for your platform or download a binary and `SHA256SUMS` from the [GitHub release](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.11). No Rust toolchain is required.
 
 | Platform | Architecture | Installer requirements |
 | --- | --- | --- |
@@ -12,11 +12,11 @@ Use the installer for your platform or download a binary and `SHA256SUMS` from t
 | macOS | Apple Silicon or Intel | `curl`, `shasum` |
 | Linux | x64 or ARM64 | glibc, OpenSSL 3, `curl`, `sha256sum` or `shasum` |
 
-Use the [one-command installers](../README.md#install-v0010) or, from the repository root, run `.\install.ps1` or `sh install.sh`. Windows puts the install directory first on the current PowerShell and user PATHs. A machine-wide installation can still take priority in new windows. On Unix the installer configures the selected shell even if the directory is temporarily on PATH. It updates Bash's `.bashrc` and login profile, Zsh's `.zshrc`, Fish 3.2+ `config.fish` (respecting `XDG_CONFIG_HOME`), or `.profile` for other POSIX shells. Reinstalling does not duplicate entries.
+Use the [one-command installers](../README.md#install-v0011) or, from the repository root, run `.\install.ps1` or `sh install.sh`. Windows puts the install directory first on the current PowerShell and user PATHs. A machine-wide installation can still take priority in new windows. On Unix the installer configures the selected shell even if the directory is temporarily on PATH. It updates Bash's `.bashrc` and login profile, Zsh's `.zshrc`, Fish 3.2+ `config.fish` (respecting `XDG_CONFIG_HOME`), or `.profile` for other POSIX shells. Reinstalling does not duplicate entries.
 
 **Offline install:** Place the matching binary and `SHA256SUMS` beside the installer, then run `.\install.ps1 -ReleaseDir .` or `sh install.sh '' .`. To choose another directory, use `-InstallDir DIR` or pass `DIR` as the first argument to the shell script.
 
-For a version-pinned install, download the v0.0.10 script for [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.0.10/install.ps1) or [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.0.10/install.sh). Both configure PATH.
+For a version-pinned install, download the v0.0.11 script for [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.0.11/install.ps1) or [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.0.11/install.sh). Both configure PATH.
 
 Installers check `SHA256SUMS` and `--version` before replacement. Checksums detect corruption, not publisher identity. Binaries are not publisher-signed or notarized. On mismatch, stop and download a fresh copy. Do not bypass local security controls.
 
@@ -55,8 +55,8 @@ Doctor does not start containers, pull images, contact OpenAI, refresh login, cr
 
 | Symptom | What to check |
 | --- | --- |
-| `onetool` not found | Open a new terminal or rerun the [installer](../README.md#install-v0010). |
-| No prompt or `--resume` option | Check `--version` using the full executable path. The v0.0.1 release has no coding sessions. Use the 0.0.10 binary. |
+| `onetool` not found | Open a new terminal or rerun the [installer](../README.md#install-v0011). |
+| No prompt or `--resume` option | Check `--version` using the full executable path. The v0.0.1 release has no coding sessions. Use the 0.0.11 binary. |
 | Docker won't start | `docker info --format '{{.OSType}}'` should print `linux`. Check Docker Desktop file sharing for your temporary directory. |
 | Login expired | Close the active prompt, then run `onetool login` again. |
 | Export failed | Choose a new path under an existing writable parent. Export again from the checkpoint. |

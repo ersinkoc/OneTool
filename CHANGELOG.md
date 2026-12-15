@@ -4,6 +4,10 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.0.11](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.11) - 2026-12-15
+
+**Developer Experience & Automation.** Automatic sync remains the default. Use `--mode edit` to review changes before publication. Close older processes before upgrading. Before downgrading, finish pending restores and back up your sessions. Older versions cannot open non-auto checkpoints or enforce budget files.
+
 - Add [versioned session budget settings](docs/cli.md#session-configuration). `--project-config` opts into a reviewed project file for this invocation; `--no-config` skips file defaults.
 
 - Add [local project memory](docs/cli.md#project-memory) for user notes and named verification suites. `--memory` shares only current notes for one invocation. Remembered checks require explicit manual verification.

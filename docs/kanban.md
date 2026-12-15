@@ -26,6 +26,8 @@
 
 **Verified in source.** Windows 11, PowerShell 7.7, Rust 1.99.1 and offline Linux Docker, working tree based on `346bd78`: `pwsh -NoProfile -File ./tests/automation.ps1 -ExitCriteria` validated 8 JSON results and 17 JSONL events, then passed 7 named approval, privacy, recovery and legacy checks. The [open-stdin case](../src/acceptance/workflow/automation/unattended.rs) covers text and JSONL, fresh approval and preserving an unrelated edit through restore. Formatting and Clippy passed. Focused checks only; no live inference, power-loss test or release.
 
+**Separate live smoke check (2026-12-15).** The working-tree debug build (still `0.0.10`) used `gpt-6.3-astra` in a fresh `--isolated --non-interactive --json` session. The model created one synthetic Python test; OneTool independently reported 1 passed, 0 failed, 0 skipped. The v1 result passed schema validation and matched `--export-result json` exactly. Three model attempts, no retries. No project write-back, tag or release.
+
 ## OT-11-12 · Session configuration
 
 **Done in source.** [CLI fixtures](../src/acceptance/workflow/config.rs) cover per-field precedence, project opt-in, invalid and linked files, isolated sessions and unchanged trust restrictions. Windows, Rust 1.99.1 and offline Linux Docker: 4 focused tests and all 213 serial tests passed, none skipped. Formatting, Clippy, debug build, session help and conflicting-flag exit passed. No live model call.
