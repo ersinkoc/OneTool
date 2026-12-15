@@ -235,6 +235,8 @@ async fn cancelled_after_compaction_keeps_only_durable_task_state() -> Result<()
         command_seconds: 10,
         context_kib: Some(64),
         tool_details: activity::Details::Off,
+        memory: false,
+        caps: Default::default(),
     };
     let mut shell = Shell::default();
     let mut out = Vec::new();

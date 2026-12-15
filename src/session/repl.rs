@@ -28,6 +28,8 @@ const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /changes       List files changed by the last task
   /diff [PATH]   Preview the last task's edits (may show private text)
   /status        Show task outcome, model, sync mode, context and task counts
+  /memory        Manage local project notes and checks; show may reveal private text
+  /budget        Show task spending and limits for this invocation
   /usage         Show reported tokens for the current or last task and the session
   /history [N]   Recent tool inputs, or input and result N (newest first; may be private)
   /output list   List recent Bash exit codes, newest first
@@ -141,15 +143,17 @@ pub(super) enum Event {
 
 #[cfg(test)]
 pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Result<Option<Event>> {
-    dispatch(line, root, session, None)
+    dispatch(line, root, session, None, "test")
 }
 
 fn dispatch(
     line: &str,
     root: &Path,
     session: Option<&Session>,
-    budget: Option<usize>,
+    limits: Option<&super::Limits>,
+    name: &str,
 ) -> Result<Option<Event>> {
+    let budget = limits.zip(session).map(|(l, s)| l.budget(s.agent.budget));
     let line = line.trim();
     let (cmd, arg) = line
         .split_once(char::is_whitespace)
@@ -158,6 +162,7 @@ fn dispatch(
         ("", _) => (),
         ("/exit" | "/quit", "") => return Ok(Some(Event::Exit)),
         ("/help", "") => eprintln!("{HELP}"),
+        ("/budget", "") => limits.context("missing invocation limits")?.show(session),
         ("/plan", "") => session.context("No task yet.")?.show_plan()?,
         ("/checks", "") => session.context("No task yet.")?.show_checks()?,
         ("/map", words) => {
@@ -196,6 +201,9 @@ fn dispatch(
             } else {
                 return Ok(Some(Event::Compact));
             }
+        }
+        ("/memory", args) => {
+            return super::memory::command(root, name, session, args);
         }
         ("/verify", command) => {
             session.context("No snapshot yet. Submit a task first.")?;
@@ -384,7 +392,7 @@ pub(super) async fn read(
         if line.is_empty() {
             return Ok(Event::Exit);
         }
-        match dispatch(&line, root, session, budget) {
+        match dispatch(&line, root, session, Some(limits), name) {
             Ok(Some(event)) => return Ok(event),
             Ok(None) => (),
             Err(error) => eprintln!("{error:#}"),

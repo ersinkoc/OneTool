@@ -20,6 +20,19 @@ onetool --resume fixes --jsonl
 - `verification` describes required suites for the saved project (`snapshot` is its Base64 SHA-256 digest). `checks` lists required suites only; missing current evidence has null outcome and counts. `changes` counts saved changes, not actual host writes. `usage` is per task: `reported` and `missing` count responses. Input/output are subtotals if reports are missing; cached and reasoning are reported subsets. Unknown counts are `null`, not zero. Older checkpoints can lack entire sections.
 - Neither format enters the REPL, accepts `-i` or `--export`, or reads approval from stdin. Supply a prompt, task file or unfinished session. The normal default **can write to the project**. `--publish ask` holds edits without showing a diff; reopen in text mode with `--resume NAME --publish ask` to review. A successful exit alone does not mean tests passed or changes synced. Check `verification` and `publication` separately. Answers and stderr can contain private text.
 
+## Export a saved task result
+
+In source builds, use `--resume NAME --export-result FORMAT` to write the latest delivered task result to stdout. This reads the saved session under its lock, not the live project. It needs no model call or running Docker service. It never prompts, advances the queue, publishes held edits or acknowledges a pending answer.
+
+```powershell
+onetool --resume fixes --export-result json > ../fixes.json
+onetool session fixes --resume --export-result markdown > ../fixes.md
+```
+
+JSON uses the same [v1 result](schemas/result-v1.schema.json) as `--json`. Markdown shows the same snapshot, required checks, changes and usage, with unknown counts marked `unknown` and the answer displayed as literal text. This is a view of the current checkpoint, not an archive: for example, approving a held change later updates the publication status. Both formats may include private answer text. Choose new output paths; shell redirection can overwrite files even on error.
+
+A held result can be exported with later tasks still queued. An active task, pending delivery, sync conflict or project restore without a new task prevents export. Do not combine result export with a prompt, `--file`, `-i`, `--mode`, `--publish`, `--json`, `--jsonl` or `--export`. Use `--export NEW_DIR` separately for project files.
+
 ## Exit codes and non-interactive sessions
 
 Source builds accept `--non-interactive` for coding sessions, including `--resume`, with text, `--json` or `--jsonl`. It applies to this invocation only. Supply a prompt, `--file` or unfinished work. In text mode, `--resume NAME --non-interactive --publish POLICY` can also reconsider held edits without another task. The saved mode still limits the policy: `edit` rejects `always` and `verified`. The CLI never enters chat or reads approval from stdin. It rejects `-i`. **This does not disable host writes**: the default `always` policy still applies unless the session uses another policy.
@@ -156,10 +169,12 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 | `/context` | Show assembled bytes, the local budget, retained groups, compactions and [sourced notes](#structured-context). May show private text. |
 | `/compact` | [Summarize earlier history](#manual-compaction) with the model between tasks. Uses session tokens. |
 | `/map [WORDS]` | [Rank saved files](#project-map) by task or keywords. May show private paths. |
+| `/memory` | Show [project memory](#project-memory) commands. Notes stay local by default. |
 | `/verify [COMMAND]` | Rerun selected suites or run one Bash check against a disposable copy of the saved snapshot. |
 | `/changes` | List the last task’s net sandbox changes (`A` added, `M` modified, `D` removed) without file contents. |
 | `/diff [PATH]` | Preview changed lines on stderr. Use `/diff src/main.rs` to focus on one exact project-relative path. May display private text. |
 | `/status` | Show model, sync mode, task counts, compactions and the local context meter. Also show the saved task outcome without a model call or checkpoint write. |
+| `/budget` | Show [task limits](#task-budgets), active time, reported tokens, missing usage and requested repairs on stderr. Local only. |
 | `/usage` | Show tokens for the current or last task and the whole session on stderr. No model request or checkpoint write. |
 | `/history [N]` | List the 10 most recent retained tool inputs, or preview input and output for one exchange (`/history 1` is newest). Includes all four tools. Local only; indices shift and compaction can remove older exchanges. |
 | `/output list` | List the 10 most recent retained Bash results by exit code, without printing scripts or output. |
@@ -249,6 +264,25 @@ Every `read_file` still runs in Docker. After context assembly and any compactio
 
 Checkpoints, local history, the `/context` byte meter and compaction thresholds still use the original results. This reduces repeated request bytes, not tool calls.
 
+## Project memory
+
+In source builds, save a convention or name a built-in check after a task in a synchronized four-tool session. Nothing is learned automatically. At the prompt:
+
+```text
+/memory set style Keep public APIs backward compatible.
+/memory show
+/memory set style Keep public APIs and error codes backward compatible.
+/memory forget style
+```
+
+- `/memory show` prints the entries, their freshness and the last user update (`session#task`) on stderr. It can reveal private text. `/memory set KEY TEXT` adds or replaces a note. Use up to 32 keys of 1–64 ASCII letters, digits, hyphens or underscores; each note is a single line of up to 512 UTF-8 bytes. Never save secrets.
+- `/memory command KEY SUITE` stores a suite name, **not shell text**. Use `cargo`, `unittest` or `tests-dir` if detected. `/memory verify KEY` rechecks discovery and runs the built-in command as a manual `/verify` on a disposable offline copy. It does not publish or count as a required pass. Nothing runs on save or recall.
+- An entry is current only when its saved digest matches both the session snapshot and a fresh scan of eligible project files. If the project changes, start a new task to import the changes. Review `/memory show`, then use `/memory refresh KEY` to reaffirm one entry or replace it. A suite must still be detected. `/memory forget KEY` removes one entry; `/memory clear` removes all entries for this project, not transcripts or previous outputs.
+
+Notes stay local by default. **`onetool --resume demo --memory 'Explain this API'` sends current notes to the model** for this invocation only. OneTool includes whole notes in key order as untrusted history, within 4 KiB of spare request space. It does not insert them into saved prompts or summaries. The model may repeat shared text in answers or tools. Suite entries, local paths and source metadata are not added to requests. Without the flag, normal tasks do not read project memory.
+
+The local store is `~/.onetool/sessions/memory-<root-hash>.json` (plaintext, format v1, 64 KiB maximum). It is shared by sessions using the same local storage and canonical project directory, not by repository name or Git remote. Moving a project changes its key. A separate lock serializes updates; retry a busy edit. Isolated and Bash-only sessions cannot use this store.
+
 ## Project map
 
 After a task, use `/map` to rank eligible paths in the saved snapshot by the current or last plan goal. `/map parser tests` uses those words for this view only. File names take priority over directory matches. Without a goal or keywords, common manifests, entry points and tests come first. Ties use path order.
@@ -263,6 +297,47 @@ Use one item per line, for example `Requirement: keep UTF-8`, `Decision: use tab
 
 The checkpoint retains up to 32 entries per text category (whole lines up to 1,024 bytes each), up to 128 net sandbox paths, and current snapshot check outcomes by task and source. A changed snapshot invalidates paths and checks, not user constraints. See `/checks` for detailed reports. After compaction, up to 4 KiB of historical data fits into spare request space, prioritizing user notes and excluding manual checks. This transient block is separate from the assembled byte meter and grants no permissions or verification credit.
 
+## Session configuration
+
+Source builds accept budget defaults for coding sessions. For each field, the first value wins:
+
+1. An explicit CLI flag, such as `--tokens 20000`.
+2. `.onetool.json` in the current synchronized project directory, **only with `--project-config`**. Review the file before each use: it can raise or lower user defaults. No parent directories are searched.
+3. The optional user file `~/.onetool/config.json` (`$HOME\.onetool\config.json` in PowerShell).
+4. Built-in defaults: no optional turn, time or token cap; up to two repair rounds.
+
+Both files use the same UTF-8 JSON object (v1):
+
+```json
+{"version":1,"turns":12,"task_seconds":300,"tokens":40000,"repairs":1}
+```
+
+Only `version` is required. Omit a field to inherit it. `turns`, `task_seconds` and `tokens` are positive integers; `repairs` is an integer from 0 to 2. Unknown or duplicate keys, `null`, unsupported versions, links and files above 16 KiB are rejected. Neither file can set permissions, publication, memory sharing, commands or output options. A requested project file must exist. Isolated sessions cannot use project settings.
+
+```powershell
+onetool --project-config --tokens 20000    # Inspect effective settings with /budget
+onetool --resume demo --no-config          # Ignore both files; repeat any CLI limits needed
+```
+
+Settings are read once per invocation, not saved in checkpoints. Repeat `--project-config` on resume to use the project file again. `--no-config` and `--project-config` are mutually exclusive. Invalid settings stop startup before work resumes. Standalone result and project exports and disposable `run` do not load settings.
+
+## Task budgets
+
+Source builds accept optional limits for each coding prompt, including each item in a queue. Flags apply to this invocation only. Repeat them on resume or use [session configuration](#session-configuration). `/budget` prints those limits and the current or last task's recorded spending on stderr without a model call. It works before the first task too.
+
+```powershell
+onetool --name parser --task-seconds 300 --tokens 20000 --repairs 1 'Fix the failing parser test'
+# If paused, raise the relevant limit while keeping the others:
+onetool --resume parser --task-seconds 300 --tokens 40000 --repairs 1
+```
+
+- `--task-seconds N` limits active task time, including saved milliseconds from previous runs. It excludes time between runs, publication and delivery. The existing one-hour prompt deadline per invocation still applies. A timeout discards unfinished tool work, not the last saved exchange.
+- `--tokens N` checks reported input plus output before another model request, including after automatic compaction. Cached and reasoning tokens are subsets. The current exchange can cross the threshold and a final answer can still complete; this is **not a billing ceiling**. A missing usage report stops further requests under this flag. Manual `/compact` is session work, not a task charge.
+- `--repairs N` permits 0–2 automatic verification repair rounds. `0` pauses at the first repair request. The withheld answer counts toward usage; the saved diagnostic is ready for the next turn. The existing two-round, eight-call and ten-minute engine safeguards still apply.
+- `--turns N` keeps its existing behavior: a fresh per-prompt allowance on each invocation, not a cumulative limit. Seconds, tokens and turns must be positive.
+
+A budget pause exits with code `1` before publishing the unfinished task or starting the next one. Use `--resume NAME` with a higher limit or remove the limit. Missing task time or usage in an older checkpoint is unknown, not zero: omit that flag to proceed. If a file supplies the limit, edit the file or use `--no-config` and repeat any limits you want to keep. Counters reset only on the next prompt. Review the [publish policy](#publish-policies) separately; limits do not disable writes after a completed answer.
+
 ## Following a task
 
 **Session verbosity (source builds).** Use one of these flags per invocation, including on resume. Neither changes stdout, the saved session format or the publication policy. Both work with `--json` and `--jsonl`.
@@ -274,7 +349,7 @@ Type `/help`, `/status` or `/diff` and press Enter to inspect a session even in 
 
 The task card, `/status` and `/checks` read the same saved result. `SAVED` lists the checkpoint, sandbox additions (`+`), modifications (`~`), removals (`-`), active task time and reported task tokens. Held changes are cumulative. Time covers task execution across resumes, not idle time between processes, publication or delivery. `NEXT` suggests a recovery or review action. `/checks` shows the recorded suite and latest manual command, exit, duration and snapshot without rerunning anything. Commands are stored locally; avoid secrets. `/checks` and `/context` write only to stderr, not the checkpoint.
 
-`MODEL` counts session Responses attempts including compaction and interrupted requests. Retries are a subset, not extra attempts. Explicit resume is not a retry. Catalog queries are excluded. Counts survive checkpoints and normal four-tool pauses; a crash before saving can lose recent attempts. Legacy Bash-only sessions keep the last good checkpoint on failure. Older checkpoints show counts since upgrade and no historical task duration; the next prompt starts a fresh timer.
+`MODEL` counts session Responses attempts including compaction and interrupted requests. Retries are a subset, not extra attempts. Explicit resume is not a retry. Catalog queries are excluded. Counts survive checkpoints and normal four-tool pauses; a crash before saving can lose recent attempts. Legacy Bash-only sessions keep the last good project and transcript on failure; a task timeout also records elapsed time and completed response usage when available. Older checkpoints show counts since upgrade and no historical task duration; the next prompt starts a fresh timer.
 
 Progress goes to stderr, leaving stdout for answers. Each model and tool step shows its turn and elapsed time. OneTool updates one timer line in a terminal; redirected logs and `TERM=dumb` use plain lines every five seconds. Set `NO_COLOR` to disable accents. The Bash exit code comes from Docker. A failed command goes back to the model for repair; it does not by itself end the prompt. The Bash summary gives stdout and stderr byte counts and marks truncated streams. Use `/output` locally for the first 6 and last 14 lines of longer retained results, limited to 96 characters per line. Compaction may remove older results.
 

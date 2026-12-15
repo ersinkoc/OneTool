@@ -2,10 +2,35 @@
 
 | Ready | In progress (limit 1) | Done |
 | --- | --- | --- |
-| [§11.2 Result export](../roadmap.md#112-automation-contract) | — | OT-11-08 · [Exit codes and non-interactive sessions](cli.md#exit-codes-and-non-interactive-sessions) |
+| — | — | OT-11-13 · [Exit criteria](../CONTRIBUTING.md#focused-acceptance-tests) |
+| | | OT-11-12 · [Session configuration](cli.md#session-configuration) |
+| | | OT-11-11 · [Local project memory](cli.md#project-memory) |
+| | | OT-11-10 · [Task budgets](cli.md#task-budgets) |
+| | | OT-11-09 · [Result export](cli.md#export-a-saved-task-result) |
+| | | OT-11-08 · [Exit codes and non-interactive sessions](cli.md#exit-codes-and-non-interactive-sessions) |
 | | | OT-11-07 · [Terminal output](cli.md#following-a-task) |
 | | | OT-11-06 · [JSON and JSONL](cli.md#machine-output) |
 | | | OT-11-05 · [Undo and redo previews](cli.md#restore-a-project) |
+
+## OT-11-13 · Exit criteria
+
+**Verified in source.** Windows 11, PowerShell 7.7, Rust 1.99.1 and offline Linux Docker, working tree based on `346bd78`: `pwsh -NoProfile -File ./tests/automation.ps1 -ExitCriteria` validated 8 JSON results and 17 JSONL events, then passed 7 named approval, privacy, recovery and legacy checks. The [open-stdin case](../src/acceptance/workflow/automation/unattended.rs) covers text and JSONL, fresh approval and preserving an unrelated edit through restore. Formatting and Clippy passed. Focused checks only; no live inference, power-loss test or release.
+
+## OT-11-12 · Session configuration
+
+**Done in source.** [CLI fixtures](../src/acceptance/workflow/config.rs) cover per-field precedence, project opt-in, invalid and linked files, isolated sessions and unchanged trust restrictions. Windows, Rust 1.99.1 and offline Linux Docker: 4 focused tests and all 213 serial tests passed, none skipped. Formatting, Clippy, debug build, session help and conflicting-flag exit passed. No live model call.
+
+## OT-11-11 · Local project memory
+
+**Done in source.** [CLI fixtures](../src/acceptance/workflow/memory.rs) cover explicit edits and recall, cross-session freshness, identical trees at different roots, isolated sessions, named manual checks, request limits, lock contention and invalid or linked records. Windows, Rust 1.99.1 and offline Linux Docker: 7 focused checks and all 209 serial tests passed, none skipped. Formatting, Clippy, debug build, session help and incompatible-flag exit passed. No live model call.
+
+## OT-11-10 · Task budgets
+
+**Done in source.** [CLI fixtures](../src/acceptance/workflow/budgets.rs) cover pause and resume, missing reports, per-task resets, local display and withheld repairs. [Engine tests](../src/session/budget/tests.rs) stop after compaction and preserve usage without partial tool state on timeout in both session types. Windows, Rust 1.99.1 and offline Linux Docker: 11 focused tests and all 204 serial tests passed, none skipped. Formatting, Clippy, debug build, session help and invalid repair limit exit passed. No live model or hour-long timeout run.
+
+## OT-11-09 · Result export
+
+**Done in source.** [Export fixtures](../src/acceptance/workflow/automation/export.rs) compare saved JSON and Markdown with live results, including snapshot, verification, held queues and missing usage. The [restore fixture](../src/acceptance/workflow/restore.rs) rejects a stale answer. Windows, Rust 1.99.1 and offline Linux Docker: 6 focused tests and all 196 serial tests passed, none skipped. [Schema checks](../tests/automation.ps1) validated 8 results and 13 events. Formatting, Clippy, debug build, session help and missing-resume exit passed. No live model call.
 
 ## OT-11-08 · Exit behavior
 

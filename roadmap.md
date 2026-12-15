@@ -326,16 +326,18 @@ Use measured failures to prioritize changes. Preserve existing calls and output 
 - [x] **v0.0.11 source:** [Session verbosity](docs/cli.md#following-a-task) keeps answers and machine data on stdout, progress and diagnostics on stderr. [Pipe and keyboard tests](src/acceptance/workflow/terminal.rs) cover `--quiet`, `--verbose`, approvals, pause and resume. [Rendering tests](src/progress.rs) cover `NO_COLOR` behavior and narrow timers. [Kanban evidence](docs/kanban.md#ot-11-07--terminal-output).
 - [x] **v0.0.11 source:** [Exit codes and `--non-interactive`](docs/cli.md#exit-codes-and-non-interactive-sessions). Keep codes 0–2 for existing invocations. Stop before the next task with `3` for approval in opt-in mode. [CLI cases](src/acceptance/workflow/exits.rs) cover success, invalid input, unavailable Docker, failed checks, conflicts and recovery. [Interruption and compatibility](src/acceptance/workflow/automation.rs) · [Kanban evidence](docs/kanban.md#ot-11-08--exit-behavior).
 
-- [ ] Export the same task result as Markdown and JSON without another model call. Compare snapshot identity, check outcomes and usage across formats.
+- [x] **v0.0.11 source:** [Export the latest delivered task as Markdown or JSON](docs/cli.md#export-a-saved-task-result) without another model call. [CLI cases](src/acceptance/workflow/automation/export.rs) compare snapshot identity, check outcomes and usage across formats and preserve held queues. [Kanban evidence](docs/kanban.md#ot-11-09--result-export).
 
 ### 11.3 Configuration and memory
 
-- [ ] Add `/budget` and optional time, token and repair limits alongside `--turns`. Pause with a checkpoint, retain spent totals across resume and report missing usage explicitly.
+- [x] **v0.0.11 source:** [Task budgets](docs/cli.md#task-budgets) add `/budget`, `--task-seconds`, `--tokens` and `--repairs` alongside `--turns`. [CLI cases](src/acceptance/workflow/budgets.rs) cover durable pauses, cumulative spend, queue reset and missing usage. [Engine tests](src/session/budget/tests.rs) cover compaction and interrupted tools. [Kanban evidence](docs/kanban.md#ot-11-10--task-budgets).
 
-- [ ] Add opt-in local project memory with provenance, freshness checks, inspect/edit/forget operations and project isolation. Revalidate remembered commands before reuse.
-- [ ] Version configuration and document locations. Test precedence: explicit CLI flags, approved project preferences, user settings, then defaults. Project files cannot override explicit user trust restrictions.
+- [x] **v0.0.11 source:** [Local project memory](docs/cli.md#project-memory) supports user-sourced notes, explicit recall, inspection, editing, refresh and forgetting by project. [CLI tests](src/acceptance/workflow/memory.rs) cover opt-in sharing, isolation, freshness, revalidation of named suites, storage guards and bounded requests. [Kanban evidence](docs/kanban.md#ot-11-11--local-project-memory).
+- [x] **v0.0.11 source:** [Versioned budget configuration and locations](docs/cli.md#session-configuration). [CLI tests](src/acceptance/workflow/config.rs) verify explicit flags over opted-in project preferences, user settings and defaults, without delegating trust or publication permissions. [Kanban evidence](docs/kanban.md#ot-11-12--session-configuration).
 
 **Exit criteria:** Review, apply, interrupt and recover an edit without losing unrelated changes. Verify private previews and legacy sessions. Parse redirected results against both schemas and prove unattended approval never hangs or silently publishes.
+
+- [x] **v0.0.11 source:** [Repeatable acceptance checks](tests/automation.ps1) with `-ExitCriteria` cover these paths, including [stdin held open](src/acceptance/workflow/automation/unattended.rs). [Local evidence and limits](docs/kanban.md#ot-11-13--exit-criteria).
 
 ## v0.1.0 — Core Release
 

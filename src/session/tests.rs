@@ -167,6 +167,8 @@ async fn chain_resumes_failed_test_fixes_build_and_exports() -> Result<()> {
     let mut shell = Shell::default();
     let mut limits = Limits {
         turns: Some(1),
+        memory: false,
+        caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: Some(64),
@@ -327,6 +329,8 @@ async fn repl_resumes_paused_queue_then_accepts_follow_ups() -> Result<()> {
     let mut shell = Shell::default();
     let limits = Limits {
         turns: Some(2),
+        memory: false,
+        caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: Some(64),
@@ -456,6 +460,8 @@ async fn cargo_init_publishes_a_tested_library_without_touching_host_git_files()
     state.workspace = Some(workspace);
     let limits = Limits {
         turns: Some(2),
+        memory: false,
+        caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: None,
@@ -509,6 +515,8 @@ async fn synced_docker_task_survives_interruption_then_publishes_and_refreshes()
     state.save(&dir)?;
     let mut limits = Limits {
         turns: Some(1),
+        memory: false,
+        caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: None,
@@ -594,6 +602,8 @@ async fn sync_conflict_keeps_answer_and_queue_for_publish_only_retry() -> Result
     fs::write(&file, "other")?;
     let limits = Limits {
         turns: Some(1),
+        memory: false,
+        caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: None,
@@ -672,6 +682,8 @@ async fn sync_conflict_keeps_answer_and_queue_for_publish_only_retry() -> Result
 fn context_cap_never_enlarges_reported_model_budget() {
     let mut limits = Limits {
         turns: Some(2),
+        memory: false,
+        caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: None,
@@ -732,6 +744,8 @@ async fn failed_output_resumes_once_without_inference_and_last_is_local() -> Res
     let mut state = Session::new("demo".into(), None, ["task".into()].into())?;
     let limits = Limits {
         turns: Some(1),
+        memory: false,
+        caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
         context_kib: None,

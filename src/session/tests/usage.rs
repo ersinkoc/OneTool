@@ -13,6 +13,8 @@ async fn task_usage_reconciles_with_session_after_resume() -> Result<()> {
         tool_details: crate::session::activity::Details::Auto,
         command_seconds: 30,
         context_kib: None,
+        memory: false,
+        caps: Default::default(),
     };
     let mut shell = Shell::default();
     let mut out = Vec::new();

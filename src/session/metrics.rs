@@ -76,10 +76,12 @@ impl Metrics {
         self.0.set(s);
     }
 
+    pub fn elapsed_ms(&self) -> Option<u64> {
+        Sample::from(self.clone()).task_ms
+    }
+
     pub fn duration(&self) -> String {
-        self.0
-            .get()
-            .task_ms
+        self.elapsed_ms()
             .map_or_else(|| "duration unavailable".into(), |n| format!("{n} ms"))
     }
 

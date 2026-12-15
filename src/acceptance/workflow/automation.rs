@@ -1,5 +1,7 @@
 use super::*;
 
+mod export;
+
 #[test]
 fn automation_flags_are_session_only() {
     for flag in ["--json", "--jsonl"] {
@@ -181,3 +183,5 @@ async fn automation_jsonl_resume_keeps_task_order_and_holds_approval() -> Result
     assert!(idle.stdout.is_empty() && idle.stderr.contains("no pending task"));
     Ok(())
 }
+
+mod unattended;

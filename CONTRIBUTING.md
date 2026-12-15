@@ -32,6 +32,8 @@ The check lists missing lines and fails if any instrumented Rust line on the cur
 
 ### Focused acceptance tests
 
+Run `pwsh -NoProfile -File ./tests/automation.ps1 -ExitCriteria` with PowerShell 7.4+, Cargo and the Linux Docker prerequisites above for the v0.0.11 source checks. It validates redirected JSON and JSONL against local schemas and tests unattended approval with stdin held open, private previews, recovery after interruption and legacy resume. The fixtures use temporary projects and loopback responses, not a live account. Omit `-ExitCriteria` for the automation suite and schema checks alone.
+
 Run `cargo test --locked -j 1 acceptance::turns:: -- --test-threads=1 --nocapture` to measure a 97-turn loopback task and check capped resume. The timing includes CLI startup, Docker and local checkpoint writes. Fixture usage is synthetic; it does not measure live inference costs.
 
 Run `cargo test --locked -j 1 acceptance::coding_workflow -- --test-threads=1` for the coding workflow alone. This runs the CLI in fresh test processes with temporary account and project directories, a loopback model catalog and Responses stream, and real offline Linux Docker containers. The fixture deliberately interrupts the stream after a failing Rust test, resumes, repairs and retests the project, and checks synchronization and conflict recovery. No ChatGPT login is needed. The fixture transport is compiled only for tests.

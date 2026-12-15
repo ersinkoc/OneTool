@@ -23,6 +23,7 @@ mod activity;
 mod automation;
 pub(crate) use automation::ApprovalRequired;
 mod compact;
+mod memory;
 mod metrics;
 mod publication;
 use publication::Policy;
@@ -39,32 +40,8 @@ pub use cli::{Options, Quick, run};
 mod mode;
 use mode::WorkingMode;
 
-#[derive(clap::Args)]
-struct Limits {
-    /// Optional turn cap per prompt for this invocation (default: until answered)
-    #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
-    turns: Option<u64>,
-    /// Preview tool inputs and results on stderr (may show private text; auto: terminal only)
-    #[arg(long, value_enum, default_value_t = activity::Details::Auto)]
-    tool_details: activity::Details,
-    /// Maximum duration of a Bash command in seconds
-    #[arg(long,default_value_t=120,value_parser=clap::value_parser!(u64).range(1..=600))]
-    command_seconds: u64,
-    /// Optional serialized request cap in KiB; defaults to the model-derived budget
-    #[arg(long,value_parser=clap::value_parser!(u32).range(64..=2048))]
-    context_kib: Option<u32>,
-}
-
-impl Limits {
-    fn budget(&self, model: Option<usize>) -> usize {
-        let cap = self.context_kib.map(|n| n as usize * 1024);
-        match (model, cap) {
-            (Some(window), Some(limit)) => window.min(limit),
-            (None, None) => 96 * 1024,
-            (Some(n), None) | (None, Some(n)) => n,
-        }
-    }
-}
+mod budget;
+use budget::Limits;
 
 fn validate(prompt: &str) -> Result<()> {
     ensure!(
@@ -198,12 +175,14 @@ impl Session {
             file.metadata()?.len() <= 32 * 1024 * 1024,
             "oversized checkpoint"
         );
-        let mut saved: Self = serde_json::from_slice(&{
-            let mut buf = Vec::new();
-            file.take(32 * 1024 * 1024 + 1).read_to_end(&mut buf)?;
-            buf
-        })
-        .map_err(|_| anyhow::anyhow!("unreadable session checkpoint"))?;
+        let mut buf = Vec::new();
+        file.take(32 * 1024 * 1024 + 1).read_to_end(&mut buf)?;
+        Self::decode(&buf)
+    }
+
+    fn decode(bytes: &[u8]) -> Result<Self> {
+        let mut saved: Self = serde_json::from_slice(bytes)
+            .map_err(|_| anyhow::anyhow!("unreadable session checkpoint"))?;
         saved.validate_mode()?;
         ensure!(
             !saved.held || saved.workspace.as_ref().is_some_and(Workspace::pending),
@@ -282,9 +261,11 @@ impl Session {
             self.start_plan();
         }
         let previous = self.turn_count();
+        limits.caps.check(self)?;
         self.prepare_plan(dir, shell, limits).await?;
         let details = !progress::quiet() && limits.tool_details.enabled();
         loop {
+            limits.caps.check(self)?;
             // A resume gets a fresh optional allowance, not a fresh turn number.
             let turn = self
                 .turn_count()
@@ -326,6 +307,10 @@ impl Session {
                         .context("missing instructions")?;
                     request["instructions"] = json!(format!("{base}{workflow}"));
                 }
+                if limits.memory {
+                    memory::recall(self, dir, &mut request, budget)?;
+                }
+                limits.caps.check(self)?;
                 respond(&request).await
             })
             .await?;
@@ -469,15 +454,6 @@ impl Session {
             .context("no completed answer yet")
     }
 
-    fn print_last(&self, out: &mut impl Write) -> Result<()> {
-        let clean = self
-            .last_answer()?
-            .replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "");
-        writeln!(out, "{clean}")?;
-        out.flush()?;
-        Ok(())
-    }
-
     async fn drain(
         &mut self,
         name: &str,
@@ -503,12 +479,21 @@ impl Session {
                 self.pending.len()
             ));
             let result = async {
-                timeout(
-                    Duration::from_secs(3600),
-                    self.task(dir, shell, limits, &mut respond),
-                )
-                .await
-                .context("prompt deadline reached; resume to continue")??;
+                let deadline = Duration::from_secs(3600);
+                let remaining = limits.caps.remaining(self)?;
+                let allowance = remaining.unwrap_or(deadline).min(deadline);
+                match timeout(allowance, self.task(dir, shell, limits, &mut respond)).await {
+                    Ok(result) => {
+                        result?;
+                    }
+                    Err(error) => {
+                        pause.record_spend(self);
+                        if remaining == Some(allowance) {
+                            return Err(budget::Stop::Time.into());
+                        }
+                        return Err(error).context("prompt deadline reached; resume to continue");
+                    }
+                }
                 shell.close().await?;
                 self.publish(dir, out).await.with_context(|| recovery(name))
             }
@@ -516,6 +501,9 @@ impl Session {
             pause.finish(result.as_ref().err());
             drop(pause);
             if let Err(error) = result {
+                if error.is::<budget::Stop>() {
+                    limits.show(Some(self));
+                }
                 Self::report_failure(dir);
                 return Err(error);
             }
@@ -546,8 +534,7 @@ async fn run_session(
     } = options;
     let Input {
         non_interactive,
-        quiet: _,
-        verbose: _,
+        config,
         json,
         jsonl,
         mode,
@@ -556,21 +543,22 @@ async fn run_session(
         interactive,
         file,
         export,
+        export_result,
         model,
         effort,
-        limits,
+        mut limits,
+        ..
     } = input;
     ensure!(valid_name(&name), "invalid session name");
     let root = login.session_root();
     let account = root.parent().context("missing account directory")?;
     let cwd = std::env::current_dir()?;
     let mut dir = root.join(format!("session-{name}"));
-    let mut queue = if let Some(path) = file {
-        chain(&path)?
-    } else {
-        prompt.into_iter().collect()
-    };
+    let mut queue = cli::queue(file, prompt)?;
     let mut _owner = claim(&root, &name)?;
+    if let Some(format) = export_result {
+        return format.write(&dir, &name, &mut std::io::stdout().lock());
+    }
     let mut session = if resume {
         let saved = Session::load(&dir)?;
         saved.check_mode(mode)?;
@@ -591,6 +579,7 @@ async fn run_session(
         );
         None
     };
+    config.apply(&mut limits, account, &cwd, session.as_ref())?;
     let format = automation::Format::select(json, jsonl);
     format.validate(
         session.as_ref(),
@@ -634,6 +623,7 @@ async fn run_session(
             | repl::Event::Restore(..) => anyhow::bail!("no snapshot yet"),
             repl::Event::Tasks(tasks) => queue = tasks,
             repl::Event::Resume(next, saved, owner) => {
+                config.check(&saved)?;
                 _owner = owner;
                 name = next;
                 dir = root.join(format!("session-{name}"));
@@ -729,6 +719,12 @@ async fn run_session(
                 return Err(error.context(recovery(&name)));
             }
             out.check_hold(&session)?;
+            if session.active.is_some()
+                && let Err(error) = limits.caps.check(&session)
+            {
+                limits.show(Some(&session));
+                return Err(error);
+            }
             if session.active.is_some() || !session.pending.is_empty() {
                 session.ensure_budget(http, login, &limits).await?;
             }
@@ -781,6 +777,7 @@ async fn run_session(
             }
             repl::Event::Tasks(tasks) => session.enqueue(tasks)?,
             repl::Event::Resume(next, saved, owner) => {
+                config.check(&saved)?;
                 _owner = owner;
                 name = next;
                 dir = root.join(format!("session-{name}"));

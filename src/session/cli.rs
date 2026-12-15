@@ -88,8 +88,20 @@ pub async fn run(
         .await
 }
 
+pub(super) fn queue(
+    file: Option<PathBuf>,
+    prompt: Option<String>,
+) -> Result<std::collections::VecDeque<String>> {
+    match file {
+        Some(path) => super::chain(&path),
+        None => Ok(prompt.into_iter().collect()),
+    }
+}
+
 #[derive(clap::Args)]
 pub(super) struct Input {
+    #[command(flatten)]
+    pub(super) config: super::budget::config::Sources,
     /// Never prompt or enter chat. Stop with exit 3 if publication needs approval.
     #[arg(long, conflicts_with = "interactive")]
     pub(super) non_interactive: bool,
@@ -120,6 +132,11 @@ pub(super) struct Input {
     /// UTF-8 prompt chain separated by lines containing only ---
     #[arg(long, conflicts_with = "prompt")]
     pub(super) file: Option<PathBuf>,
+    /// Print the last delivered task result from --resume without continuing the session
+    #[arg(long, value_enum, requires = "resume", conflicts_with_all = [
+        "prompt", "file", "publish", "mode", "interactive", "json", "jsonl", "export"
+    ])]
+    pub(super) export_result: Option<super::automation::Export>,
     /// Save a copy of the project to a new directory
     #[arg(long)]
     pub(super) export: Option<PathBuf>,

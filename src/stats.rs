@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Usage {
     input: u64,
     output: u64,
@@ -60,6 +60,15 @@ impl Usage {
             "reported": self.reported,
             "missing": self.missing,
         })
+    }
+
+    // A new task has spent zero. A missing response total makes the sum a lower bound.
+    pub fn complete_total(&self) -> Option<u64> {
+        (self.missing == 0).then(|| self.input.saturating_add(self.output))
+    }
+
+    pub fn missing_reports(&self) -> u64 {
+        self.missing
     }
 
     pub fn total_label(&self) -> String {

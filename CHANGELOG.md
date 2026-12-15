@@ -4,6 +4,14 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Add [versioned session budget settings](docs/cli.md#session-configuration). `--project-config` opts into a reviewed project file for this invocation; `--no-config` skips file defaults.
+
+- Add [local project memory](docs/cli.md#project-memory) for user notes and named verification suites. `--memory` shares only current notes for one invocation. Remembered checks require explicit manual verification.
+
+- Add [task budgets](docs/cli.md#task-budgets) for coding sessions. Inspect `/budget` or set `--task-seconds`, `--tokens` and `--repairs` to pause work against saved task totals.
+
+- [Export the latest delivered task result](docs/cli.md#export-a-saved-task-result) with `--resume NAME --export-result json` or `markdown` without running the model or continuing the queue.
+
 - Add [`--non-interactive` and document exit codes](docs/cli.md#exit-codes-and-non-interactive-sessions). A publication approval hold now stops an opted-in queue with exit `3` after delivering the current answer. Existing invocations keep their exit behavior.
 
 - Add [session verbosity](docs/cli.md#following-a-task) with `--quiet` and `--verbose`. Approval prompts and errors remain visible; narrow terminals can use line-based progress.

@@ -62,6 +62,16 @@ async fn undo_redo_previews_are_local_and_check_both_journals() -> Result<()> {
 
     invoke(root, &args, "/restore 1 apply\nyes\n/exit\n", &[], true).await?;
     let restored = fs::read(dir.join("state.json"))?;
+    let report = invoke(
+        root,
+        &["--resume", "demo", "--export-result", "json"],
+        "",
+        &[],
+        false,
+    )
+    .await?;
+    assert!(report.stdout.is_empty() && report.stderr.contains("no task result associated"));
+    assert_eq!(fs::read(dir.join("state.json"))?, restored);
     let redo = invoke(
         root,
         &args,

@@ -5,6 +5,38 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::io::Write;
 
+mod export;
+pub(super) use export::Export;
+
+impl Session {
+    pub(super) fn print_last(&self, out: &mut impl Write) -> Result<()> {
+        let clean = self
+            .last_answer()?
+            .replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "");
+        writeln!(out, "{clean}")?;
+        out.flush()?;
+        Ok(())
+    }
+}
+
+// One public projection for live JSON, JSONL and local result export.
+fn task_result(session: &Session, name: &str) -> Result<Value> {
+    let snapshot = verify::digest(&session.project)?;
+    let plan = session.plan.as_ref();
+    Ok(json!({
+        "version": 1,
+        "session": name,
+        "task": session.completed,
+        "answer": session.last_answer()?,
+        "snapshot": snapshot,
+        "verification": plan.map_or("unavailable", |p| p.status(&snapshot)),
+        "checks": plan.map(|p| p.check_results(&snapshot)),
+        "publication": session.publication_status(),
+        "changes": session.change_counts().map(|c| json!({"added":c.added,"modified":c.modified,"removed":c.removed})),
+        "usage": session.task_usage.as_ref().map(|u| u.token_counts()),
+    }))
+}
+
 #[derive(Debug)]
 pub(crate) struct ApprovalRequired(String);
 
@@ -207,20 +239,7 @@ impl<W: Write> Delivery for Output<W> {
         if self.format == Format::Text {
             return self.writer.deliver(session);
         }
-        let snapshot = verify::digest(&session.project)?;
-        let plan = session.plan.as_ref();
-        let result = json!({
-            "version": 1,
-            "session": self.name,
-            "task": session.completed,
-            "answer": session.last_answer()?,
-            "snapshot": snapshot,
-            "verification": plan.map_or("unavailable", |p| p.status(&snapshot)),
-            "checks": plan.map(|p| p.check_results(&snapshot)),
-            "publication": session.publication_status(),
-            "changes": session.change_counts().map(|c| json!({"added":c.added,"modified":c.modified,"removed":c.removed})),
-            "usage": session.task_usage.as_ref().map(|u| u.token_counts()),
-        });
+        let result = task_result(session, &self.name)?;
         if self.format == Format::Json {
             self.line(&result)
         } else {

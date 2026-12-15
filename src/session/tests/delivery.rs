@@ -42,6 +42,8 @@ async fn failed_ack_replays_only_the_answer_after_sync() -> Result<()> {
         tool_details: crate::session::activity::Details::Auto,
         command_seconds: 30,
         context_kib: None,
+        memory: false,
+        caps: Default::default(),
     };
     let mut shell = Shell::default();
     let mut out = DisconnectOnFlush {
