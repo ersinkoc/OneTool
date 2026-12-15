@@ -32,6 +32,8 @@ The check lists missing lines and fails if any instrumented Rust line on the cur
 
 ### Focused acceptance tests
 
+See [task outcome metrics](docs/outcomes.md) for the account-free `-Suite outcomes` runner and its PowerShell contract test. Keep scripted results separate from live evaluations.
+
 Run `pwsh -NoProfile -File ./tests/automation.ps1 -ExitCriteria` with PowerShell 7.4+, Cargo and the Linux Docker prerequisites above for the v0.0.11 source checks. It validates redirected JSON and JSONL against local schemas and tests unattended approval with stdin held open, private previews, recovery after interruption and legacy resume. The fixtures use temporary projects and loopback responses, not a live account. Omit `-ExitCriteria` for the automation suite and schema checks alone.
 
 Run `cargo test --locked -j 1 acceptance::turns:: -- --test-threads=1 --nocapture` to measure a 97-turn loopback task and check capped resume. The timing includes CLI startup, Docker and local checkpoint writes. Fixture usage is synthetic; it does not measure live inference costs.
@@ -41,6 +43,8 @@ Run `cargo test --locked -j 1 acceptance::coding_workflow -- --test-threads=1` f
 See [project capacity benchmarks](docs/benchmarks.md) for the account-free `-Suite scale` workflow, resource budgets and rejection tests. The largest rejection case creates 65,536 temporary files; allow space for filesystem allocation beyond the 128 MiB payload.
 
 ### Installers
+
+Use the [native acceptance matrix](docs/native-acceptance.md) for per-target installer, CLI and Docker checks. Record host-only results separately from full runs and Windows on Arm emulation.
 
 Test installer changes with the matching native release binary: `sh tests/install.sh PATH_TO_BINARY` or `./tests/install.ps1 -Binary PATH_TO_BINARY`. The [Unix](tests/install.sh) and [Windows](tests/install.ps1) tests exercise the exact README install commands. A Rust test also compares the first JSON block and the quoted `run` instructions in the [model contract](README.md#model-contract) to the model request.
 

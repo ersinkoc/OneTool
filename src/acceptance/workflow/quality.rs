@@ -46,17 +46,8 @@ async fn evaluate(
     let calls = run.requests.len();
     // Emit measurements even if a later assertion fails. Only the test process
     // exit status can certify the independent checks below. Never log inputs.
-    let outcome = run.stderr.lines().find_map(|line| {
-        let (_, tail) = line
-            .strip_prefix("TASK ")?
-            .split_once(" | verification: ")?;
-        match tail.split_once(" | ")?.0 {
-            v @ ("passed" | "failed" | "unavailable" | "not required" | "partial" | "not run") => {
-                Some(v)
-            }
-            _ => None,
-        }
-    });
+    let outcome = outcomes::verification(&run);
+    outcomes::record(name, &state, &run);
     let usage = &state["usage"];
     let measurement = json!({
         "fixture": "quality/v1", "task": name, "verification": outcome,
@@ -298,3 +289,4 @@ async fn later_edit_invalidates_a_passing_milestone() -> Result<()> {
 }
 
 mod accounting;
+pub(super) mod outcomes;

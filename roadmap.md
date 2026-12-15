@@ -347,8 +347,8 @@ Use measured failures to prioritize changes. Preserve existing calls and output 
 - [x] **v0.1.0 source:** Run [preserved regression cases](docs/cli.md#preserved-regressions) against the final code where compatible; report incompatible checks as unavailable. [OT-Core-02 evidence](docs/kanban.md#ot-core-02--preserved-regression-runs).
 - [x] **v0.1.0 source:** Provide [Rust and Python development profiles](docs/runtime.md#reproducible-development-profiles) with pinned tooling and explicit offline preparation of local source dependencies outside the runtime sandbox. [OT-Core-03 evidence](docs/kanban.md#ot-core-03--reproducible-development-profiles).
 - [x] **v0.1.0 source:** Validate [medium and large project fixtures](docs/benchmarks.md) against file-count, size, memory, latency and disk budgets. Document [unsupported cases](docs/workspace.md#project-capacity). [OT-Core-04 evidence](docs/kanban.md#ot-core-04--medium-and-large-project-benchmarks).
-- [ ] Measure verified task success, failed repairs, no-progress stops and recovery rates. Separate deterministic fixtures from opt-in live model evaluations.
-- [ ] Run native installer, CLI and Docker acceptance checks across supported Windows, Linux and macOS environments. Record architecture and emulation coverage separately.
+- [x] **v0.1.0 source:** Measure [verified task success, failed repairs, no-progress stops and recovery rates](docs/outcomes.md). Separate deterministic fixtures from opt-in live model evaluations. [OT-Core-05 evidence](docs/kanban.md#ot-core-05--task-success-repair-and-recovery-metrics).
+- [ ] Run [native installer, CLI and Docker acceptance checks](docs/native-acceptance.md) across supported Windows, Linux and macOS environments. Record architecture and emulation coverage separately. [OT-Core-06 evidence and gaps](docs/kanban.md#ot-core-06--cross-platform-native-acceptance-matrix).
 - [ ] Define the supported CLI and checkpoint contracts for this release. Test upgrades from released fixtures, safe rejection of unknown formats and rollback on a copy.
 - [ ] Publish setup, configuration, privacy, troubleshooting, review, recovery, benchmark and upgrade documentation.
 

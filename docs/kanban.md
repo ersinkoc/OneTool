@@ -2,10 +2,41 @@
 
 | Ready | In progress (limit 1) | Done |
 | --- | --- | --- |
-| — | — | OT-Core-04 · [Medium and Large Project Benchmarks](benchmarks.md) |
+| — | OT-Core-06 · Cross-Platform Native Acceptance Matrix | OT-Core-05 · [Task Success, Repair and Recovery Metrics](outcomes.md) |
+| | | OT-Core-04 · [Medium and Large Project Benchmarks](benchmarks.md) |
 | | | OT-Core-03 · [Reproducible Development Profiles](runtime.md#reproducible-development-profiles) |
 | | | OT-Core-02 · [Preserved Regression Runs](cli.md#preserved-regressions) |
 | | | OT-Core-01 · [Test-change warnings](workspace.md#reviewing-test-changes) |
+
+## OT-Core-06 · Cross-Platform Native Acceptance Matrix
+
+**In progress.** [Matrix and reproduction](native-acceptance.md). [OneTool CI 49616464532](https://github.com/ersinkoc/OneTool/actions/runs/49616464532) passed 6/6 jobs on 2026-12-15. Only `ci.yml` was dispatched on `verify/core-05-06` at [db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c](https://github.com/ersinkoc/OneTool/commit/db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c). All five `native/v1` reports matched that clean checkout, Rust 1.99.1 and the expected host and binary architectures (native execution, no WSL). Each CLI result covers one doctor and two prepare tests.
+
+| Native job | Installer | CLI | Docker | Additional checks | CI build SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| [Linux x64](https://github.com/ersinkoc/OneTool/actions/runs/49616464532/job/152799671355) | Passed | 3/3 | 3/3 amd64 | Driver 5/5 | `2edb2c7527ea15aaf33d94ce0bb82cf36cbae5ee631623b7f406cf1ee9f2d6ba` |
+| [Linux ARM64](https://github.com/ersinkoc/OneTool/actions/runs/49616464532/job/152799670600) | Passed | 3/3 | 3/3 arm64 | Driver 5/5 | `aa97f89de065e386728b1c819697845b0382d600c3d682aac2ab2378e7f6b493` |
+| [macOS Intel](https://github.com/ersinkoc/OneTool/actions/runs/49616464532/job/152799670362) | Passed | 3/3 | Not run | Storage and recovery 29/29 | `78cc93cc8bdf2aabd9524dc19ecb5ce7094a88b3a1bafede5013c57eea149f92` |
+| [macOS Apple Silicon](https://github.com/ersinkoc/OneTool/actions/runs/49616464532/job/152799670870) | Passed | 3/3 | Not run | Storage and recovery 29/29 | `91b5c1045f5f32493b1afbfcb24485115abc468b09b4767b09786408acb564f6` |
+| [Windows x64](https://github.com/ersinkoc/OneTool/actions/runs/49616464532/job/152799670268) | Passed | 3/3 | Not run | Host only | `5fb08b8e6ad0e80862967a959af58ccdcbad77d56d088a0302cf06257fa65cd7` |
+
+Both Linux jobs used Docker 28.0.4 with matching Debian and Rust image architectures. [Workspace checks](https://github.com/ersinkoc/OneTool/actions/runs/49616464532/job/152799669989) passed formatting, Clippy and 241 Rust tests (238 binary + 3 integration, 0 failed or ignored). Do not add repeated platform checks to this total. These hashes identify CI builds, not published binaries.
+
+**Remaining coverage:** full Docker runs on Intel and Apple Silicon macOS and Windows x64 on the same clean candidate, plus a separate x64 emulation run on Windows 11 ARM64. Hosted host-only jobs do not establish Docker or emulation coverage.
+
+**Earlier local evidence** (working tree over af33402, not the clean CI checkout):
+
+- Windows 11 x64 build 26300: `python -B tests/native.py --expect onetool-windows-x86_64.exe` exited 0. Installer passed on PowerShell 7.7.0 and Windows PowerShell 5.1.26100.10068 after explicitly loading the built-in Utility module in the 5.1 test. CLI 3/3 and Docker 3/3 passed (29.10.1 linux/amd64, both images amd64). Binary SHA-256 `71f9b8270cb14bc9174e8cdde19d20bd530b95b10f60632713e30ed1279bbcf9`.
+- Ubuntu WSL2 x86_64, supplemental only: `python3 -B tests/native.py --host-only` passed the Unix installer and 3/3 CLI tests. Full invocation exited 1 with Docker unavailable (no integration in this distro); no Docker tests counted. Binary SHA-256 `32048a99c869d72e9630c76492228a5745d593635267b4136481c98b181cd791`.
+- `python -B tests/test_native.py` (Windows) and `python3 -B tests/test_native.py` (WSL): same 5 contract tests passed on each. A truncated test summary was accepted before tightening the parser; the regression test now rejects it. A wrong expected macOS asset on Windows exited 1 before build. Local YAML parsing and the five runner/asset pairs matched the release workflow. The native Linux asset guard rejected WSL before building (exit 1).
+
+## OT-Core-05 · Task Success, Repair and Recovery Metrics
+
+**Verified in source.** [Scripted outcomes/v1](outcomes.md), Windows 11 x64, Rust 1.99.1, PowerShell 7.7.0 (process-local Cargo and rustc aliases), offline Docker 29.10.1 linux/amd64. Local changes over af33402; workload SHA-256 `296BB1A4565C348D6D17595C7AD7170054FDC1C7487462EA970523C17AAA34FB`. No live model or native Linux/macOS host evaluation.
+
+- `./tests/quality.ps1 -Suite outcomes -Samples 5`: 57 JSON lines, 54/54 fixture checks passed. All six rounds produced the same outcomes. Including round zero: 12/24 verified, 6/24 first try, 6 failed, 6 unavailable. 6/12 failed repairs, 6/12 no-progress stops, 0/6 false stops on valid reruns, 18/18 recoveries. No missing checkable evidence or usage. Synthetic input/output/cached: 81,444/2,772/33,792; 7,018 tokens per verified success. Warm only: 10/20 verified, 5/10 failed repairs, 5/10 stops, 15/15 recoveries. Five warm timings per case do not support p95.
+- `cargo test --locked -j 1 --bin onetool -- calculator_repair_passes missing_offline_dependency architecture_question_requires later_edit_invalidates repair_survives_interruption equivalent_reads_ task_status_survives_conflict retries_compaction_and_delivery --test-threads=1 --nocapture`: 9 passed. The [outcomes contract](../tests/outcomes.tests.ps1) caught the omitted failed repair in the checkable denominator. It passed after correction, as did `./tests/compare-timing.tests.ps1` and `./tests/scale.tests.ps1`.
+- `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets --all-features -j 1 -- -D warnings` and `cargo build --locked -j 1` passed. `cargo test --locked --workspace --all-targets --all-features -j 1 -- --test-threads=1`: 236 binary (including the nine focused tests) + 3 integration passed, 0 failed or ignored.
 
 ## OT-Core-04 · Medium and Large Project Benchmarks
 

@@ -1,6 +1,10 @@
 # Run with the Windows release asset as the only argument. No network or account required.
 param([Parameter(Mandatory)][string] $Binary)
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell launched from pwsh may inherit incompatible module paths.
+if ($PSVersionTable.PSVersion.Major -eq 5) {
+    Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1"
+}
 $installer = Join-Path $PSScriptRoot '..\install.ps1'
 $root = Join-Path $PSScriptRoot ('..\.temp_files\install-' + [guid]::NewGuid().ToString('N'))
 $dir = [IO.Path]::GetFullPath((Join-Path $root ('test path ' + [char]0x03a9)))

@@ -28,36 +28,49 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-22.04
+            asset: onetool-linux-x86_64
+          - os: ubuntu-24.04-arm
+            asset: onetool-linux-aarch64
+          - os: windows-2025
+            asset: onetool-windows-x86_64.exe
+          - os: macos-15
+            asset: onetool-macos-aarch64
+          - os: macos-15-intel
+            asset: onetool-macos-x86_64
+      max-parallel: 2
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: '1.99.1'
+      EXPECTED_ASSET: ${{ matrix.asset }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.99.1 --profile minimal
-      - run: cargo +1.99.1 build --release --locked -j 1
+      - name: Acceptance driver contract
+        if: runner.os == 'Linux'
+        run: python3 -B tests/test_native.py
       - name: Native macOS storage and recovery tests
         if: runner.os == 'macOS'
         run: >-
           cargo +1.99.1 test --release --locked --bin onetool -j 1 -- --test-threads=1
           project::sync::tests:: session::repl::storage::tests:: session::tests::journal::
           session::tests::phases::storage::objects:: session::tests::phases::storage::digest::
-      - name: Unix installer
-        if: runner.os != 'Windows'
+      - name: Prepare offline containers
+        if: runner.os == 'Linux'
         run: |
-          case "$(uname -s)-$(uname -m)" in
-            Linux-x86_64) asset=onetool-linux-x86_64 ;;
-            Darwin-arm64) asset=onetool-macos-aarch64 ;;
-            Darwin-x86_64) asset=onetool-macos-x86_64 ;;
-            *) exit 1 ;;
-          esac
-          cp target/release/onetool "$RUNNER_TEMP/$asset"
-          sh tests/install.sh "$RUNNER_TEMP/$asset"
-      - name: Windows installer
+          docker info --format '{{.OSType}}' | grep -x linux
+          grep -Eo '(debian|rust)@sha256:[0-9a-f]{64}' src/shell.rs | sort -u | xargs -n1 docker pull
+      - name: Native installer, CLI and offline Docker
+        if: runner.os == 'Linux'
+        run: python3 -B tests/native.py --expect "$EXPECTED_ASSET"
+      - name: Native macOS installer and CLI (no Docker coverage)
+        if: runner.os == 'macOS'
+        run: python3 -B tests/native.py --host-only --expect "$EXPECTED_ASSET"
+      - name: Native Windows installer and CLI (no Linux Docker coverage)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $asset = Join-Path $env:RUNNER_TEMP 'onetool-windows-x86_64.exe'
-          Copy-Item target/release/onetool.exe $asset
-          ./tests/install.ps1 -Binary $asset
+        run: python -B tests/native.py --host-only --expect $env:EXPECTED_ASSET
