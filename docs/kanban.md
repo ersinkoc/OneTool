@@ -1,4 +1,14 @@
-# OneTool · v0.0.11
+# OneTool · Core development
+
+| Ready | In progress (limit 1) | Done |
+| --- | --- | --- |
+| Preserved regression runs | — | OT-Core-01 · [Test-change warnings](workspace.md#reviewing-test-changes) |
+
+## OT-Core-01 · Test-change warnings
+
+**Verified in source.** Windows 11 / Rust 1.99.1, offline Linux Docker: `cargo test --locked --bin onetool -j 1 -- project::review:: local_review test_review --test-threads=1` passed 12 focused tests. [Review cases](../src/project/review.rs) cover deleted, replaced and skipped tests, moved and duplicate assertions, path filtering, truncated previews and priority over unavailable scans. The [CLI fixture](../src/acceptance/workflow.rs) checks the warning before approval, refusal without a host write, and private local review after resume. These hints do not rerun the original tests.
+
+## v0.0.11
 
 | Ready | In progress (limit 1) | Done |
 | --- | --- | --- |

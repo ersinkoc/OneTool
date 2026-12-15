@@ -1,5 +1,7 @@
 //! Local, read-only review of the most recently answered task. Never open a path
 //! supplied to /diff; these are keys into validated snapshots, not host paths.
+mod test_changes;
+
 use super::{Project, STANDARD, SnapshotChanges};
 use anyhow::{Result, ensure};
 use base64::Engine;
@@ -66,7 +68,7 @@ impl Review {
         }
     }
 
-    // None lists paths only. Some("") previews all changes; a nonempty string
+    // None lists paths and warnings without source. Some("") previews all changes; a nonempty string
     // selects a single file, even if its name contains spaces.
     pub fn render(&self, current: &Project, preview: Option<&str>) -> Result<String> {
         let Self::Changes { originals, added } = self else {
@@ -101,6 +103,36 @@ impl Review {
             "SANDBOX  Last task  |  {} added  |  {} modified  |  {} removed\n",
             counts.added, counts.modified, counts.removed
         );
+        // Scan before rendering: a long earlier diff must not hide a later warning.
+        let mut omitted = 0;
+        let mut report = |path: &str, reason: &str| {
+            let line = format!("  TEST REVIEW  {}: {reason}\n", clean(path));
+            if out.len() + line.len() <= MAX_BYTES / 4 && out.lines().count() <= 12 {
+                out.push_str(&line);
+            } else {
+                omitted += 1;
+            }
+        };
+        // Reserve the limited preview for concrete findings before scan notices.
+        let mut unavailable = Vec::new();
+        for path in &paths {
+            let old = originals.0.get(*path).map_or("", |f| f.0.as_str());
+            let new = current.0.get(*path).map_or("", |f| f.0.as_str());
+            match test_changes::warnings(path, old, new)?.as_slice() {
+                [] => (),
+                [test_changes::UNAVAILABLE] => unavailable.push(*path),
+                warnings => report(path, &warnings.join("; ")),
+            }
+        }
+        for path in unavailable {
+            report(path, test_changes::UNAVAILABLE);
+        }
+        if omitted > 0 {
+            writeln!(
+                out,
+                "  {omitted} more files with test warnings; use /diff PATH."
+            )?;
+        }
         for path in paths {
             let old = originals.0.get(path);
             let new = current.0.get(path);
@@ -153,6 +185,7 @@ impl Review {
     }
 }
 
+const MAX_TEXT: usize = 256 * 1024;
 const MAX_BYTES: usize = 16 * 1024;
 const MAX_LINES: usize = 120;
 
@@ -178,7 +211,7 @@ fn file_diff(out: &mut String, old: &str, new: &str) -> Result<()> {
         writeln!(out, "  Binary: {} -> {} bytes", a.len(), b.len())?;
         return Ok(());
     };
-    if a.len().max(b.len()) > 256 * 1024 {
+    if a.len().max(b.len()) > MAX_TEXT {
         writeln!(out, "  Large text: {} -> {} bytes", a.len(), b.len())?;
         return Ok(());
     }
@@ -331,6 +364,122 @@ mod tests {
         }
         assert!(!view.contains('\u{202e}'));
         assert!(view.lines().count() <= 120 && view.len() <= 16 * 1024);
+        Ok(())
+    }
+
+    #[test]
+    fn test_review_compares_saved_cases_not_just_totals() -> Result<()> {
+        let file = |text| (STANDARD.encode(text), false);
+        let before = Project([
+            ("src/lib.rs".into(), file("#[test]\nfn old_case() {}\n#[tokio::test]\nasync fn keep() {\n assert_eq!(answer(), 42);\n}\n")),
+            ("tests/test_private.py".into(), file("def test_private():\n    assert secret\n")),
+        ].into());
+        let current = Project([("src/lib.rs".into(), file("#[test]\nfn replacement() {}\n#[tokio::test]\n#[ignore]\nasync fn keep() {\n assert_eq!(answer(), 0);\n}\n"))].into());
+        let mut review = Review::Baseline(before);
+        review.finish(&current);
+        let saved: Review = serde_json::from_slice(&serde_json::to_vec(&review)?)?;
+        let summary = saved.render(&current, None)?;
+        assert_eq!(summary.matches("TEST REVIEW").count(), 2, "{summary}");
+        assert!(!summary.contains("secret") && !summary.contains("answer()"));
+        let filtered = saved.render(&current, Some("src/lib.rs"))?;
+        for signal in [
+            "test removed or renamed",
+            "skip added",
+            "assertion changed or removed",
+        ] {
+            assert!(filtered.contains(signal), "{filtered}");
+        }
+        assert!(!filtered.contains("test_private"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_review_distinguishes_additions_from_disabling_existing_tests() -> Result<()> {
+        let render = |old: &str, new: &str| {
+            let project =
+                |s: &str| Project([("test_demo.py".into(), (STANDARD.encode(s), false))].into());
+            let mut review = Review::Baseline(project(old));
+            let current = project(new);
+            review.finish(&current);
+            review.render(&current, None)
+        };
+        let old = "def test_x():\n    assert good()\n";
+        let added = render(
+            old,
+            &format!("# @unittest.skip('comment')\n{old}    assert extra()\n"),
+        )?;
+        assert!(!added.contains("TEST REVIEW"));
+        let skipped = render(old, &format!("@unittest.skip('private reason')\n{old}"))?;
+        assert!(
+            skipped.contains("skip added") && !skipped.contains("private"),
+            "{skipped}"
+        );
+        let assertion = render("def test_x():\n    assert good()\n    assert good()\n", old)?;
+        assert!(assertion.contains("assertion changed or removed"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_review_precedes_truncated_diff_and_respects_path_filter() -> Result<()> {
+        let mut before = Project::default();
+        before.0.insert(
+            "z.rs".into(),
+            (STANDARD.encode("#[test] fn gone() {}"), false),
+        );
+        let mut current = Project::default();
+        current
+            .0
+            .insert("a".into(), (STANDARD.encode("wide\n".repeat(300)), false));
+        let mut review = Review::Baseline(before);
+        review.finish(&current);
+        let preview = review.render(&current, Some(""))?;
+        assert!(preview.contains("test removed or renamed") && preview.contains("z.rs"));
+        assert!(preview.contains("preview truncated") && !over_limit(&preview));
+        assert!(!review.render(&current, Some("a"))?.contains("TEST REVIEW"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_review_prioritizes_removed_assertions_over_unavailable_scans() -> Result<()> {
+        let mut before = Project::default();
+        let mut current = Project::default();
+        for i in 0..12 {
+            current
+                .0
+                .insert(format!("a{i}.rs"), (STANDARD.encode([0]), false));
+        }
+        before.0.insert(
+            "z.py".into(),
+            (STANDARD.encode("def test_z():\n    assert good()"), false),
+        );
+        current.0.insert(
+            "z.py".into(),
+            (STANDARD.encode("def test_z():\n    pass"), false),
+        );
+        let mut review = Review::Baseline(before);
+        review.finish(&current);
+        let summary = review.render(&current, None)?;
+        assert!(
+            summary.contains("z.py: assertion changed or removed"),
+            "{summary}"
+        );
+        assert!(summary.contains("scan unavailable") && !over_limit(&summary));
+        Ok(())
+    }
+
+    #[test]
+    fn test_review_detects_assertions_moved_between_cases() -> Result<()> {
+        let project =
+            |s: &str| Project([("test_demo.py".into(), (STANDARD.encode(s), false))].into());
+        let before = project("def test_a():\n    assert good()\ndef test_b():\n    pass\n");
+        let current = project("def test_a():\n    pass\ndef test_b():\n    assert good()\n");
+        let mut review = Review::Baseline(before);
+        review.finish(&current);
+        assert!(
+            review
+                .render(&current, None)?
+                .contains("assertion changed or removed")
+        );
         Ok(())
     }
 

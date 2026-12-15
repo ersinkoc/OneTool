@@ -1,6 +1,48 @@
 use super::{turns::fixture, *};
 
 #[tokio::test]
+async fn test_review_warns_before_approval_and_survives_local_resume() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let file = root.join("project Ω/test_math.py");
+    let original = "import unittest\nclass Case(unittest.TestCase):\n    def test_math(self):\n        self.assertEqual(2 + 2, 4)\n";
+    fs::write(&file, original)?;
+    let result = invoke(
+        root,
+        &["--name", "math", "--mode", "edit", "Edit test_math.py"],
+        "no\n",
+        &[
+            bash(
+                "edit",
+                "sed -i 's/self.assertEqual(2 + 2, 4)/self.assertTrue(True)/' test_math.py",
+            ),
+            answer("done"),
+        ],
+        true,
+    )
+    .await?;
+    let (preview, _) = result
+        .stderr
+        .split_once("Publish these changes?")
+        .context("missing approval")?;
+    assert!(
+        preview.contains("TEST REVIEW") && preview.contains("assertion changed or removed"),
+        "{preview}"
+    );
+    assert_eq!(fs::read_to_string(&file)?, original);
+    fs::write(&file, "unrelated host edit")?;
+    let state = root.join(".onetool/sessions/session-math/state.json");
+    let saved = fs::read(&state)?;
+    let local = invoke(root, &["--resume", "math"], "/changes\n/exit\n", &[], true).await?;
+    assert!(local.stderr.contains("assertion changed or removed"));
+    assert!(!local.stderr.contains("assertEqual") && !local.stderr.contains("assertTrue"));
+    assert!(local.requests.is_empty() && local.stdout.is_empty());
+    assert_eq!(fs::read(state)?, saved);
+    assert_eq!(fs::read_to_string(file)?, "unrelated host edit");
+    Ok(())
+}
+
+#[tokio::test]
 async fn task_status_survives_conflict_retry_and_local_review() -> Result<()> {
     let tmp = fixture()?;
     let root = tmp.path();

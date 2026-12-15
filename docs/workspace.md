@@ -26,6 +26,12 @@ OneTool skips dotfiles and hidden directories (including `.git` and `.env`), sym
 
 **Rust projects:** Inside the coding sandbox, `cargo init` and `cargo new` default to `--vcs none`. This keeps Cargo from generating a `.gitignore` that would block synchronization. Manage Git in your local project.
 
+## Reviewing test changes
+
+In the development build, `/changes`, `/diff [PATH]` and the interactive publication preview show `TEST REVIEW` before the file list. Check the named files even if verification passed: replacing an equality check with `self.assertTrue(True)` can still produce a passing run. `/changes` lists paths and reasons without printing test code; `/diff PATH` can show private text.
+
+These are hints from the saved snapshots, not a parser or a publication gate. OneTool compares common Rust `#[test]` and `#[tokio::test]` functions and Python `def test…` cases, skip markers and assertion lines. Renames and formatting changes can trigger warnings; multiline expressions, generated tests and repeated names across classes or modules can hide changes. Binary or oversized `.rs` and `.py` files (over 256 KiB) are marked unavailable. No original tests are rerun by this review.
+
 ## Sandbox versus host
 
 **Sandbox changes.** When a coding command changes the `/work` snapshot, `SANDBOX` shows how many files it added, modified or removed, even if the command failed. These counts include executable-bit changes but exclude build directories such as `target/`. Only `Synced` confirms writes to your local project. Deletions are never published. In synced sessions, Rust checks new sandbox filenames against the same eligibility and nested ignore rules as host import before reading their contents. Excluded files stay in the current container only. Host publication still checks conflicts and protection rules. Isolated sessions keep their own export rules.
