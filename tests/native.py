@@ -80,6 +80,15 @@ def check_results(log, cases):
     return len(passed)
 
 
+def pinned_images():
+    # The reviewed driver and the candidate can be separate checkouts.
+    source = Path('src/shell.rs')
+    images = re.findall(r'"((?:rust|debian)@sha256:[0-9a-f]{64})"', source.read_text(encoding='utf-8'))
+    if len(images) != 2 or {image.split('@')[0] for image in images} != {'rust', 'debian'}:
+        raise ValueError('expected two pinned sandbox images')
+    return images
+
+
 def inspect_images(images, engine):
     platforms = {image: run('docker', 'image', 'inspect', image, '--format',
                             '{{.Os}}/{{.Architecture}}') for image in images}
@@ -140,11 +149,7 @@ def acceptance(row, args):
     engine_arch = arch(engine.split()[0].split('/')[1])
     if engine_arch != row['host_arch']:
         raise ValueError('engine architecture differs from host')
-    images = re.findall(r'"((?:rust|debian)@sha256:[0-9a-f]{64})"',
-                        Path('src/shell.rs').read_text(encoding='utf-8'))
-    if len(images) != 2 or {image.split('@')[0] for image in images} != {'rust', 'debian'}:
-        raise ValueError('expected two pinned sandbox images')
-    row['images'] = inspect_images(images, engine_arch)
+    row['images'] = inspect_images(pinned_images(), engine_arch)
     row['docker'] = 'failed'
     log = run('cargo', 'test', *flags, '--bin', 'onetool', '--', '--exact', '--test-threads=1',
               *DOCKER, timeout=1200)

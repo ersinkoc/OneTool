@@ -1,0 +1,116 @@
+name: Hosted acceptance for db9d966
+on:
+  workflow_dispatch:
+    inputs:
+      windows_full:
+        description: Require local Linux ARM64 Docker on Windows (absent on current images)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: onetool-native-hosted
+  cancel-in-progress: false
+
+jobs:
+  acceptance:
+    if: github.repository == 'ersinkoc/OneTool' && !github.event.repository.fork && github.ref == 'refs/heads/main'
+    name: ${{ matrix.case }} / ${{ matrix.scope }} / db9d966
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-11-arm
+            case: windows-arm64
+            scope: ${{ inputs.windows_full && 'full' || 'host' }}
+            toolchain: 1.99.1-x86_64-pc-windows-msvc
+          - os: macos-15-intel
+            case: macos-intel
+            scope: full
+            toolchain: 1.99.1-x86_64-apple-darwin
+          - os: macos-15
+            case: macos-arm64
+            scope: full
+            toolchain: 1.99.1-aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 115
+    env:
+      CASE: ${{ matrix.case }}
+      SCOPE: ${{ matrix.scope }}
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
+      CARGO_BUILD_JOBS: '1'
+    steps:
+      - name: Require GitHub-hosted runner
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Unexpected runner' }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: driver
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          ref: db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c
+          persist-credentials: false
+      - name: Check evidence contracts
+        working-directory: driver
+        shell: pwsh
+        run: |
+          if ($IsWindows) { python -B tests/test_native.py } else { python3 -B tests/test_native.py }
+      - name: Prepare pinned Rust and locked dependencies
+        working-directory: candidate
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($IsWindows) {
+            rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --force-non-host
+          } else {
+            rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          }
+          cargo fetch --locked
+      - name: Start a local Linux Docker VM (macOS only)
+        if: runner.os == 'macOS'
+        id: vm
+        shell: bash
+        timeout-minutes: 22
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
+        run: |
+          brew install --formula --force-bottle colima docker qemu
+          brew list --versions colima docker lima qemu
+          # Use a short path outside the home, checkout and Actions command files.
+          share=$(mktemp -d /private/tmp/onetool.XXXXXXXX)
+          share=$(cd "$share" && pwd -P)
+          colima start --runtime docker --vm-type qemu --mount-type 9p --mount "$share" --cpu 2 --memory 3 --disk 12
+          echo "share=$share" >> "$GITHUB_OUTPUT"
+      - name: Verify the selected scope and binary hash
+        shell: pwsh
+        working-directory: candidate
+        env:
+          CARGO_NET_OFFLINE: 'true'
+          SHARED_TEMP: ${{ steps.vm.outputs.share }}
+        run: |
+          if ($IsWindows) {
+            python -B ../driver/tests/hosted.py $env:CASE $env:SCOPE
+          } else {
+            if (-not $env:SHARED_TEMP) { throw 'Missing read-only test share' }
+            $env:TMPDIR = $env:SHARED_TEMP
+            $env:DOCKER_CONTEXT = 'colima'
+            python3 -B ../driver/tests/hosted.py $env:CASE $env:SCOPE
+          }
+      - name: Remove the job VM
+        if: always() && runner.os == 'macOS' && steps.vm.outcome != 'skipped'
+        shell: bash
+        timeout-minutes: 4
+        run: colima delete --force
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-db9d966-${{ matrix.case }}-${{ matrix.scope }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native.json
+          if-no-files-found: error
+          retention-days: 7

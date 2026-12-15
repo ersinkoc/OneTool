@@ -1,8 +1,17 @@
 """Offline contract tests for the platform evidence used by CI."""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
+import hosted
 import native
+import self_hosted
 
 
 class MatrixTests(unittest.TestCase):
@@ -45,12 +54,217 @@ class MatrixTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 native.check_results(log, ['first'])
 
+    @patch.dict(os.environ, {'DOCKER_HOST': '', 'DOCKER_DEFAULT_PLATFORM': ''})
+    @patch.object(native, 'detect_host')
+    @patch.object(native, 'run')
+    @patch.object(subprocess, 'run')
+    def test_nonlocal_named_pipe_never_launches_driver(self, launch, run, host):
+        rev = 'a' * 40
+        host.return_value = FullReportTests().report('windows-arm64')
+        run.side_effect = [rev, '', 'npipe:////./pipe/../../remote']
+        with self.assertRaisesRegex(ValueError, 'local Docker'):
+            self_hosted.collect('windows-arm64', rev)
+        launch.assert_not_called()
+
     def test_container_architecture_is_independent(self):
         with patch.object(native, 'run', side_effect=['linux/amd64', 'linux/arm64']):
             with self.assertRaises(ValueError):
                 native.inspect_images(['debian', 'rust'], 'x86_64')
         with patch.object(native, 'run', return_value='linux/arm64'):
             self.assertEqual(native.inspect_images(['rust'], 'aarch64'), {'rust': 'linux/arm64'})
+
+
+class FullReportTests(unittest.TestCase):
+    revision = 'a' * 40
+
+    def report(self, case='macos-intel'):
+        system, machine, target, platform = {
+            'macos-intel': ('Darwin', 'x86_64', 'x86_64-apple-darwin', 'linux/amd64'),
+            'macos-arm64': ('Darwin', 'arm64', 'aarch64-apple-darwin', 'linux/arm64'),
+            'windows-arm64': ('Windows', 'ARM64', 'x86_64-pc-windows-msvc', 'linux/arm64'),
+        }[case]
+        return dict(native.platform_row(system, machine, target), fixture='native/v1',
+                    scope='full', dirty=False, wsl=False, revision=self.revision, sha256='b' * 64,
+                    rust='rustc 1.99.1 (58cf8f9c3 2026-10-13)',
+                    os_release='10.0.26300' if system == 'Windows' else '24.6.0',
+                    build='passed', installer='passed', cli='passed', docker='passed',
+                    tests={'doctor': 1, 'prepare': 2, 'docker': 3}, engine=platform + ' 29.10.1',
+                    images=dict.fromkeys(native.pinned_images(), platform))
+
+    def test_only_the_requested_full_row_counts(self):
+        for case in ('macos-intel', 'macos-arm64', 'windows-arm64'):
+            row = self.report(case)
+            self.assertEqual(self_hosted.validate(json.dumps(row), case, self.revision), row)
+            for key in row:
+                with self.subTest(case=case, missing=key), self.assertRaises(ValueError):
+                    self_hosted.validate(json.dumps({k: v for k, v in row.items() if k != key}),
+                                         case, self.revision)
+            other = 'macos-arm64' if case == 'macos-intel' else 'macos-intel'
+            with self.assertRaises(ValueError):
+                self_hosted.validate(json.dumps(row), other, self.revision)
+
+    def test_invalid_framing_or_conflicting_values(self):
+        text = json.dumps(self.report())
+        for raw in ('', 'null', '[]', text[:-1], text + '\n' + text, 'log\n' + text,
+                    '{"dirty":true,' + text[1:], text.replace('"doctor": 1', '"doctor": 0,"doctor": 1')):
+            with self.assertRaises(ValueError):
+                self_hosted.validate(raw, 'macos-intel', self.revision)
+
+    def test_incomplete_or_stale_evidence(self):
+        row = self.report()
+        for field, value in [('revision', 'c' * 40), ('sha256', 'z' * 64), ('dirty', True),
+                             ('dirty', 0), ('wsl', True), ('scope', 'host'), ('fixture', 'native/v2'),
+                             ('rust', 'rustc 1.99.10'), ('docker', 'unavailable'), ('cli', 'not_run'),
+                             ('installer', 'failed'), ('build', 'failed'), ('extra', 'untrusted'),
+                             ('engine', 'linux/arm64 29.10.1'), ('images', {}),
+                             ('images', dict.fromkeys(row['images'], 'linux/arm64')),
+                             ('images', {'rust:latest': 'linux/amd64', 'debian:latest': 'linux/amd64'}),
+                             ('tests', dict(row['tests'], doctor=True)), ('tests', dict(row['tests'], docker=2)),
+                             ('tests', {'docker': 3, 'prepare': 2})]:
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                self_hosted.validate(json.dumps({**row, field: value}), 'macos-intel', self.revision)
+
+    def test_windows_arm_needs_windows_11_x64_emulation_and_arm_engine(self):
+        for change in (dict(host_arch='x86_64', execution='native'), dict(binary_arch='aarch64'),
+                       dict(os_release='10.0.19045'), dict(execution='native'),
+                       dict(engine='linux/amd64 29.10.1'), dict(target='aarch64-pc-windows-msvc')):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self_hosted.validate(json.dumps({**self.report('windows-arm64'), **change}),
+                                     'windows-arm64', self.revision)
+
+
+    def test_windows_host_observation_cannot_prove_docker(self):
+        full = self.report('windows-arm64')
+        host = dict(full, scope='host', docker='not_run', tests={'doctor': 1, 'prepare': 2})
+        del host['images'], host['engine']
+        with self.assertRaises(ValueError):
+            self_hosted.validate(json.dumps(host), 'windows-arm64', self.revision)
+        self.assertEqual(self_hosted.validate_host(json.dumps(host), 'windows-arm64', self.revision), host)
+        for change in (full, dict(docker='passed'), dict(tests={'doctor': 1}),
+                       dict(host_arch='x86_64'), dict(execution='native'), dict(dirty=True),
+                       dict(revision='c' * 40), dict(images={}), dict(cli='failed')):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self_hosted.validate_host(json.dumps(dict(host, **change)), 'windows-arm64', self.revision)
+
+    def test_refuse_dirty_or_wrong_revision_before_build(self):
+        for responses in (['c' * 40], [self.revision, ' M tests/native.py']):
+            with patch.object(native, 'run', side_effect=responses), self.assertRaises(ValueError):
+                self_hosted.collect('macos-intel', self.revision)
+
+    @patch.dict(os.environ, {'DOCKER_HOST': '', 'DOCKER_DEFAULT_PLATFORM': ''})
+    @patch.object(native, 'detect_host')
+    @patch.object(native, 'run')
+    @patch.object(subprocess, 'run')
+    def test_wrong_host_or_remote_engine_never_launches_driver(self, launch, run, host):
+        run.side_effect = [self.revision, '']
+        host.return_value = self.report('macos-arm64')
+        with self.assertRaisesRegex(ValueError, 'selected runner'):
+            self_hosted.collect('windows-arm64', self.revision)
+        run.side_effect = [self.revision, '', 'tcp://example.invalid:2376']
+        with self.assertRaisesRegex(ValueError, 'local Docker'):
+            self_hosted.collect('macos-arm64', self.revision)
+        launch.assert_not_called()
+
+    @patch.dict(os.environ, {'DOCKER_HOST': '', 'DOCKER_DEFAULT_PLATFORM': ''})
+    @patch.object(native, 'detect_host')
+    @patch.object(native, 'run')
+    @patch.object(subprocess, 'run')
+    def test_driver_exit_hash_and_final_checkout_are_required(self, launch, run, host):
+        def produce(command, *, env, **kwargs):
+            self.assertNotIn('--host-only', command)
+            if case == 'windows-arm64':
+                self.assertNotIn('--expect', command)
+            else:
+                self.assertEqual(command[-2:], ['--expect', row['asset']])
+            binary = Path(env['CARGO_TARGET_DIR']) / row['target'] / 'release'
+            binary.mkdir(parents=True)
+            name = 'onetool.exe' if case == 'windows-arm64' else 'onetool'
+            (binary / name).write_bytes(b'local build')
+            return subprocess.CompletedProcess(command, code, stdout=json.dumps(row).encode())
+
+        launch.side_effect = produce
+        for case in ('macos-intel', 'macos-arm64', 'windows-arm64'):
+            row = self.report(case)
+            row['sha256'] = hashlib.sha256(b'local build').hexdigest()
+            host.return_value = row
+            start = [self.revision, '', 'unix:///var/run/docker.sock']
+            run.side_effect = start + [self.revision, '']
+            code = 0
+            self.assertEqual(self_hosted.collect(case, self.revision), row)
+            run.side_effect = start + [self.revision, '?? changed']
+            with self.assertRaisesRegex(ValueError, 'clean checkout'):
+                self_hosted.collect(case, self.revision)
+            run.side_effect = start
+            code = 1
+            with self.assertRaises(subprocess.CalledProcessError):
+                self_hosted.collect(case, self.revision)
+            run.side_effect = start
+            code = 0
+            row['sha256'] = 'f' * 64
+            with self.assertRaisesRegex(ValueError, 'binary hash'):
+                self_hosted.collect(case, self.revision)
+
+
+class HostedTests(unittest.TestCase):
+    def test_local_invocation_cannot_write_hosted_evidence(self):
+        with tempfile.TemporaryDirectory() as output:
+            process = subprocess.run(
+                [sys.executable, '-B', str(Path(__file__).with_name('hosted.py')), 'windows-arm64', 'host'],
+                env=dict(os.environ, RUNNER_ENVIRONMENT='self-hosted', RUNNER_TEMP=output),
+                capture_output=True, timeout=15)
+            self.assertEqual(process.returncode, 1)
+            self.assertIn(b'unexpected runner environment', process.stderr)
+            self.assertEqual(process.stdout, b'')
+            self.assertFalse((Path(output) / 'native.json').exists())
+
+    @patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='Windows', RUNNER_ARCH='ARM64')
+    @patch.object(native, 'detect_host')
+    @patch.object(native, 'run')
+    @patch.object(self_hosted, 'run_driver')
+    def test_candidate_not_dispatch_and_no_full_downgrade(self, driver, run, host):
+        candidate = 'db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c'
+        host.return_value = FullReportTests().report('windows-arm64')
+        run.side_effect = ['b' * 40]
+        with self.assertRaisesRegex(ValueError, 'clean checkout'):
+            hosted.collect('windows-arm64', 'host')
+        with patch.object(hosted, 'prepare_engine', side_effect=FileNotFoundError('docker')):
+            run.side_effect = [candidate, '']
+            with self.assertRaises(FileNotFoundError):
+                hosted.collect('windows-arm64', 'full')
+            driver.assert_not_called()
+            run.side_effect = [candidate, '', candidate, '']
+            hosted.collect('windows-arm64', 'host')
+            driver.assert_called_once_with('windows-arm64', candidate, full=False)
+
+    @patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='macOS', RUNNER_ARCH='ARM64')
+    @patch.object(native, 'run')
+    def test_reject_wrong_runner_or_scope_before_checkout(self, run):
+        for case, scope in [('windows-arm64', 'full'), ('macos-intel', 'full'), ('macos-arm64', 'host')]:
+            with self.assertRaises(ValueError):
+                hosted.collect(case, scope)
+        with patch.dict(os.environ, RUNNER_ENVIRONMENT='self-hosted'), self.assertRaises(ValueError):
+            hosted.collect('macos-arm64', 'full')
+        run.assert_not_called()
+
+    @patch.dict(os.environ, DOCKER_HOST='', DOCKER_DEFAULT_PLATFORM='')
+    @patch.object(Path, 'home', return_value=PurePosixPath('/Users/runner'))
+    @patch.object(native, 'run')
+    def test_pull_only_candidate_pins_on_matching_local_engine(self, run, _home):
+        mac = 'unix:///Users/runner/.colima/default/docker.sock'
+        win = 'npipe:////./pipe/docker_engine'
+        for case, socket, platform in [('macos-arm64', mac, 'linux/arm64'),
+                                       ('macos-intel', mac, 'linux/amd64'),
+                                       ('windows-arm64', win, 'linux/arm64')]:
+            for outputs in ([socket, 'windows/amd64'], [mac if socket == win else win],
+                            ['ssh://example.invalid'], ['unix:///unknown.sock']):
+                run.side_effect = outputs
+                with self.assertRaises(ValueError):
+                    hosted.prepare_engine(case)
+            run.reset_mock()
+            run.side_effect = [socket, platform, '', '']
+            hosted.prepare_engine(case)
+            self.assertEqual([call.args for call in run.call_args_list[2:]],
+                             [('docker', 'pull', pin) for pin in native.pinned_images()])
 
 
 if __name__ == '__main__':

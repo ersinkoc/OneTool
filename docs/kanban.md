@@ -24,6 +24,8 @@ Both Linux jobs used Docker 28.0.4 with matching Debian and Rust image architect
 
 **Remaining coverage:** full Docker runs on Intel and Apple Silicon macOS and Windows x64 on the same clean candidate, plus a separate x64 emulation run on Windows 11 ARM64. Hosted host-only jobs do not establish Docker or emulation coverage.
 
+**GitHub-hosted preparation (2026-12-15, not platform evidence):** [Manual follow-up](native-acceptance.md#github-hosted-follow-up-for-db9d966) targets the unchanged `db9d966` candidate. Both Mac rows request full local Docker via Colima/QEMU. The stock Windows 11 Arm image omits Docker; its x64 emulation probe is host-only, not a substitute for the full check. On Windows x64, `python -B tests/test_native.py HostedTests` passed 4/4 (included in `python -B tests/test_native.py` 18/18); actionlint 1.7.12 passed. Not dispatched; no new full reports or change to acceptance status.
+
 **Earlier local evidence** (working tree over af33402, not the clean CI checkout):
 
 - Windows 11 x64 build 26300: `python -B tests/native.py --expect onetool-windows-x86_64.exe` exited 0. Installer passed on PowerShell 7.7.0 and Windows PowerShell 5.1.26100.10068 after explicitly loading the built-in Utility module in the 5.1 test. CLI 3/3 and Docker 3/3 passed (29.10.1 linux/amd64, both images amd64). Binary SHA-256 `71f9b8270cb14bc9174e8cdde19d20bd530b95b10f60632713e30ed1279bbcf9`.
