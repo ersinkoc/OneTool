@@ -2,11 +2,11 @@
 
 [Quick start](../README.md#quick-start) · [Sync and recovery](workspace.md) · [Runtime limits](runtime.md)
 
-Commands apply to v0.0.10. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
+Commands apply to v0.0.11. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
 
 ## Machine output
 
-Source builds support two session-only formats. The choice applies to this invocation, not the saved session. Text remains the default.
+Coding sessions support two machine-readable formats. The choice applies to this invocation, not the saved session. Text remains the default.
 
 ```powershell
 onetool --json --publish verified 'Fix the failing tests' | ConvertFrom-Json
@@ -22,7 +22,7 @@ onetool --resume fixes --jsonl
 
 ## Export a saved task result
 
-In source builds, use `--resume NAME --export-result FORMAT` to write the latest delivered task result to stdout. This reads the saved session under its lock, not the live project. It needs no model call or running Docker service. It never prompts, advances the queue, publishes held edits or acknowledges a pending answer.
+Use `--resume NAME --export-result FORMAT` to write the latest delivered task result to stdout. This reads the saved session under its lock, not the live project. It needs no model call or running Docker service. It never prompts, advances the queue, publishes held edits or acknowledges a pending answer.
 
 ```powershell
 onetool --resume fixes --export-result json > ../fixes.json
@@ -35,7 +35,7 @@ A held result can be exported with later tasks still queued. An active task, pen
 
 ## Exit codes and non-interactive sessions
 
-Source builds accept `--non-interactive` for coding sessions, including `--resume`, with text, `--json` or `--jsonl`. It applies to this invocation only. Supply a prompt, `--file` or unfinished work. In text mode, `--resume NAME --non-interactive --publish POLICY` can also reconsider held edits without another task. The saved mode still limits the policy: `edit` rejects `always` and `verified`. The CLI never enters chat or reads approval from stdin. It rejects `-i`. **This does not disable host writes**: the default `always` policy still applies unless the session uses another policy.
+Use `--non-interactive` for coding sessions, including `--resume`, with text, `--json` or `--jsonl`. It applies to this invocation only. Supply a prompt, `--file` or unfinished work. In text mode, `--resume NAME --non-interactive --publish POLICY` can also reconsider held edits without another task. The saved mode still limits the policy: `edit` rejects `always` and `verified`. The CLI never enters chat or reads approval from stdin. It rejects `-i`. **This does not disable host writes**: the default `always` policy still applies unless the session uses another policy.
 
 | Code | Meaning |
 | --- | --- |
@@ -74,7 +74,7 @@ onetool --resume calc
 
 ## Working modes
 
-In the source build, choose a mode when starting a session, for example `onetool --mode plan 'Refactor the parser'` or `onetool session fix --mode edit 'Fix the failing tests'`.
+Choose a mode when starting a session, for example `onetool --mode plan 'Refactor the parser'` or `onetool session fix --mode edit 'Fix the failing tests'`.
 
 | `--mode` | Behavior |
 | --- | --- |
@@ -191,7 +191,7 @@ These are local controls, not tools for the model. Enter paths with spaces **wit
 
 **Preview only:** `/undo N` shows the reverse of publication N. If that publication added a file, the preview lists it as `removed` and blocks the entire operation rather than deleting it or silently undoing only some edits. For an interrupted restore use `/restore N` instead. After a successful restore, `/redo N` shows the original published changes only if both completed journals, both backups and the saved project agree. Both previews check affected host files under the same restrictions as restore. Neither accepts `apply`, prompts for approval, writes files or contacts the model. There is no redo write command.
 
-In a source build, resume the synchronized session from its original directory. For example, to inspect and restore the project as it was before publication 3, enter one command at a time:
+Resume the synchronized session from its original directory. For example, to inspect and restore the project as it was before publication 3, enter one command at a time:
 
 ```text
 /checkpoints
@@ -266,7 +266,7 @@ Checkpoints, local history, the `/context` byte meter and compaction thresholds 
 
 ## Project memory
 
-In source builds, save a convention or name a built-in check after a task in a synchronized four-tool session. Nothing is learned automatically. At the prompt:
+Save a convention or name a built-in check after a task in a synchronized four-tool session. Nothing is learned automatically. At the prompt:
 
 ```text
 /memory set style Keep public APIs backward compatible.
@@ -299,7 +299,7 @@ The checkpoint retains up to 32 entries per text category (whole lines up to 1,0
 
 ## Session configuration
 
-Source builds accept budget defaults for coding sessions. For each field, the first value wins:
+OneTool accepts budget defaults for coding sessions. For each field, the first value wins:
 
 1. An explicit CLI flag, such as `--tokens 20000`.
 2. `.onetool.json` in the current synchronized project directory, **only with `--project-config`**. Review the file before each use: it can raise or lower user defaults. No parent directories are searched.
@@ -323,7 +323,7 @@ Settings are read once per invocation, not saved in checkpoints. Repeat `--proje
 
 ## Task budgets
 
-Source builds accept optional limits for each coding prompt, including each item in a queue. Flags apply to this invocation only. Repeat them on resume or use [session configuration](#session-configuration). `/budget` prints those limits and the current or last task's recorded spending on stderr without a model call. It works before the first task too.
+OneTool accepts optional limits for each coding prompt, including each item in a queue. Flags apply to this invocation only. Repeat them on resume or use [session configuration](#session-configuration). `/budget` prints those limits and the current or last task's recorded spending on stderr without a model call. It works before the first task too.
 
 ```powershell
 onetool --name parser --task-seconds 300 --tokens 20000 --repairs 1 'Fix the failing parser test'
@@ -340,7 +340,7 @@ A budget pause exits with code `1` before publishing the unfinished task or star
 
 ## Following a task
 
-**Session verbosity (source builds).** Use one of these flags per invocation, including on resume. Neither changes stdout, the saved session format or the publication policy. Both work with `--json` and `--jsonl`.
+**Session verbosity.** Use one of these flags per invocation, including on resume. Neither changes stdout, the saved session format or the publication policy. Both work with `--json` and `--jsonl`.
 
 - `-q`, `--quiet` hides timers, automatic tool previews (even with `--tool-details on`), routine checkpoint notices and detailed success cards. The task outcome, verification results, approvals, errors and recovery instructions remain visible. This is not unattended mode.
 - `-v`, `--verbose` adds serialized model request sizes and check exit codes, durations and available test counts to stderr. It does not enable tool previews in redirected logs.

@@ -11,11 +11,11 @@ OneTool is a terminal coding agent written in Rust. Ask ChatGPT to inspect a pro
 
 > **Before you run:** `onetool` automatically writes eligible changes to the current directory after each answer. Bash runs without approval. The tools run offline, but prompts and tool results go to OpenAI. Start with `--isolated` for an empty workspace without write-back.
 
-## Install v0.0.10
+## Install v0.0.11
 
 You need [eligible ChatGPT access](https://developers.openai.com/siwc/token-sharing-open-source), a local browser and Docker running **Linux containers**. No API key, host Bash for tool execution or Rust toolchain is required for the release.
 
-Download a [release binary and SHA256SUMS](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.10) or review and run the [Windows](install.ps1) or [Unix](install.sh) installer from `main`. It checks the checksum and version, installs to `~/.onetool/bin` and updates your user PATH without administrator rights.
+Download a [release binary and SHA256SUMS](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.11) or review and run the [Windows](install.ps1) or [Unix](install.sh) installer from `main`. It checks the checksum and version, installs to `~/.onetool/bin` and updates your user PATH without administrator rights.
 
 **Windows PowerShell** — use `onetool` immediately in the same window.
 
@@ -29,11 +29,11 @@ irm https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1 | iex
 sh -c 'installer=$(curl -qfsSL https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.sh) && sh -c "$installer"'
 ```
 
-Pinned v0.0.10 installers: [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.0.10/install.ps1) · [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.0.10/install.sh). See [platform requirements, offline installs, source builds and troubleshooting](docs/installation.md)
+Pinned v0.0.11 installers: [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.0.11/install.ps1) · [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.0.11/install.sh). See [platform requirements, offline installs, source builds and troubleshooting](docs/installation.md)
 
 ## Quick start
 
-Check for `onetool 0.0.10`, sign in through your browser and start an isolated session:
+Check for `onetool 0.0.11`, sign in through your browser and start an isolated session:
 
 ```sh
 onetool --version
@@ -99,7 +99,7 @@ Exclude sensitive files with `.onetoolignore` **before** starting. Filters canno
 | [Security and privacy](SECURITY.md) | Data sent to OpenAI, local storage and private reporting |
 | [Contributing](CONTRIBUTING.md) | Development setup, tests and pull requests |
 
-**New in v0.0.10:** Synchronized sessions transfer only new or changed file contents back from Docker. [Interrupted sync](docs/workspace.md#interrupted-publication) now records progress per file. Use [`/storage`](docs/cli.md#session-storage) to inspect local session sizes without deleting anything.
+**New in v0.0.11:** Use [`--mode review`](docs/cli.md#working-modes) for read-only inspection or `--mode edit` for approval before sync. [Export a saved result](docs/cli.md#export-a-saved-task-result) or stream [JSONL events](docs/cli.md#machine-output). With `--non-interactive`, pending approval stops the queue with exit code `3`.
 
 **Session controls:** Review saved decisions with `/context`, find relevant files with `/map`, inspect verification with `/checks` and shorten older history with `/compact`. Use [publication policies](docs/cli.md#publish-policies) to require passing checks or approval before writing edits back. Guarded automatic sync remains the default. Close older processes before upgrading; do not resume restricted sessions with older binaries.
 
