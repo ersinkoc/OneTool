@@ -72,9 +72,13 @@ jobs:
             rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
           }
           cargo fetch --locked
-      - name: Start a local Linux Docker VM (macOS only)
-        if: runner.os == 'macOS'
-        id: vm
+      - name: Stage verified Intel Docker tools
+        if: matrix.case == 'macos-intel'
+        shell: bash
+        timeout-minutes: 12
+        run: python3 -B driver/tests/intel_tools.py
+      - name: Install Apple Silicon Docker tools
+        if: matrix.case == 'macos-arm64'
         shell: bash
         timeout-minutes: 22
         env:
@@ -83,6 +87,19 @@ jobs:
         run: |
           brew install --formula --force-bottle colima docker qemu
           brew list --versions colima docker lima qemu
+      - name: Start a local Linux Docker VM (macOS only)
+        if: runner.os == 'macOS'
+        id: vm
+        shell: bash
+        timeout-minutes: 22
+        run: |
+          if [[ "$CASE" == macos-intel ]]; then
+            colima version
+            docker --version
+            limactl --version
+            qemu-img --version
+            qemu-system-x86_64 --version
+          fi
           # Use a short path outside the home, checkout and Actions command files.
           share=$(mktemp -d /private/tmp/onetool.XXXXXXXX)
           share=$(cd "$share" && pwd -P)

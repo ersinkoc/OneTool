@@ -119,10 +119,35 @@ def failure_stage(output, revision, full):
         if status == 'passed':
             continue
         if (stage != 'docker' or full) and (status == 'failed' or (stage == 'docker' and status == 'unavailable')):
-            if all(row.get(later) == 'not_run' for later in stages[index + 1:]):
-                return stage
+            if not all(row.get(later) == 'not_run' for later in stages[index + 1:]):
+                return 'unknown'
+            if stage == 'cli':
+                # The candidate records each suite only after checking all its results.
+                counts = row.get('tests')
+                if counts == {}:
+                    return 'cli/doctor'
+                if counts == {'doctor': len(native.CLI['doctor'])} and type(counts['doctor']) is int:
+                    return 'cli/prepare'
+                return 'unknown'
+            return stage
         break
     return 'unknown'
+
+
+def installer_stage(stream):
+    # Only the final candidate-generated exception can refine the stage. Never
+    # forward child text (including paths and Actions commands) to the log.
+    limit = 4096
+    size = stream.seek(0, os.SEEK_END)
+    stream.seek(max(0, size - limit))
+    lines = stream.read(limit).splitlines()
+    for shell in ('pwsh', 'powershell.exe'):
+        prefix = (f"Acceptance failed: Command '['{shell}', '-NoProfile', '-NonInteractive', "
+                  "'-File', 'tests/install.ps1', '-Binary', ")
+        if lines and (lines[-1] == f'Acceptance failed: incomplete installer checks: {shell}'.encode()
+                      or lines[-1].startswith(prefix.encode())):
+            return f'installer/{shell}'
+    return 'installer'
 
 
 def run_driver(case, revision, *, full):
@@ -135,13 +160,17 @@ def run_driver(case, revision, *, full):
     # On hosted Macs TMPDIR is visible read-only to the VM; keep the build outside it.
     with tempfile.TemporaryDirectory(dir=os.getenv('RUNNER_TEMP')) as output:
         # Never consume a shared runner's previous build. Keep raw child logs out of Actions.
-        process = subprocess.run(command, env=dict(os.environ, CARGO_TARGET_DIR=output),
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, timeout=3300)
-        if process.returncode:
-            stage = failure_stage(process.stdout, revision, full)
-            print(f'native/v1 failure stage: {stage}', file=sys.stderr)
-            process.check_returncode()
+        with tempfile.TemporaryFile(dir=output) as diagnostic:
+            process = subprocess.run(command, env=dict(os.environ, CARGO_TARGET_DIR=output),
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=diagnostic if case == 'windows-arm64' else subprocess.DEVNULL,
+                                     timeout=3300)
+            if process.returncode:
+                stage = failure_stage(process.stdout, revision, full)
+                if case == 'windows-arm64' and stage == 'installer':
+                    stage = installer_stage(diagnostic)
+                print(f'native/v1 failure stage: {stage}', file=sys.stderr)
+                process.check_returncode()
         validator = validate if full else validate_host
         row = validator(process.stdout.decode('utf-8'), case, revision)
         binary = 'onetool.exe' if case == 'windows-arm64' else 'onetool'

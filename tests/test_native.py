@@ -206,6 +206,61 @@ class FullReportTests(unittest.TestCase):
                 self_hosted.collect(case, self.revision)
 
 
+class IntelToolsTests(unittest.TestCase):
+    def test_bad_last_digest_prevents_all_extraction(self):
+        import intel_tools
+        good = hashlib.sha256(b'verified').hexdigest()
+        pins = {name: (name, good) for name in intel_tools.PACKAGES}
+
+        def download(name, path):
+            path.write_bytes(b'changed' if name == 'qemu' else b'verified')
+
+        with tempfile.TemporaryDirectory() as root, patch.object(intel_tools, 'PACKAGES', pins), \
+                patch.object(intel_tools, 'download', download), patch('tarfile.open') as extract:
+            with self.assertRaisesRegex(ValueError, 'qemu SHA-256 mismatch'):
+                intel_tools.stage(Path(root))
+            extract.assert_not_called()
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_verified_archives_stage_intel_tools_only(self):
+        import intel_tools
+        import tarfile
+
+        def archive(*names):
+            data = io.BytesIO()
+            with tarfile.open(fileobj=data, mode='w:gz') as package:
+                for name in names:
+                    entry = tarfile.TarInfo(name)
+                    entry.size = len(header)
+                    package.addfile(entry, io.BytesIO(header))
+            return data.getvalue()
+
+        header = bytes.fromhex('cffaedfe07000001')
+        payloads = dict(colima=header, docker=archive('docker/docker'), lima=archive('./bin/limactl'),
+                        qemu=archive('bin/qemu-system-x86_64', 'bin/qemu-img'))
+        for binary in (header, bytes.fromhex('cffaedfe0c000001')):
+            payloads['colima'] = binary
+            pins = {k: (k, hashlib.sha256(v).hexdigest()) for k, v in payloads.items()}
+            with tempfile.TemporaryDirectory() as root, patch.object(intel_tools, 'PACKAGES', pins), \
+                    patch.object(intel_tools, 'download', lambda key, path: path.write_bytes(payloads[key])):
+                if binary != header:
+                    with self.assertRaisesRegex(ValueError, 'Intel macOS executable'):
+                        intel_tools.stage(Path(root))
+                else:
+                    tools, lima, qemu = intel_tools.stage(Path(root))
+                    for path in (tools/'docker', tools/'colima', lima/'limactl', qemu/'qemu-system-x86_64', qemu/'qemu-img'):
+                        self.assertEqual(path.read_bytes(), header)
+
+    def test_only_intel_hosted_runner_can_provision(self):
+        import intel_tools
+        with patch.object(intel_tools, 'download') as download, patch('platform.system', return_value='Darwin'):
+            for mode, arch in [('self-hosted', 'X64'), ('github-hosted', 'ARM64')]:
+                with patch.dict(os.environ, RUNNER_ENVIRONMENT=mode, RUNNER_ARCH=arch), \
+                        self.assertRaisesRegex(ValueError, 'hosted Intel Mac'):
+                    intel_tools.main()
+            download.assert_not_called()
+
+
 class HostedTests(unittest.TestCase):
     @patch.object(subprocess, 'run')
     def test_failed_driver_reports_only_a_bounded_stage(self, launch):
@@ -222,6 +277,45 @@ class HostedTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     self_hosted.run_driver(case, hosted.REVISION, full=False)
                 self.assertEqual(log.getvalue(), f'native/v1 failure stage: {stage}\n')
+
+    def test_windows_failure_identifies_cli_suite_without_exposing_logs(self):
+        row = dict(FullReportTests().report('windows-arm64'), revision=hosted.REVISION,
+                   scope='host', docker='not_run', cli='failed')
+        del row['engine'], row['images']
+        for counts, expected in [({}, 'cli/doctor'), ({'doctor': 1}, 'cli/prepare'),
+                                 ({'doctor': True}, 'unknown'), ({'prepare': 2}, 'unknown')]:
+            record = json.dumps(dict(row, tests=counts)).encode()
+            self.assertEqual(self_hosted.failure_stage(record, hosted.REVISION, False), expected)
+
+    def test_windows_installer_diagnostic_does_not_publish_partial_evidence(self):
+        row = dict(FullReportTests().report('windows-arm64'), revision=hosted.REVISION,
+                   scope='host', installer='failed', cli='not_run', docker='not_run', tests={})
+        del row['engine'], row['images']
+
+        def fail(command, **kwargs):
+            stream = kwargs['stderr']
+            if hasattr(stream, 'write'):
+                stream.write(b'private' * 2000 + b'\n' + message)
+            return subprocess.CompletedProcess(command, 1, stdout=json.dumps(row).encode())
+
+        with tempfile.TemporaryDirectory() as output, patch.dict(os.environ, RUNNER_TEMP=output), \
+                patch.object(hosted.evidence, 'check_checkout'), patch.object(hosted.evidence, 'check_host'), \
+                patch.object(native, 'detect_host'), patch.object(subprocess, 'run', side_effect=fail), \
+                patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='Windows', RUNNER_ARCH='ARM64'), \
+                patch.object(sys, 'argv', ['hosted.py', 'windows-arm64', 'host']):
+            for message, stage in [
+                (b"Acceptance failed: Command '['powershell.exe', '-NoProfile', '-NonInteractive', '-File', "
+                 b"'tests/install.ps1', '-Binary', 'private']' returned non-zero exit status 1.\r\n", 'installer/powershell.exe'),
+                (b'Acceptance failed: incomplete installer checks: pwsh\n', 'installer/pwsh'),
+                (b'Acceptance failed: incomplete installer checks: pwsh::private', 'installer'),
+                (b'::error::private', 'installer'),
+            ]:
+                with patch('sys.stderr', new_callable=io.StringIO) as log, patch('sys.stdout', new_callable=io.StringIO) as out:
+                    self.assertEqual(hosted.main(), 1)
+                    self.assertIn(f'native/v1 failure stage: {stage}\n', log.getvalue())
+                    self.assertNotIn('private', log.getvalue())
+                    self.assertEqual(out.getvalue(), '')
+                    self.assertEqual(list(Path(output).iterdir()), [])
 
     def test_local_invocation_cannot_write_hosted_evidence(self):
         with tempfile.TemporaryDirectory() as output:
