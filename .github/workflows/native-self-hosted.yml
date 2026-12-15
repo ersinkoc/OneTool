@@ -1,0 +1,96 @@
+name: Optional native acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Run one full Docker acceptance check
+        type: choice
+        required: true
+        default: disabled
+        options:
+          - disabled
+          - macos-intel
+          - macos-arm64
+          - windows-arm64
+
+permissions:
+  contents: read
+
+# Do not route a job to a private machine until a maintainer has pinned the
+# reviewed main commit and approved the protected environment. See docs/native-acceptance.md.
+concurrency:
+  group: onetool-native-acceptance
+  cancel-in-progress: false
+
+env:
+  CARGO_NET_OFFLINE: 'true'
+  CARGO_BUILD_JOBS: '1'
+  RUSTUP_TOOLCHAIN: '1.99.1'
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require opt-in for this exact protected main commit
+        shell: bash
+        env:
+          ALLOWED: >-
+            ${{ github.event_name == 'workflow_dispatch' && !github.event.repository.fork &&
+                github.repository == 'ersinkoc/OneTool' && github.ref == 'refs/heads/main' &&
+                github.ref_protected && vars.ONETOOL_NATIVE_SHA == github.sha &&
+                (inputs.target == 'macos-intel' || inputs.target == 'macos-arm64' || inputs.target == 'windows-arm64') }}
+        run: |
+          if [[ "$ALLOWED" != true ]]; then
+            echo 'Not enabled for this target and revision. See docs/native-acceptance.md.' >&2
+            exit 1
+          fi
+
+  macos-intel:
+    needs: preflight
+    if: vars.ONETOOL_NATIVE_SHA == github.sha && inputs.target == 'macos-intel'
+    environment: native-acceptance
+    runs-on:
+      group: onetool-native
+      labels: [self-hosted, macOS, X64, onetool-docker]
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -B tests/self_hosted.py macos-intel
+
+  macos-arm64:
+    needs: preflight
+    if: vars.ONETOOL_NATIVE_SHA == github.sha && inputs.target == 'macos-arm64'
+    environment: native-acceptance
+    runs-on:
+      group: onetool-native
+      labels: [self-hosted, macOS, ARM64, onetool-docker]
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -B tests/self_hosted.py macos-arm64
+
+  windows-arm64:
+    needs: preflight
+    if: vars.ONETOOL_NATIVE_SHA == github.sha && inputs.target == 'windows-arm64'
+    environment: native-acceptance
+    runs-on:
+      group: onetool-native
+      labels: [self-hosted, Windows, ARM64, onetool-docker]
+    timeout-minutes: 65
+    env:
+      RUSTUP_TOOLCHAIN: '1.99.1-x86_64-pc-windows-msvc'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - shell: pwsh
+        run: python -B tests/self_hosted.py windows-arm64

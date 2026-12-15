@@ -22,7 +22,15 @@
 
 Both Linux jobs used Docker 28.0.4 with matching Debian and Rust image architectures. [Workspace checks](https://github.com/ersinkoc/OneTool/actions/runs/49616464532/job/152799669989) passed formatting, Clippy and 241 Rust tests (238 binary + 3 integration, 0 failed or ignored). Do not add repeated platform checks to this total. These hashes identify CI builds, not published binaries.
 
-**Remaining coverage:** full Docker runs on Intel and Apple Silicon macOS and Windows x64 on the same clean candidate, plus a separate x64 emulation run on Windows 11 ARM64. Hosted host-only jobs do not establish Docker or emulation coverage.
+**Local Windows x64:** [clean db9d966 evidence](https://github.com/ersinkoc/OneTool/commit/9506c69731b9820906f8eca30fac06b7e11af24c) covers both installer shells, CLI 3/3 and Docker 3/3 on Windows 11 with Linux amd64 containers, separately from hosted CI.
+
+**Report review (2026-12-15) — 0/3 outstanding full reports accepted.** The only Actions run for `db9d966` was 49616464532 (five `native/v1` log records, no artifacts). Both Mac records matched the full commit SHA, clean checkout and recorded binary hashes. Both ran natively on Darwin 24.6.0 (`x86_64-apple-darwin` and `aarch64-apple-darwin`) with `scope: host`, `docker: not_run` and CLI 3/3 each. The Windows job reported `host_arch: x86_64` and `execution: native`, not Arm emulation. No separate full reports were available in the workspace. These are evidence gaps, not failed Docker tests.
+
+**Remaining coverage:** full Docker runs on Intel and Apple Silicon macOS and a separate x64 emulation run on Windows 11 ARM64. Require the same clean revision and a successful exit for each full report. The [optional self-hosted jobs](native-acceptance.md#optional-self-hosted-acceptance) and synthetic report tests do not count as hardware evidence.
+
+**Readiness check (2026-12-15):** `main` at `70807a8` was unprotected. The public, personally owned repository had no registered runners, `native-acceptance` environment, `ONETOOL_NATIVE_SHA` pin or deployed manual workflow. The draft's restricted group cannot be provisioned by this personal repository alone. Use [local runs at the original SHA](native-acceptance.md#finish-the-db9d966-matrix-locally). `python -B tests/test_native.py` passed 12/12 locally on Windows x64; no new target results.
+
+**GitHub-hosted preparation (2026-12-15, not platform evidence):** [Manual follow-up](native-acceptance.md#github-hosted-follow-up-for-db9d966) targets the unchanged `db9d966` candidate. Both Mac rows request full local Docker via Colima/QEMU. The stock Windows 11 Arm image omits Docker; its x64 emulation probe is host-only, not a substitute for the full check. On Windows x64, `python -B tests/test_native.py HostedTests` passed 4/4 (included in `python -B tests/test_native.py` 18/18); actionlint 1.7.12 passed. Not dispatched; no new full reports or change to acceptance status.
 
 **Earlier local evidence** (working tree over af33402, not the clean CI checkout):
 

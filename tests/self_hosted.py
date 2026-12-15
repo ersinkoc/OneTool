@@ -1,0 +1,142 @@
+"""Run and validate one full native/v1 report on a dedicated acceptance runner."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import native
+
+
+TARGETS = {
+    'macos-intel': native.platform_row('Darwin', 'x86_64', 'x86_64-apple-darwin'),
+    'macos-arm64': native.platform_row('Darwin', 'arm64', 'aarch64-apple-darwin'),
+    'windows-arm64': native.platform_row('Windows', 'ARM64', 'x86_64-pc-windows-msvc'),
+}
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError('duplicate report field')
+    return fields
+
+
+def check_host(row, case):
+    if case not in TARGETS or any(row.get(k) != v for k, v in TARGETS[case].items()):
+        raise ValueError('host, binary or execution mode does not match the selected runner')
+    if row.get('wsl') is not False or not re.fullmatch(
+            r'rustc 1\.99\.1 \([0-9a-f]+ [0-9]{4}-[0-9]{2}-[0-9]{2}\)', str(row.get('rust'))):
+        raise ValueError('expected native host and pinned Rust toolchain')
+    release = row.get('os_release')
+    if not isinstance(release, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', release):
+        raise ValueError('missing or invalid OS release')
+    if case == 'windows-arm64' and (not release.startswith('10.0.') or int(release.split('.')[2]) < 22000):
+        raise ValueError('expected Windows 11 on Arm')
+
+
+def _validate_result(text, case, revision, *, full):
+    if len(text) > 8192 or len(text.splitlines()) != 1:
+        raise ValueError('expected one bounded JSON record')
+    row = json.loads(text, object_pairs_hook=unique_fields)
+    if not isinstance(row, dict) or not re.fullmatch('[0-9a-f]{40}', revision):
+        raise ValueError('invalid report or expected revision')
+    check_host(row, case)
+    expected = dict(TARGETS[case], fixture='native/v1', revision=revision,
+                    build='passed', installer='passed', cli='passed',
+                    scope='full' if full else 'host', docker='passed' if full else 'not_run')
+    other = {'dirty', 'wsl', 'os_release', 'rust', 'sha256', 'tests'}
+    if full:
+        other.update(('engine', 'images'))
+    if (row.keys() != expected.keys() | other or row['dirty'] is not False
+            or any(row[key] != value for key, value in expected.items())):
+        raise ValueError('expected clean results for the requested scope and commit')
+    if not isinstance(row['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', row['sha256']):
+        raise ValueError('invalid binary digest')
+    counts = {suite: len(names) for suite, names in native.CLI.items()}
+    if full:
+        counts['docker'] = len(native.DOCKER)
+    if row['tests'] != counts or any(type(n) is not int for n in row['tests'].values()):
+        raise ValueError('missing or inconsistent test counts')
+    return row
+
+
+def validate_host(text, case, revision):
+    return _validate_result(text, case, revision, full=False)
+
+
+def validate(text, case, revision):
+    row = _validate_result(text, case, revision, full=True)
+    platform = 'linux/amd64' if row['host_arch'] == 'x86_64' else 'linux/arm64'
+    if (not isinstance(row['engine'], str)
+            or not re.fullmatch(platform + r' [0-9]+\.[0-9]+\.[0-9]+[-+.a-zA-Z0-9]*', row['engine'])
+            or row['images'] != dict.fromkeys(native.pinned_images(), platform)):
+        raise ValueError('unexpected Docker engine or image pins/platforms')
+    return row
+
+
+def check_checkout(revision):
+    if (not re.fullmatch('[0-9a-f]{40}', revision) or native.run('git', 'rev-parse', 'HEAD') != revision
+            or native.run('git', 'status', '--porcelain', '--untracked-files=all')):
+        raise ValueError('expected clean checkout at the dispatched SHA')
+
+
+def check_engine():
+    if os.getenv('DOCKER_HOST') or os.getenv('DOCKER_DEFAULT_PLATFORM'):
+        raise ValueError('use a local Docker context without host or platform overrides')
+    endpoint = native.run('docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}')
+    if not (endpoint.startswith('unix:///') or re.fullmatch(r'npipe:////[.]/pipe/[a-zA-Z0-9_-]+', endpoint)):
+        raise ValueError('local Docker engine required')
+    return endpoint
+
+
+def collect(case, revision):
+    check_checkout(revision)
+    check_host(native.detect_host(), case)
+    check_engine()
+    return run_driver(case, revision, full=True)
+
+
+def run_driver(case, revision, *, full):
+    command = [sys.executable, '-B', 'tests/native.py']
+    if not full:
+        command.append('--host-only')
+    # --expect deliberately excludes emulation. Windows Arm is checked above and in the report.
+    if case != 'windows-arm64':
+        command.extend(['--expect', TARGETS[case]['asset']])
+    # On hosted Macs TMPDIR is visible read-only to the VM; keep the build outside it.
+    with tempfile.TemporaryDirectory(dir=os.getenv('RUNNER_TEMP')) as output:
+        # Never consume a shared runner's previous build. Keep raw child logs out of Actions.
+        process = subprocess.run(command, env=dict(os.environ, CARGO_TARGET_DIR=output),
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, timeout=3300)
+        process.check_returncode()
+        validator = validate if full else validate_host
+        row = validator(process.stdout.decode('utf-8'), case, revision)
+        binary = 'onetool.exe' if case == 'windows-arm64' else 'onetool'
+        path = Path(output) / row['target'] / 'release' / binary
+        if hashlib.sha256(path.read_bytes()).hexdigest() != row['sha256']:
+            raise ValueError('binary hash does not match the acceptance report')
+    check_checkout(revision)
+    return row
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('case', choices=TARGETS)
+    args = parser.parse_args()
+    try:
+        row = collect(args.case, os.environ.get('GITHUB_SHA', ''))
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        print(f'Full acceptance failed: {error}', file=sys.stderr)
+        return 1
+    print(json.dumps(row, sort_keys=True))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
