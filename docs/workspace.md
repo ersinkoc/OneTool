@@ -26,6 +26,12 @@ OneTool skips dotfiles and hidden directories (including `.git` and `.env`), sym
 
 **Rust projects:** Inside the coding sandbox, `cargo init` and `cargo new` default to `--vcs none`. This keeps Cargo from generating a `.gitignore` that would block synchronization. Manage Git in your local project.
 
+## Project capacity
+
+Both limits apply **after filtering**. The [medium and large project benchmarks](benchmarks.md) cover a one-byte edit, checkpoint, fresh Docker restore and guarded write at 1,024 files / 2 MiB and 4,096 files / 8 MiB. At the limit, an additional eligible file or byte can prevent a new snapshot. Leave room for generated sources. The scanner also bounds traversed entries (32,768), path depth (64 components) and path length (1,024 UTF-8 bytes); long names can exhaust the separate transfer budget.
+
+A 16,384-file / 32 MiB or 65,536-file / 128 MiB eligible project is **not supported**. Start in a smaller, self-contained subtree or exclude whole unrelated directories. Do not exclude required tests or dependencies just to fit. `onetool doctor` checks the current filtered tree without executing the project. A successful scan does not guarantee a build fits the sandbox or a long session fits the 32 MiB checkpoint limit.
+
 ## Reviewing test changes
 
 In the development build, `/changes`, `/diff [PATH]` and the interactive publication preview show `TEST REVIEW` before the file list. Check the named files even if verification passed: replacing an equality check with `self.assertTrue(True)` can still produce a passing run. `/changes` lists paths and reasons without printing test code; `/diff PATH` can show private text.

@@ -2,9 +2,18 @@
 
 | Ready | In progress (limit 1) | Done |
 | --- | --- | --- |
-| — | — | OT-Core-03 · [Reproducible Development Profiles](runtime.md#reproducible-development-profiles) |
+| — | — | OT-Core-04 · [Medium and Large Project Benchmarks](benchmarks.md) |
+| | | OT-Core-03 · [Reproducible Development Profiles](runtime.md#reproducible-development-profiles) |
 | | | OT-Core-02 · [Preserved Regression Runs](cli.md#preserved-regressions) |
 | | | OT-Core-01 · [Test-change warnings](workspace.md#reviewing-test-changes) |
+
+## OT-Core-04 · Medium and Large Project Benchmarks
+
+**Verified in source.** Windows 11 x64, Rust 1.99.1, PowerShell 7.7.0 (process-local Cargo and rustc aliases), offline Docker 29.10.1 linux/amd64. [Method, baseline variance and budgets](benchmarks.md). No runtime limit changes, live model calls or native Linux/macOS host measurements.
+
+- `cargo test --locked --bin onetool -j 1 -- session::tests::phases::scale:: --test-threads=1 --nocapture`: 4 passed, including rejection of both [experimental trees](../src/session/tests/phases/scale.rs) and independent file and byte overflow cases. `./tests/scale.tests.ps1` and `./tests/compare-timing.tests.ps1` passed.
+- `./tests/quality.ps1 -Suite scale -Samples 5`: 48/48 baseline attempts across four batches. After freezing limits, 12/12 separate attempts passed; `./tests/check-scale.ps1 -Report $path` reported no overruns. Medium / large holdout warm medians: 5.045 / 10.599 s. Maxima (bytes): host 26,320,896 / 70,098,944; container 19,116,032 / 38,658,048; retained 8,507,655 / 34,017,543; written 14,186,097 / 56,702,577. Five warm holdout samples per case do not support p95.
+- `cargo fmt --all -- --check`, `cargo clippy --locked --workspace --all-targets --all-features -j 1 -- -D warnings`, `cargo build --locked` passed. `cargo test --locked --workspace --all-targets --all-features -j 1 -- --test-threads=1`: 235 binary + 3 integration tests passed, 0 failed or ignored. Includes the four focused tests.
 
 ## OT-Core-03 · Reproducible Development Profiles
 

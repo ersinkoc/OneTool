@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [ValidateRange(5, 30)][int]$Samples = 5,
-    [ValidateSet('quality', 'timing')][string]$Suite = 'quality'
+    [ValidateSet('quality', 'timing', 'scale')][string]$Suite = 'quality'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,7 +49,10 @@ $artifacts = cargo test --locked -j 1 --bin onetool --no-run --message-format=js
     ConvertFrom-Json | Where-Object { $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'onetool' -and $_.executable }
 $exe = $artifacts.executable
 if (!$exe -or @($exe).Count -ne 1) { throw 'Expected one OneTool test executable' }
-if ($Suite -eq 'timing') {
+if ($Suite -eq 'scale') {
+    . (Join-Path $PSScriptRoot 'scale.ps1')
+    $metric = 'total_ns'
+} elseif ($Suite -eq 'timing') {
     $metric = 'scenario_ms'
     $cases = [ordered]@{
         inspect = 'workflow::inspection_rejects_writes_and_plan_survives_reload'
@@ -76,18 +79,38 @@ $environment = [ordered]@{
     rust = (rustc -V); docker = (docker version --format '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}')
     cache = 'local image; fresh projects and containers; round 0 excluded from warm summary'
 }
-if ($Suite -eq 'timing') {
+if ($Suite -in 'timing','scale') {
     # Separate independent batches, and bind comparisons to the same test driver
     # and scripted workloads without including application code in that identity.
     $environment.run_id = [guid]::NewGuid().ToString()
     $environment.engine_limits = docker info --format '{{.NCPU}}/{{.MemTotal}}'
     $environment.pwsh = $PSVersionTable.PSVersion.ToString()
     $drivers = $PSCommandPath, 'src/acceptance.rs', 'src/acceptance/turns.rs', 'src/acceptance/workflow.rs'
+    if ($Suite -eq 'scale') {
+        $environment.model = 'none'
+        $drivers = $PSCommandPath, 'tests/scale.ps1', 'src/session/tests/phases/scale.rs',
+            'src/session/tests/phases.rs', 'src/shell/tests/phases.rs'
+        $environment.dirty = $environment.dirty -or [bool](git status --porcelain -- tests/scale.ps1)
+    }
     $hashes = (Get-FileHash -LiteralPath $drivers -Algorithm SHA256).Hash -join ':'
     $environment.workload_sha256 = [Convert]::ToHexString(
         [Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($hashes)))
 }
 $environment | ConvertTo-Json -Compress
+if ($Suite -eq 'scale') {
+    $rows = @()
+    foreach ($round in 0..$Samples) {
+        foreach ($task in 'medium','large') {
+            $row = [ordered]@{kind='attempt'; round=$round; task=$task} + (Invoke-ScaleProbe $exe $task)
+            $rows += [pscustomobject]$row
+            $row | ConvertTo-Json -Depth 4 -Compress
+        }
+    }
+    $results = @(Get-ScaleSummary $rows $Samples)
+    [ordered]@{kind='scale_summary'; attempts=$rows.Count; scenarios=$results} | ConvertTo-Json -Depth 6 -Compress
+    if ($results.complete -contains $false) { throw 'Incomplete scale run; check test results and peak memory availability.' }
+    return
+}
 
 $warm = @()
 $failed = $false

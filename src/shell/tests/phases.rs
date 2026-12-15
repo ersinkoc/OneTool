@@ -17,7 +17,71 @@ pub(crate) struct MeasuredEdit {
     pub transfer_bytes: usize,
 }
 
+pub(crate) struct ScaleEdit {
+    pub output: String,
+    pub request_bytes: usize,
+    pub response_bytes: usize,
+    pub snapshot_ns: u128,
+}
+
 impl Shell {
+    // The full-capture control below deliberately does not use digest reuse.
+    // Here measure the synchronized second pass, including listing both ways.
+    pub(crate) async fn apply_scale_edit(
+        &mut self,
+        command: &str,
+        project: &mut Project,
+        workspace: &Workspace,
+    ) -> Result<ScaleEdit> {
+        let result = self.execute(command, 30).await?;
+        ensure!(result.success, "scale edit failed");
+        let start = Instant::now();
+        let query = serde_json::to_vec("list")?;
+        let query_bytes = query.len();
+        let listing = self.transfer(SAVE, query).await?;
+        let paths = workspace.select_paths(serde_json::from_slice(&listing)?)?;
+        ensure!(project.matches_selection(&paths));
+        let transfer = project.transfer_for(paths)?;
+        let request = transfer.request()?;
+        let request_bytes = query_bytes + request.len();
+        let data = self.transfer(SAVE, request).await?;
+        *project = transfer.finish(&data)?;
+        Ok(ScaleEdit {
+            snapshot_ns: start.elapsed().as_nanos(),
+            output: result.output,
+            request_bytes,
+            response_bytes: listing.len() + data.len(),
+        })
+    }
+
+    // Older kernels do not expose memory.peak. Never substitute a point
+    // sample or the configured maximum for an observed high-water mark.
+    pub(crate) async fn scale_peak(&mut self) -> Result<Option<u64>> {
+        let probe = self
+            .execute_output(
+                r#"
+            cd /sys/fs/cgroup || exit 1
+            if test -r memory.peak; then
+                test "$(cat memory.max)" = 1073741824 || exit 1
+                read -r quota period < cpu.max && test "$quota" = "$period" || exit 1
+                cat memory.peak
+            fi
+        "#,
+                30,
+            )
+            .await?;
+        ensure!(
+            probe.status.success() && !probe.truncated,
+            "invalid cgroup budget"
+        );
+        if probe.stdout.is_empty() {
+            return Ok(None);
+        }
+        let peak = probe.stdout.trim().parse()?;
+        ensure!((1..=1073741824).contains(&peak));
+        Ok(Some(peak))
+    }
+
     // Use the normal coding container and bounded transports. The session test
     // independently checks this split against the ordinary snapshot path.
     pub(crate) async fn measure_edit(

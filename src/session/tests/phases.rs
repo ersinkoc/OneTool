@@ -8,6 +8,7 @@ use serde::{Serialize, Serializer};
 use serde_json::json;
 use std::{cell::Cell, fs, time::Instant};
 
+mod scale;
 mod storage;
 
 struct TimedCheckpoint<'a> {

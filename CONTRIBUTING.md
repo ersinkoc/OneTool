@@ -38,6 +38,8 @@ Run `cargo test --locked -j 1 acceptance::turns:: -- --test-threads=1 --nocaptur
 
 Run `cargo test --locked -j 1 acceptance::coding_workflow -- --test-threads=1` for the coding workflow alone. This runs the CLI in fresh test processes with temporary account and project directories, a loopback model catalog and Responses stream, and real offline Linux Docker containers. The fixture deliberately interrupts the stream after a failing Rust test, resumes, repairs and retests the project, and checks synchronization and conflict recovery. No ChatGPT login is needed. The fixture transport is compiled only for tests.
 
+See [project capacity benchmarks](docs/benchmarks.md) for the account-free `-Suite scale` workflow, resource budgets and rejection tests. The largest rejection case creates 65,536 temporary files; allow space for filesystem allocation beyond the 128 MiB payload.
+
 ### Installers
 
 Test installer changes with the matching native release binary: `sh tests/install.sh PATH_TO_BINARY` or `./tests/install.ps1 -Binary PATH_TO_BINARY`. The [Unix](tests/install.sh) and [Windows](tests/install.ps1) tests exercise the exact README install commands. A Rust test also compares the first JSON block and the quoted `run` instructions in the [model contract](README.md#model-contract) to the model request.
