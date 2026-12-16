@@ -9,6 +9,7 @@ $installer = Join-Path $PSScriptRoot '..\install.ps1'
 $root = Join-Path $PSScriptRoot ('..\.temp_files\install-' + [guid]::NewGuid().ToString('N'))
 $dir = [IO.Path]::GetFullPath((Join-Path $root ('test path ' + [char]0x03a9)))
 $exe = Join-Path $dir 'onetool.exe'
+$check = @{ phase = 'setup' }
 $beforePath = $env:Path
 try {
     [void](New-Item -ItemType Directory -Path $root -Force)
@@ -25,6 +26,7 @@ try {
     $install = [scriptblock]::Create($source)
     $store = @{ Path = 'C:\Existing' }
 
+    $check.phase = 'quick-start'
     # Exercise the documented pipeline with a temporary home and local downloads.
     & {
         $url = 'https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1'
@@ -61,6 +63,7 @@ try {
     }
     $env:Path = $beforePath
     $store.Path = 'C:\Existing'
+    $check.phase = 'preflight'
     $help = & $install -Help | Out-String
     if ($help -notmatch 'PATH' -or $help -notmatch 'ReleaseDir') { throw 'Incomplete help' }
     if ($store.Path -cne 'C:\Existing' -or $env:Path -cne $beforePath) { throw 'Help changed PATH' }
@@ -83,6 +86,10 @@ try {
 $result = & $stage --version
 $fixture.launches++
 $fixture.handle = [IO.File]::OpenRead($stage)
+if ($case -eq 'changed') {
+    # This additional reader permits rename/delete but not in-place writes.
+    $fixture.reader = [IO.File]::Open($stage, 'Open', 'Read', ([IO.FileShare]::Read -bor [IO.FileShare]::Delete))
+}
 '@))
         function Start-Sleep([int]$Milliseconds) {
             $fixture.pauses++
@@ -90,7 +97,16 @@ $fixture.handle = [IO.File]::OpenRead($stage)
             if ($fixture.handle) {
                 $fixture.handle.Dispose()
                 $fixture.handle = $null
-                if ($case -eq 'changed') { [IO.File]::WriteAllText($stage, 'changed') }
+                if ($case -eq 'changed') {
+                    # Swap a sibling into the verified path. Never truncate the
+                    # executable that Windows may still have mapped after launch.
+                    $check.phase = 'lock-swap'
+                    $swap = Join-Path $dest 'different.tmp'
+                    [IO.File]::WriteAllText($swap, 'changed')
+                    [IO.File]::Replace($swap, $stage, [System.Management.Automation.Language.NullString]::Value)
+                    if ([IO.File]::ReadAllText($stage) -cne 'changed') { throw 'Fixture swap failed' }
+                    $check.phase = 'lock-changed'
+                }
                 if ($case -eq 'appeared') { [IO.File]::WriteAllText($file, 'other') }
             } else {
                 # Allow genuine OS contention after the test lock is gone.
@@ -98,6 +114,7 @@ $fixture.handle = [IO.File]::OpenRead($stage)
             }
         }
         foreach ($case in 'first', 'replace', 'changed', 'appeared', 'permanent') {
+            $check.phase = "lock-$case"
             $fixture = @{ handle = $null; pauses = 0; launches = 0 }
             $dest = Join-Path $root "lock $case"
             $file = Join-Path $dest 'onetool.exe'
@@ -131,17 +148,20 @@ $fixture.handle = [IO.File]::OpenRead($stage)
                 }
             } finally {
                 if ($fixture.handle) { $fixture.handle.Dispose() }
+                if ($fixture.reader) { $fixture.reader.Dispose() }
                 $env:Path = $beforePath
                 $store.Path = 'C:\Existing'
             }
         }
     }
+    $check.phase = 'install'
     $message = & $install -InstallDir $dir -ReleaseDir $root | Out-String
     if (!$message.Contains($exe) -or $message -notmatch 'onetool login') { throw 'Missing next command' }
     if ($store.Path -cne "$dir;C:\Existing" -or $env:Path -cne "$dir;$beforePath") { throw 'Incorrect PATH' }
     if ((Get-Command onetool.exe).Source -ne $exe) { throw 'Not discoverable' }
     $version = & onetool.exe --version
     if ($LASTEXITCODE -ne 0 -or $version -ne 'onetool 0.0.11') { throw 'Incorrect release version' }
+    $check.phase = 'reinstall'
     # A previous installation wins unless we move (not just find) the new entry.
     $old = Join-Path $root 'old'
     [void][IO.Directory]::CreateDirectory($old)
@@ -165,6 +185,7 @@ $fixture.handle = [IO.File]::OpenRead($stage)
 
     $store.Path = ''
     $env:Path = $beforePath
+    $check.phase = 'path-denied'
     $blocked = [scriptblock]::Create($source.Replace('$store.Path = $updated', "throw 'PATH write denied'"))
     $messages = @()
     try {
@@ -174,6 +195,7 @@ $fixture.handle = [IO.File]::OpenRead($stage)
         if ($_.Exception.Message -notlike '*PATH write denied*') { throw }
     }
     if ($messages -match 'Installed|Next:' -or $env:Path -cne $beforePath) { throw 'False success on PATH failure' }
+    $check.phase = 'checksum'
     $before = (Get-FileHash -LiteralPath $exe).Hash
     $env:Path = $beforePath
     $store.Path = ''
@@ -187,8 +209,24 @@ $fixture.handle = [IO.File]::OpenRead($stage)
     if ($store.Path -or $env:Path -cne $beforePath) { throw 'Failed installation changed PATH' }
     if ((Get-FileHash -LiteralPath $exe).Hash -ne $before) { throw 'Original file changed' }
     if (@(Get-ChildItem -LiteralPath $dir -Force).Count -ne 1) { throw 'Staging file left behind' }
-    Write-Output 'Windows installer checks passed.'
+} catch {
+    $check.failure = $_
 } finally {
     $env:Path = $beforePath
-    if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+    try {
+        if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+    } catch {
+        if (!$check.failure) {
+            $check.phase = 'cleanup'
+            $check.failure = $_
+        } else {
+            Write-Warning 'Installer fixture cleanup also failed.'
+        }
+    }
 }
+if ($check.failure) {
+    # The hosted driver only forwards known phases, never paths or raw errors.
+    [Console]::Error.WriteLine("ONETOOL_INSTALL_PHASE=$($check.phase)")
+    throw $check.failure
+}
+Write-Output 'Windows installer checks passed.'

@@ -156,6 +156,14 @@ def installer_stage(stream):
         stage = f'installer/{shell}'
         if b'timed out after' in error:
             return stage + '/timeout'
+        # Only a single, exact phase from the failing fixture can label the
+        # diagnostic. Older candidates have no marker. Never echo free text.
+        prefix = b'ONETOOL_INSTALL_PHASE='
+        markers = [line[len(prefix):] for line in lines if line.startswith(prefix)]
+        if len(markers) == 1 and re.fullmatch(
+                rb'setup|quick-start|preflight|install|reinstall|path-denied|checksum|cleanup|'
+                rb'lock-(?:first|replace|changed|appeared|permanent|swap)', markers[0]):
+            stage += '/' + markers[0].decode('ascii')
         detail = re.sub(rb'\x1b\[[0-9;]*m', b'', b' '.join(lines))
         for pattern, reason in (
             (rb'PSSecurityException|running scripts is disabled', 'policy'),

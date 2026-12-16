@@ -306,6 +306,23 @@ class HostedTests(unittest.TestCase):
                     stream = io.BytesIO(detail + f'\r\nAcceptance failed: {error}\r\n'.encode())
                     self.assertEqual(self_hosted.installer_stage(stream), f'installer/{shell}{suffix}')
 
+    def test_windows_lock_diagnostics_distinguish_installer_and_fixture(self):
+        for shell in ('pwsh', 'powershell.exe'):
+            args = (shell, '-NoProfile', '-NonInteractive', '-File', 'tests/install.ps1',
+                    '-Binary', Path('private path/onetool-windows-x86_64.exe'))
+            end = f'Acceptance failed: {subprocess.CalledProcessError(1, args)}\r\n'.encode()
+            for phase in ('quick-start', 'reinstall', 'lock-changed', 'lock-permanent', 'cleanup'):
+                with self.subTest(phase=phase, shell=shell):
+                    log = (f'ONETOOL_INSTALL_PHASE={phase}\r\n'
+                           'private file used by another process\r\n').encode()
+                    self.assertEqual(self_hosted.installer_stage(io.BytesIO(log + end)),
+                                     f'installer/{shell}/{phase}/file-lock')
+            for bad in (b'ONETOOL_INSTALL_PHASE=lock-changed::private',
+                        b'ONETOOL_INSTALL_PHASE=not-a-case',
+                        b'ONETOOL_INSTALL_PHASE=quick-start\nONETOOL_INSTALL_PHASE=lock-first'):
+                log = bad + b'\nsharing violation\n' + end
+                self.assertEqual(self_hosted.installer_stage(io.BytesIO(log)), f'installer/{shell}/file-lock')
+
     def test_windows_installer_diagnostic_does_not_publish_partial_evidence(self):
         row = dict(FullReportTests().report('windows-arm64'), revision=hosted.REVISION,
                    scope='host', installer='failed', cli='not_run', docker='not_run', tests={})
@@ -325,6 +342,10 @@ class HostedTests(unittest.TestCase):
             for message, stage in [
                 (b"Acceptance failed: Command '['powershell.exe', '-NoProfile', '-NonInteractive', '-File', "
                  b"'tests/install.ps1', '-Binary', 'private']' returned non-zero exit status 1.\r\n", 'installer/powershell.exe'),
+                (b'ONETOOL_INSTALL_PHASE=lock-swap\nprivate sharing violation\n'
+                 b"Acceptance failed: Command '('pwsh', '-NoProfile', '-NonInteractive', '-File', "
+                 b"'tests/install.ps1', '-Binary', 'private')' returned non-zero exit status 1.\r\n",
+                 'installer/pwsh/lock-swap/file-lock'),
                 (b'Acceptance failed: incomplete installer checks: pwsh\n', 'installer/pwsh'),
                 (b'Acceptance failed: incomplete installer checks: pwsh::private', 'installer'),
                 (b'::error::private', 'installer'),
