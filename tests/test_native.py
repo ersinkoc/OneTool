@@ -323,6 +323,23 @@ class HostedTests(unittest.TestCase):
                 log = bad + b'\nsharing violation\n' + end
                 self.assertEqual(self_hosted.installer_stage(io.BytesIO(log)), f'installer/{shell}/file-lock')
 
+    def test_changed_lock_reports_only_known_assertions(self):
+        for shell in ('pwsh', 'powershell.exe'):
+            args = (shell, '-NoProfile', '-NonInteractive', '-File', 'tests/install.ps1',
+                    '-Binary', Path('private path/onetool-windows-x86_64.exe'))
+            end = f'Acceptance failed: {subprocess.CalledProcessError(1, args)}\r\n'.encode()
+            for reason in ('launch', 'retry', 'swap', 'reader', 'accepted', 'output', 'user-path',
+                           'process-path', 'destination', 'rejection', 'residue'):
+                marker = f'ONETOOL_INSTALL_PHASE=lock-changed-{reason}\r\n'.encode()
+                with self.subTest(reason=reason, shell=shell):
+                    stream = io.BytesIO(marker + b'private detail\r\n' + end)
+                    self.assertEqual(self_hosted.installer_stage(stream),
+                                     f'installer/{shell}/lock-changed-{reason}')
+            for invalid in (b'lock-changed-unknown', b'lock-changed-residue::private',
+                            b'lock-changed-reader\r\nONETOOL_INSTALL_PHASE=lock-changed-swap'):
+                stream = io.BytesIO(b'ONETOOL_INSTALL_PHASE=' + invalid + b'\r\n' + end)
+                self.assertEqual(self_hosted.installer_stage(stream), f'installer/{shell}')
+
     def test_windows_installer_diagnostic_does_not_publish_partial_evidence(self):
         row = dict(FullReportTests().report('windows-arm64'), revision=hosted.REVISION,
                    scope='host', installer='failed', cli='not_run', docker='not_run', tests={})

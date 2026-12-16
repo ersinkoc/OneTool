@@ -162,7 +162,9 @@ def installer_stage(stream):
         markers = [line[len(prefix):] for line in lines if line.startswith(prefix)]
         if len(markers) == 1 and re.fullmatch(
                 rb'setup|quick-start|preflight|install|reinstall|path-denied|checksum|cleanup|'
-                rb'lock-(?:first|replace|changed|appeared|permanent|swap)', markers[0]):
+                rb'lock-(?:first|replace|changed|appeared|permanent|swap)|'
+                rb'lock-changed-(?:launch|retry|swap|reader|accepted|output|user-path|process-path|'
+                rb'destination|rejection|residue)', markers[0]):
             stage += '/' + markers[0].decode('ascii')
         detail = re.sub(rb'\x1b\[[0-9;]*m', b'', b' '.join(lines))
         for pattern, reason in (

@@ -105,6 +105,11 @@ if ($case -eq 'changed') {
                     [IO.File]::WriteAllText($swap, 'changed')
                     [IO.File]::Replace($swap, $stage, [System.Management.Automation.Language.NullString]::Value)
                     if ([IO.File]::ReadAllText($stage) -cne 'changed') { throw 'Fixture swap failed' }
+                    $fixture.swapped = $true
+                    # The reader pins only the displaced image. Let Windows finish
+                    # deleting it before checking what the installer left behind.
+                    $check.phase = 'lock-changed-reader'
+                    $fixture.reader.Dispose()
                     $check.phase = 'lock-changed'
                 }
                 if ($case -eq 'appeared') { [IO.File]::WriteAllText($file, 'other') }
@@ -112,6 +117,10 @@ if ($case -eq 'changed') {
                 # Allow genuine OS contention after the test lock is gone.
                 Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds $Milliseconds
             }
+        }
+        function Fail-LockCheck([string]$Reason, $FailureDetail) {
+            if ($case -eq 'changed') { $check.phase = "lock-changed-$Reason" }
+            throw $FailureDetail
         }
         foreach ($case in 'first', 'replace', 'changed', 'appeared', 'permanent') {
             $check.phase = "lock-$case"
@@ -126,29 +135,41 @@ if ($case -eq 'changed') {
                 try {
                     & $locked -InstallDir $dest -ReleaseDir $root 3>&1 | ForEach-Object { $messages += $_ }
                 } catch { $failure = $_ }
-                if ($fixture.launches -ne 1 -or $fixture.pauses -lt 1) { throw "Lock not exercised: $case" }
+                if ($failure -and $check.phase -in 'lock-swap', 'lock-changed-reader') { throw $failure }
+                if ($fixture.launches -ne 1) { Fail-LockCheck 'launch' "Expected one launch: $case" }
+                if ($fixture.pauses -lt 1) { Fail-LockCheck 'retry' "Lock not exercised: $case" }
                 if ($case -in 'first', 'replace') {
                     if ($failure) { throw $failure }
                     if ((Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Wrong binary: $case" }
                 } else {
-                    if (!$failure -or $messages -match 'Installed|Next:' -or $store.Path -cne 'C:\Existing' -or
-                        $env:Path -cne $beforePath) { throw "False install success: $case" }
+                    if ($case -eq 'changed' -and !$fixture.swapped) { Fail-LockCheck 'swap' 'Missing fixture swap' }
+                    if (!$failure) { Fail-LockCheck 'accepted' "Unexpected install success: $case" }
+                    if ($messages -match 'Installed|Next:') { Fail-LockCheck 'output' "False success message: $case" }
+                    if ($store.Path -cne 'C:\Existing') { Fail-LockCheck 'user-path' "User PATH changed: $case" }
+                    if ($env:Path -cne $beforePath) { Fail-LockCheck 'process-path' "Process PATH changed: $case" }
                     $expected = if ($case -eq 'appeared') { 'other' } else { 'previous' }
+                    if ($case -eq 'changed') { $check.phase = 'lock-changed-destination' }
                     if ([IO.File]::ReadAllText($file) -cne $expected) { throw "Overwrote destination: $case" }
-                    if ($case -eq 'changed' -and $failure.Exception.Message -notlike '*Staged binary changed*') {
-                        throw $failure
+                    if ($case -eq 'changed' -and $failure.Exception.Message -cne 'Staged binary changed after verification.') {
+                        Fail-LockCheck 'rejection' $failure
                     }
                     if ($case -eq 'permanent' -and ($failure.Exception.Message -notlike '*Replace*' -or
                         !($messages -match 'Could not remove staging file') -or $fixture.pauses -gt 20)) {
                         throw "Cleanup obscured the original error: $failure"
                     }
                 }
+                if ($case -eq 'changed') {
+                    if (!$fixture.reader -or $fixture.reader.CanRead) {
+                        Fail-LockCheck 'reader' 'Expected a closed fixture reader at residue check'
+                    }
+                    $check.phase = 'lock-changed-residue'
+                }
                 if ($case -ne 'permanent' -and @(Get-ChildItem -LiteralPath $dest -Force).Count -ne 1) {
                     throw "Unexpected staging residue: $case"
                 }
             } finally {
                 if ($fixture.handle) { $fixture.handle.Dispose() }
-                if ($fixture.reader) { $fixture.reader.Dispose() }
+                if ($fixture.reader -and $fixture.reader.CanRead) { $fixture.reader.Dispose() }
                 $env:Path = $beforePath
                 $store.Path = 'C:\Existing'
             }
