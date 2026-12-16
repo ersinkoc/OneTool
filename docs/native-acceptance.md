@@ -38,7 +38,7 @@ Use `--host-only` only to collect partial evidence without a Linux Docker engine
 
 ## Windows ARM64 capability probe
 
-The [manual diagnostic](../.github/workflows/windows-arm64-probe.yml) is separate from acceptance. Once it is on upstream `main`, run `gh workflow run windows-arm64-probe.yml --ref main`. The five-minute job checks out only its workflow and two PowerShell scripts at the dispatch SHA, runs the offline contract, then prints one `windows-arm64-probe/v1` JSON line in **Report passive observations only**. No secrets, downloads of provisioning tools, installs, feature changes, daemon connections or VM launches are needed. No report artifact is uploaded.
+The [manual diagnostic](../.github/workflows/windows-arm64-probe.yml) is separate from acceptance. The [first hosted run](https://github.com/ersinkoc/OneTool/actions/runs/49792098829/job/153402037344) detected neither the Docker CLI nor either engine pipe. Use the [local Windows Arm procedure](#finish-the-db9d966-matrix-locally) for full coverage. To recheck a changed runner image, run `gh workflow run windows-arm64-probe.yml --ref main` upstream. The five-minute job checks out only its workflow and two PowerShell scripts at the dispatch SHA, runs the offline contract, then prints one `windows-arm64-probe/v1` JSON line in **Report passive observations only**. No secrets, downloads of provisioning tools, installs, feature changes, daemon connections or VM launches are needed. No report artifact is uploaded.
 
 - WSL: launcher discovery, the Windows subsystem and Virtual Machine Platform optional features, and whether the runner user has a version-2 distribution registered. A registration does not prove WSL can boot.
 - Virtualization: hypervisor presence, firmware virtualization, VM monitor extensions and second-level address translation are separate observations. None proves nested virtualization is available.
@@ -101,15 +101,32 @@ Stop if either command fails. Use the prerequisites under [Run locally](#run-loc
 )
 ```
 
-On Windows 11 ARM64 use native Arm64 PowerShell 7 and the x64 toolchain. The Docker engine and both images must be Linux **arm64**, not the executable's x64 architecture:
+On Windows 11 ARM64 use a fresh native Arm64 PowerShell 7 session and the x64 toolchain. The local Docker engine and both cached images must be Linux **arm64**, not the executable's x64 architecture. From the detached candidate directory, point `$driver` at the `tests` directory of the separate, trusted OneTool checkout at `d61dcf8` (adjust the sibling name if needed). The [collector](../tests/self_hosted.py) checks the clean candidate before and after the run, calls its unchanged `tests/native.py` and verifies the report against the newly built executable. Do not copy the collector into the candidate.
 
 ```powershell
-$env:RUSTUP_TOOLCHAIN = '1.99.1-x86_64-pc-windows-msvc'
-$env:CARGO_NET_OFFLINE = 'true'
-python -B tests/test_native.py
-if ($LASTEXITCODE) { throw 'Driver contract failed' }
-python -B tests/native.py
-"native_exit=$LASTEXITCODE"
+& {
+    $ErrorActionPreference = 'Stop'
+    if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture.ToString() -ne 'Arm64') {
+        throw 'Use native Arm64 PowerShell 7 on Windows 11 ARM64'
+    }
+    $driver = (Resolve-Path -LiteralPath '../OneTool/tests').Path
+    $revision = 'db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c'
+    if ((git rev-parse HEAD) -cne $revision -or $LASTEXITCODE) { throw 'Wrong candidate' }
+    $env:RUSTUP_TOOLCHAIN = '1.99.1-x86_64-pc-windows-msvc'
+    $env:CARGO_NET_OFFLINE = 'true'
+    python -B tests/test_native.py
+    if ($LASTEXITCODE) { throw 'Driver contract failed' }
+    $collect = @'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from self_hosted import collect
+print(json.dumps(collect('windows-arm64', sys.argv[2]), sort_keys=True))
+'@
+    python -I -B -c $collect $driver $revision
+    $nativeExit = $LASTEXITCODE
+    "native_exit=$nativeExit"
+    if ($nativeExit) { throw 'Windows ARM64 full acceptance failed' }
+}
 ```
 
 Retain only the `native/v1` JSON line and exit status for each host. Check `git rev-parse HEAD` and `git status --porcelain` before and after the run. Require the exact SHA above, no changes, and the [full evidence checks](#interpret-the-record). An x64 Windows run without `--expect` is **not** an Arm result unless `host_arch` is `aarch64` and `execution` is `x64-emulation`.
