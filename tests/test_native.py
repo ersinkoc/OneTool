@@ -366,6 +366,29 @@ class HostedTests(unittest.TestCase):
             hosted.collect('windows-arm64', 'host')
             driver.assert_called_once_with('windows-arm64', candidate, full=False)
 
+    @patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='Windows', RUNNER_ARCH='ARM64',
+                GITHUB_REF='refs/heads/main', GITHUB_SHA='a' * 40)
+    def test_windows_main_probe_is_bound_to_dispatch_not_historical_candidate(self):
+        with patch.object(native, 'detect_host', return_value=FullReportTests().report('windows-arm64')), \
+                patch.object(native, 'run') as run, patch.object(self_hosted, 'run_driver') as driver:
+            run.side_effect = [hosted.REVISION]
+            with self.assertRaisesRegex(ValueError, 'clean checkout'):
+                hosted.collect('windows-arm64', 'host', windows_main=True)
+            driver.assert_not_called()
+            run.side_effect = ['a' * 40, '', 'a' * 40, '']
+            hosted.collect('windows-arm64', 'host', windows_main=True)
+            driver.assert_called_once_with('windows-arm64', 'a' * 40, full=False)
+            driver.reset_mock()
+            with patch.dict(os.environ, GITHUB_REF='refs/heads/other'), self.assertRaises(ValueError):
+                hosted.collect('windows-arm64', 'host', windows_main=True)
+            with patch.dict(os.environ, GITHUB_SHA=''), self.assertRaises(ValueError):
+                hosted.collect('windows-arm64', 'host', windows_main=True)
+            with patch.object(hosted, 'prepare_engine', side_effect=FileNotFoundError('docker')):
+                run.side_effect = ['a' * 40, '']
+                with self.assertRaises(FileNotFoundError):
+                    hosted.collect('windows-arm64', 'full', windows_main=True)
+            driver.assert_not_called()
+
     @patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='macOS', RUNNER_ARCH='ARM64')
     @patch.object(native, 'run')
     def test_reject_wrong_runner_or_scope_before_checkout(self, run):

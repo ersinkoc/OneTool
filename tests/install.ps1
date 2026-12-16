@@ -75,6 +75,67 @@ try {
     if ((Test-Path -LiteralPath $dir) -or $store.Path -cne 'C:\Existing' -or $env:Path -cne $beforePath) {
         throw 'Unsupported OS changed installation state'
     }
+    # Hold a real read handle until the first failed rename. Coordinate the
+    # release through the backoff point, not through a racing timer.
+    & {
+        $probe = '$result = & $stage --version'
+        $locked = [scriptblock]::Create($source.Replace($probe, @'
+$result = & $stage --version
+$fixture.launches++
+$fixture.handle = [IO.File]::OpenRead($stage)
+'@))
+        function Start-Sleep([int]$Milliseconds) {
+            $fixture.pauses++
+            if ($case -eq 'permanent') { return }
+            if ($fixture.handle) {
+                $fixture.handle.Dispose()
+                $fixture.handle = $null
+                if ($case -eq 'changed') { [IO.File]::WriteAllText($stage, 'changed') }
+                if ($case -eq 'appeared') { [IO.File]::WriteAllText($file, 'other') }
+            } else {
+                # Allow genuine OS contention after the test lock is gone.
+                Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds $Milliseconds
+            }
+        }
+        foreach ($case in 'first', 'replace', 'changed', 'appeared', 'permanent') {
+            $fixture = @{ handle = $null; pauses = 0; launches = 0 }
+            $dest = Join-Path $root "lock $case"
+            $file = Join-Path $dest 'onetool.exe'
+            [void][IO.Directory]::CreateDirectory($dest)
+            if ($case -in 'replace', 'changed', 'permanent') { [IO.File]::WriteAllText($file, 'previous') }
+            $failure = $null
+            $messages = @()
+            try {
+                try {
+                    & $locked -InstallDir $dest -ReleaseDir $root 3>&1 | ForEach-Object { $messages += $_ }
+                } catch { $failure = $_ }
+                if ($fixture.launches -ne 1 -or $fixture.pauses -lt 1) { throw "Lock not exercised: $case" }
+                if ($case -in 'first', 'replace') {
+                    if ($failure) { throw $failure }
+                    if ((Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Wrong binary: $case" }
+                } else {
+                    if (!$failure -or $messages -match 'Installed|Next:' -or $store.Path -cne 'C:\Existing' -or
+                        $env:Path -cne $beforePath) { throw "False install success: $case" }
+                    $expected = if ($case -eq 'appeared') { 'other' } else { 'previous' }
+                    if ([IO.File]::ReadAllText($file) -cne $expected) { throw "Overwrote destination: $case" }
+                    if ($case -eq 'changed' -and $failure.Exception.Message -notlike '*Staged binary changed*') {
+                        throw $failure
+                    }
+                    if ($case -eq 'permanent' -and ($failure.Exception.Message -notlike '*Replace*' -or
+                        !($messages -match 'Could not remove staging file') -or $fixture.pauses -gt 20)) {
+                        throw "Cleanup obscured the original error: $failure"
+                    }
+                }
+                if ($case -ne 'permanent' -and @(Get-ChildItem -LiteralPath $dest -Force).Count -ne 1) {
+                    throw "Unexpected staging residue: $case"
+                }
+            } finally {
+                if ($fixture.handle) { $fixture.handle.Dispose() }
+                $env:Path = $beforePath
+                $store.Path = 'C:\Existing'
+            }
+        }
+    }
     $message = & $install -InstallDir $dir -ReleaseDir $root | Out-String
     if (!$message.Contains($exe) -or $message -notmatch 'onetool login') { throw 'Missing next command' }
     if ($store.Path -cne "$dir;C:\Existing" -or $env:Path -cne "$dir;$beforePath") { throw 'Incorrect PATH' }

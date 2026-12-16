@@ -1,9 +1,13 @@
-name: Hosted acceptance for db9d966
+name: Hosted native acceptance
 on:
   workflow_dispatch:
     inputs:
       windows_only:
         description: Run only the Windows Arm row (same acceptance checks)
+        type: boolean
+        default: false
+      windows_main:
+        description: Test only Windows Arm at the dispatched main SHA instead of db9d966
         type: boolean
         default: false
       windows_full:
@@ -20,12 +24,12 @@ concurrency:
 jobs:
   acceptance:
     if: github.repository == 'ersinkoc/OneTool' && !github.event.repository.fork && github.ref == 'refs/heads/main'
-    name: ${{ matrix.case }} / ${{ matrix.case == 'windows-arm64' && !inputs.windows_full && 'host' || 'full' }} / db9d966
+    name: ${{ matrix.case }} / ${{ matrix.case == 'windows-arm64' && !inputs.windows_full && 'host' || 'full' }} / ${{ inputs.windows_main && github.sha || 'db9d966' }}
     strategy:
       max-parallel: 1
       fail-fast: false
       matrix:
-        case: ${{ fromJSON(inputs.windows_only && '["windows-arm64"]' || '["windows-arm64","macos-intel","macos-arm64"]') }}
+        case: ${{ fromJSON((inputs.windows_only || inputs.windows_main) && '["windows-arm64"]' || '["windows-arm64","macos-intel","macos-arm64"]') }}
     runs-on: >-
       ${{ fromJSON('{"windows-arm64":"windows-11-arm","macos-intel":"macos-15-intel","macos-arm64":"macos-15"}')[matrix.case] }}
     timeout-minutes: 115
@@ -48,7 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: candidate
-          ref: db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c
+          ref: ${{ inputs.windows_main && github.sha || 'db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c' }}
           persist-credentials: false
       - name: Check evidence contracts
         working-directory: driver
@@ -105,11 +109,14 @@ jobs:
         env:
           CARGO_NET_OFFLINE: 'true'
           SHARED_TEMP: ${{ steps.vm.outputs.share }}
+          WINDOWS_MAIN: ${{ inputs.windows_main }}
         run: |
           if ($IsWindows) {
             $volume = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($PWD.Path))
             Write-Host "Installer fixture filesystem: $($volume.DriveFormat)"
-            python -B ../driver/tests/hosted.py $env:CASE $env:SCOPE
+            $options = @()
+            if ($env:WINDOWS_MAIN -eq 'true') { $options += '--windows-main' }
+            python -B ../driver/tests/hosted.py $env:CASE $env:SCOPE @options
           } else {
             if (-not $env:SHARED_TEMP) { throw 'Missing read-only test share' }
             $env:TMPDIR = $env:SHARED_TEMP
@@ -123,7 +130,7 @@ jobs:
         run: colima delete --force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-db9d966-${{ matrix.case }}-${{ env.SCOPE }}-${{ github.run_attempt }}
+          name: native-${{ inputs.windows_main && github.sha || 'db9d966' }}-${{ matrix.case }}-${{ env.SCOPE }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native.json
           if-no-files-found: error
           retention-days: 7

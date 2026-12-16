@@ -40,7 +40,10 @@ Use `--host-only` only to collect partial evidence without a Linux Docker engine
 
 [Hosted acceptance](../.github/workflows/native-hosted.yml) is a manual experiment separate from normal CI. No personal hardware, external engine, runner registration, account secrets or deployment permissions are needed. It cannot guarantee full coverage on today's images.
 
-After the workflow and its Python helpers have been reviewed and merged into the default branch, select **Actions → Hosted acceptance for db9d966 → Run workflow → main**. From PowerShell with GitHub CLI the equivalent is `gh workflow run native-hosted.yml --ref main -f windows_full=false`. Review the selected workflow revision first. This dispatch uses GitHub Actions minutes; it never merges or releases anything.
+Select **Actions → Hosted native acceptance → Run workflow → main**. Review the selected workflow revision first. This dispatch uses GitHub Actions minutes; it never merges or releases anything.
+
+- Default: `gh workflow run native-hosted.yml --ref main -f windows_full=false` tests the historical matrix. Add `-f windows_only=true` to repeat just the Windows Arm row.
+- To test a **new Windows installer**, use `gh workflow run native-hosted.yml --ref main -f windows_main=true -f windows_full=false`. This runs only Windows Arm, checks out the exact dispatch SHA for both driver and candidate, and names the artifact with that SHA. Compare the report to that revision, **not** to `db9d966`. This host-only check cannot complete either revision's full matrix.
 
 | GitHub runner | Scope | Limitation |
 | --- | --- | --- |
@@ -48,7 +51,7 @@ After the workflow and its Python helpers have been reviewed and merged into the
 | `macos-15` | Full native Apple Silicon CLI + local Linux arm64 Docker | No supported nested virtualization. Lima can select software emulation (TCG) for the **Linux guest**, not for the Mac executable. Boot, mounts and existing timeouts are unverified on hosted machines. |
 | `windows-11-arm` | Windows 11 ARM64 running the x64 MSVC executable, both installers and CLI | Default `host` report has `docker: not_run`. The image omits Docker. `windows_full=true` **requires** a working local Linux arm64 Docker engine with Windows path sharing; it does not install one. Expect this mode to fail on the current image. |
 
-Only `main` in the upstream repository can run the matrix. The workflow checks out the driver at the dispatch SHA and the candidate separately at `db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c`. It uses the candidate's **unchanged** `tests/native.py`, tests and image pins, not files copied into the candidate. Network access is needed for setup (Rust, locked crates, VM tools, guest and pinned sandbox images).
+Only `main` in the upstream repository can run the matrix. The workflow checks out the driver at the dispatch SHA and the candidate separately at `db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c` unless `windows_main=true`. It uses the candidate's **unchanged** `tests/native.py`, tests and image pins, not files copied into the candidate. Network access is needed for setup (Rust, locked crates, VM tools, guest and pinned sandbox images).
 
 On Windows Arm, failure diagnostics distinguish `installer/pwsh` from `installer/powershell.exe` using only the final exception in the last 4 KiB of private stderr. CLI failures use previously completed suites to identify `cli/doctor` or `cli/prepare`. Unrecognized failures retain a generic phase or `unknown`. A failing exit never publishes a partial record or raw child log.
 

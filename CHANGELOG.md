@@ -4,6 +4,8 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- The [Windows installer](docs/installation.md#prebuilt-binaries) retries brief file locks after the version check, verifies the staged checksum before each move or replacement, and preserves the installation error if cleanup also fails.
+
 - Add [optional tool arguments](docs/cli.md#tool-arguments-and-results) to new four-tool sessions: multiple ranges and outlines for `read_file`, path filters, case folding and continuation for `search`, and all-or-nothing grouped edits for `apply_patch`. Existing sessions keep their saved tool definitions. Do not resume new sessions with an older binary; it rejects these arguments.
 
 - Report the exit code, duration and saved path changes of each Bash call to the model in four-tool sessions, including resumed ones. `/output` shows the same line. Truncated logs now keep the first recognizable error in every session, in `run` and in verification.

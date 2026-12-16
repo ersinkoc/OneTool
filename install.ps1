@@ -60,9 +60,28 @@ function Add-PathEntry([string] $Current, [string] $Directory) {
     }
     return $entries -join ';'
 }
+# Windows can keep an executable mapped briefly after --version exits. Retry
+# only the failed filesystem operation, never the download or binary launch.
+function Invoke-StageOperation([scriptblock] $Operation) {
+    $delay = 50
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            & $Operation
+            return
+        } catch {
+            $cause = $_.Exception.GetBaseException()
+            if ($attempt -ge 10 -or ($cause -isnot [IO.IOException] -and
+                $cause -isnot [UnauthorizedAccessException]) -or
+                ($cause.HResult -band 0xffff) -notin 5, 32, 33) { throw }
+            Start-Sleep -Milliseconds $delay
+            $delay = [Math]::Min(500, $delay * 2)
+        }
+    }
+}
 [void][IO.Directory]::CreateDirectory($dir)
 $target = Join-Path $dir 'onetool.exe'
-if (Test-Path -LiteralPath $target) {
+$replace = Test-Path -LiteralPath $target
+if ($replace) {
     $existing = Get-Item -LiteralPath $target -Force
     if ($existing.PSIsContainer -or ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw "Not a regular file: $target"
@@ -94,14 +113,30 @@ try {
     if ($LASTEXITCODE -ne 0 -or $result -ne "onetool $version") {
         throw 'Unexpected binary version or startup failure.'
     }
-    if ([IO.File]::Exists($target)) {
-        # PowerShell coerces $null to an empty backup path for this overload.
-        [IO.File]::Replace($stage, $target, [System.Management.Automation.Language.NullString]::Value)
-    } else {
-        [IO.File]::Move($stage, $target)
+    Invoke-StageOperation {
+        # A retry must not publish different bytes or turn a first install into
+        # an overwrite if another process created the destination meanwhile.
+        if (([IO.File]::GetAttributes($stage) -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ne $hash) {
+            throw 'Staged binary changed after verification.'
+        }
+        if ($replace) {
+            if ([IO.File]::GetAttributes($target) -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Install target changed to a link.'
+            }
+            # PowerShell coerces $null to an empty backup path for this overload.
+            [IO.File]::Replace($stage, $target, [System.Management.Automation.Language.NullString]::Value)
+        } else {
+            [IO.File]::Move($stage, $target)
+        }
     }
-} finally {
-    if ([IO.File]::Exists($stage)) { [IO.File]::Delete($stage) }
+} catch {
+    # A cleanup error must not hide the original install failure.
+    if ([IO.File]::Exists($stage)) {
+        try { Invoke-StageOperation { [IO.File]::Delete($stage) } }
+        catch { Write-Warning "Could not remove staging file: $stage" }
+    }
+    throw
 }
 
 # Never persist the combined machine and process PATH as the user's PATH.

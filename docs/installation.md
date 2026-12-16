@@ -20,6 +20,8 @@ For a version-pinned install, download the v0.0.11 script for [Windows](https://
 
 Installers check `SHA256SUMS` and `--version` before replacement. Checksums detect corruption, not publisher identity. Binaries are not publisher-signed or notarized. On mismatch, stop and download a fresh copy. Do not bypass local security controls.
 
+The Windows installer in this checkout retries brief access or sharing failures during installation and cleanup. It does not rerun the download or version check. If a lock persists, close running OneTool processes and retry. A separate cleanup warning identifies a leftover temporary file; the original error explains why installation stopped.
+
 ## Build from source
 
 From this checkout, use a current Rust toolchain and native build tools. Release toolchain: Rust 1.99.1. Linux also needs `pkg-config` and OpenSSL development headers.
