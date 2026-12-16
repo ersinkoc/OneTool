@@ -60,7 +60,7 @@ class MatrixTests(unittest.TestCase):
     @patch.object(native, 'run')
     @patch.object(subprocess, 'run')
     def test_nonlocal_named_pipe_never_launches_driver(self, launch, run, host):
-        rev = 'a' * 40
+        rev = hosted.REVISION
         host.return_value = FullReportTests().report('windows-arm64')
         run.side_effect = [rev, '', 'npipe:////./pipe/../../remote']
         with self.assertRaisesRegex(ValueError, 'local Docker'):
@@ -76,7 +76,28 @@ class MatrixTests(unittest.TestCase):
 
 
 class FullReportTests(unittest.TestCase):
-    revision = 'a' * 40
+    revision = hosted.REVISION
+
+    def test_candidate_pin_comes_from_the_requested_commit_not_the_report(self):
+        sha = 'a' * 40
+        case = 'windows-arm64'
+        historical = self.report(case)
+        current = dict(historical, revision=sha, rust='rustc 1.100.1 (abc1234 2026-12-01)')
+        with patch.object(native, 'run', return_value='[toolchain]\nchannel = "1.100.1"') as git:
+            self.assertEqual(self_hosted.validate(json.dumps(current), case, sha), current)
+            git.assert_called_once_with('git', 'cat-file', 'blob', sha + ':rust-toolchain.toml')
+            for row, expected in [(historical, sha), (current, self.revision),
+                                  (dict(current, rust=historical['rust']), sha),
+                                  (dict(historical, rust=current['rust']), self.revision)]:
+                with self.subTest(row=row['revision'], expected=expected), self.assertRaises(ValueError):
+                    self_hosted.validate(json.dumps(row), case, expected)
+            host = dict(current, scope='host', docker='not_run', tests={'doctor': 1, 'prepare': 2})
+            del host['images'], host['engine']
+            self.assertEqual(self_hosted.validate_host(json.dumps(host), case, sha), host)
+            with self.assertRaises(ValueError):
+                self_hosted.validate(json.dumps(host), case, sha)
+            with self.assertRaises(ValueError):
+                self_hosted.validate_host(json.dumps(dict(host, rust=historical['rust'])), case, sha)
 
     def report(self, case='macos-intel'):
         system, machine, target, platform = {
@@ -530,15 +551,17 @@ class HostedTests(unittest.TestCase):
                                            checkout_command=hosted.windows_command)
 
     @patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='Windows', RUNNER_ARCH='ARM64',
-                GITHUB_REF='refs/heads/main', GITHUB_SHA='a' * 40)
+                GITHUB_REF='refs/heads/main', GITHUB_SHA='a' * 40, ONETOOL_NATIVE_CANDIDATE_SHA='a' * 40)
     def test_windows_main_probe_is_bound_to_dispatch_not_historical_candidate(self):
-        with patch.object(native, 'detect_host', return_value=FullReportTests().report('windows-arm64')), \
+        pin = '[toolchain]\nchannel = "1.100.1"'
+        row = dict(FullReportTests().report('windows-arm64'), rust='rustc 1.100.1 (abc1234 2026-12-01)')
+        with patch.object(native, 'detect_host', return_value=row), \
                 patch.object(native, 'run') as run, patch.object(self_hosted, 'run_driver') as driver:
             run.side_effect = [hosted.REVISION]
             with self.assertRaisesRegex(ValueError, 'clean checkout'):
                 hosted.collect('windows-arm64', 'host', windows_main=True)
             driver.assert_not_called()
-            run.side_effect = ['a' * 40, '', 'a' * 40, '']
+            run.side_effect = ['a' * 40, '', pin, 'a' * 40, '']
             hosted.collect('windows-arm64', 'host', windows_main=True)
             driver.assert_called_once_with('windows-arm64', 'a' * 40, full=False,
                                            checkout_command=hosted.windows_command)
@@ -548,10 +571,83 @@ class HostedTests(unittest.TestCase):
             with patch.dict(os.environ, GITHUB_SHA=''), self.assertRaises(ValueError):
                 hosted.collect('windows-arm64', 'host', windows_main=True)
             with patch.object(hosted, 'prepare_engine', side_effect=FileNotFoundError('docker')):
-                run.side_effect = ['a' * 40, '']
+                run.side_effect = ['a' * 40, '', pin]
                 with self.assertRaises(FileNotFoundError):
                     hosted.collect('windows-arm64', 'full', windows_main=True)
             driver.assert_not_called()
+
+    @patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='Windows', RUNNER_ARCH='ARM64',
+                GITHUB_REF='refs/heads/main', GITHUB_SHA='d' * 40, ONETOOL_NATIVE_CANDIDATE_SHA='a' * 40,
+                WINDOWS_MAIN='false', CANDIDATE_SHA='a' * 40)
+    def test_candidate_workflow_resolves_before_checkout_and_pins_x64_rust(self):
+        sha = 'a' * 40
+        argv = ['hosted.py', 'windows-arm64', 'host']
+        with patch.object(sys, 'argv', argv + ['--print-revision']), patch.object(native, 'run') as git, \
+                patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.assertEqual(hosted.main(), 0)
+            self.assertEqual(out.getvalue(), sha + '\n')
+            git.assert_not_called()
+        with patch.object(sys, 'argv', argv + ['--print-toolchain']), \
+                patch.object(native, 'run', side_effect=[sha, '', '[toolchain]\nchannel = "1.100.1"']), \
+                patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.assertEqual(hosted.main(), 0)
+            self.assertEqual(out.getvalue(), '1.100.1-x86_64-pc-windows-msvc\n')
+        for responses in (['d' * 40], [sha, ' M rust-toolchain.toml']):
+            with patch.object(native, 'run', side_effect=responses), self.assertRaisesRegex(ValueError, 'clean'):
+                self_hosted.toolchain('windows-arm64', sha)
+        with patch.object(native, 'run') as git:
+            for requested in ('main', 'a' * 7, 'b' * 40, sha + '\n'):
+                with self.assertRaises(ValueError):
+                    hosted.collect('windows-arm64', 'host', candidate_sha=requested)
+            with self.assertRaises(ValueError):
+                hosted.collect('windows-arm64', 'host', windows_main=True, candidate_sha=sha)
+            with patch.dict(os.environ, ONETOOL_NATIVE_CANDIDATE_SHA=''), self.assertRaises(ValueError):
+                hosted.collect('windows-arm64', 'host', candidate_sha=sha)
+            git.assert_not_called()
+
+    def test_only_historical_commit_can_omit_exact_channel(self):
+        for text in ('', '[other]\nchannel = "1.100.1"', '[toolchain]\nchannel = "stable"',
+                     '[toolchain]\nchannel = "1.100"', '[toolchain]\nchannel = "1.100.1"\nchannel = "1.99.1"'):
+            with self.subTest(text=text), patch.object(native, 'run', return_value=text), self.assertRaises(ValueError):
+                self_hosted.rust_channel('a' * 40)
+        with patch.object(native, 'run', side_effect=subprocess.CalledProcessError(1, 'git')) as git:
+            self.assertEqual(self_hosted.rust_channel(hosted.REVISION), '1.99.1')
+            git.assert_not_called()
+            with self.assertRaisesRegex(ValueError, 'missing committed'):
+                self_hosted.rust_channel('a' * 40)
+
+    @patch.dict(os.environ, GITHUB_SHA='a' * 40, ONETOOL_NATIVE_SHA='a' * 40)
+    @patch.object(sys, 'argv', ['self_hosted.py', 'macos-arm64'])
+    def test_self_hosted_dispatch_and_toolchain_must_match_review(self):
+        sha = 'a' * 40
+        with patch.object(self_hosted, 'collect', return_value={}) as collect, patch.object(native, 'run') as git, \
+                patch('sys.stdout', new_callable=io.StringIO), patch('sys.stderr', new_callable=io.StringIO):
+            with patch.dict(os.environ, ONETOOL_NATIVE_SHA='b' * 40):
+                self.assertEqual(self_hosted.main(), 1)
+            git.assert_not_called()
+            collect.assert_not_called()
+            git.side_effect = [sha, '', '[toolchain]\nchannel = "1.100.1"']
+            self.assertEqual(self_hosted.main(), 0)
+            collect.assert_called_once_with('macos-arm64', sha)
+            self.assertEqual(os.environ['RUSTUP_TOOLCHAIN'], '1.100.1-aarch64-apple-darwin')
+
+    @patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='macOS', RUNNER_ARCH='X64',
+                GITHUB_REF='refs/heads/main', ONETOOL_NATIVE_CANDIDATE_SHA='a' * 40)
+    def test_wrong_candidate_compiler_stops_before_provisioning(self):
+        sha = 'a' * 40
+        row = FullReportTests().report('macos-intel')
+        with patch.object(native, 'detect_host', return_value=row), patch.object(hosted, 'prepare_engine') as setup, \
+                patch.object(native, 'run') as git, patch.object(self_hosted, 'run_driver') as driver:
+            pin = '[toolchain]\nchannel = "1.100.1"'
+            git.side_effect = [sha, '', pin]
+            with self.assertRaisesRegex(ValueError, 'pinned Rust'):
+                hosted.collect('macos-intel', 'full', candidate_sha=sha)
+            setup.assert_not_called()
+            driver.assert_not_called()
+            row['rust'] = 'rustc 1.100.1 (abc1234 2026-12-01)'
+            git.side_effect = [sha, '', pin, sha, '']
+            hosted.collect('macos-intel', 'full', candidate_sha=sha)
+            driver.assert_called_once_with('macos-intel', sha, full=True, checkout_command=native.run)
 
     @patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='macOS', RUNNER_ARCH='ARM64')
     @patch.object(native, 'run')

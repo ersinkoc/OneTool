@@ -1,4 +1,4 @@
-"""GitHub-hosted acceptance for the pinned candidate or an explicit Windows main check."""
+"""GitHub-hosted acceptance for a reviewed candidate, historical row or Windows main probe."""
 import argparse
 import json
 import os
@@ -10,7 +10,7 @@ import native
 import self_hosted as evidence
 
 
-REVISION = 'db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c'
+REVISION = evidence.HISTORICAL
 RUNNERS = {
     'macos-intel': ('macOS', 'X64', 'linux/amd64'),
     'macos-arm64': ('macOS', 'ARM64', 'linux/arm64'),
@@ -78,20 +78,28 @@ def prepare_engine(case):
         command('docker', 'pull', image, timeout=900)
 
 
-def collect(case, scope, *, windows_main=False):
+def select_revision(case, scope, *, windows_main=False, candidate_sha=''):
     if scope != 'full' and not (scope == 'host' and case == 'windows-arm64'):
         raise ValueError('only Windows Arm has a separate host-only probe')
     if (os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted' or
             (os.getenv('RUNNER_OS'), os.getenv('RUNNER_ARCH')) != RUNNERS[case][:2]):
         raise ValueError('unexpected runner environment')
-    revision = REVISION
+    if candidate_sha:
+        if windows_main or os.getenv('GITHUB_REF') != 'refs/heads/main':
+            raise ValueError('candidate requires a separate main dispatch')
+        return evidence.reviewed_sha(candidate_sha, os.getenv('ONETOOL_NATIVE_CANDIDATE_SHA'))
     if windows_main:
         if case != 'windows-arm64' or os.getenv('GITHUB_REF') != 'refs/heads/main':
             raise ValueError('installer verification requires Windows Arm on main')
-        revision = os.environ.get('GITHUB_SHA', '')
+        return evidence.reviewed_sha(os.environ.get('GITHUB_SHA', ''), os.getenv('ONETOOL_NATIVE_CANDIDATE_SHA'))
+    return REVISION
+
+
+def collect(case, scope, *, windows_main=False, candidate_sha=''):
+    revision = select_revision(case, scope, windows_main=windows_main, candidate_sha=candidate_sha)
     command = windows_command if case == 'windows-arm64' else native.run
     evidence.check_checkout(revision, command=command)
-    evidence.check_host(native.detect_host(command=command), case)
+    evidence.check_host(native.detect_host(command=command), case, revision)
     if scope == 'full':
         prepare_engine(case)
     # Re-check after provisioning. The candidate runs its own unmodified driver.
@@ -104,10 +112,19 @@ def main():
     parser.add_argument('case', choices=RUNNERS)
     parser.add_argument('scope', choices=('full', 'host'))
     parser.add_argument('--windows-main', action='store_true', help='test the dispatched installer revision')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--print-revision', action='store_true', help='resolve the reviewed checkout before fetching it')
+    mode.add_argument('--print-toolchain', action='store_true', help='verify the checkout and print the Rust host pin')
     args = parser.parse_args()
+    options = dict(windows_main=args.windows_main or os.getenv('WINDOWS_MAIN') == 'true',
+                   candidate_sha=os.getenv('CANDIDATE_SHA', ''))
     stage = 'driver'
     try:
-        row = collect(args.case, args.scope, windows_main=args.windows_main)
+        if args.print_revision or args.print_toolchain:
+            revision = select_revision(args.case, args.scope, **options)
+            print(revision if args.print_revision else evidence.toolchain(args.case, revision))
+            return 0
+        row = collect(args.case, args.scope, **options)
         stage = 'report'
         text = json.dumps(row, sort_keys=True)
         if not os.getenv('RUNNER_TEMP'):

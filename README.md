@@ -9,31 +9,33 @@ OneTool is a terminal coding agent written in Rust. Ask ChatGPT to inspect a pro
 
 [Quick start](#quick-start) · [CLI reference](docs/cli.md) · [Changelog](CHANGELOG.md) · [Roadmap](roadmap.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 
-> **Before you run:** New synchronized sessions in this checkout ask before writing changes to your project. **v0.0.11 still syncs automatically** unless you choose `--mode edit`. Resuming keeps the saved policy. Bash runs without approval. The tools run offline, but prompts and tool results go to OpenAI. Start with `--isolated` for an empty workspace without write-back.
+> **Before you run:** New synchronized sessions in v0.1.0 ask before writing to your project by default. `--mode auto` can write without asking. `--publish` alone selects `auto` with the specified policy. **v0.0.11 still syncs automatically** unless you choose `--mode edit`. Resuming keeps the saved policy. Bash runs without approval. The tools run offline, but prompts and tool results go to OpenAI. Start with `--isolated` for an empty workspace without write-back.
 
-## Install v0.0.11
+## Install v0.1.0
 
 You need [eligible ChatGPT access](https://developers.openai.com/siwc/token-sharing-open-source), a local browser and Docker running **Linux containers**. No API key, host Bash for tool execution or Rust toolchain is required for the release.
 
-Download a [release binary and SHA256SUMS](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.11) or review and run the tag-pinned installer below. **v0.0.11 predates artifact attestations**: its installer checks the checksum and version but not publisher identity. It installs to `~/.onetool/bin` and updates your user PATH without administrator rights.
+Use these commands only once the [v0.1.0 binaries and SHA256SUMS](https://github.com/ersinkoc/OneTool/releases/tag/v0.1.0) are available. Until then, [build from source](docs/installation.md#build-from-source) or use the [v0.0.11 instructions](https://github.com/ersinkoc/OneTool/blob/v0.0.11/README.md).
+
+The tag-pinned installers require a recent, authenticated GitHub CLI (`gh attestation verify`). They check the binary’s checksum, provenance and version, install to `~/.onetool/bin` and update your user PATH without administrator rights.
 
 **Windows PowerShell** — use `onetool` immediately in the same window.
 
 ```powershell
-irm https://raw.githubusercontent.com/ersinkoc/OneTool/v0.0.11/install.ps1 | iex
+irm https://raw.githubusercontent.com/ersinkoc/OneTool/v0.1.0/install.ps1 | iex
 ```
 
 **Linux or macOS** — open a new terminal after installation.
 
 ```sh
-sh -c 'installer=$(curl -qfsSL https://raw.githubusercontent.com/ersinkoc/OneTool/v0.0.11/install.sh) && sh -c "$installer"'
+sh -c 'installer=$(curl -qfsSL https://raw.githubusercontent.com/ersinkoc/OneTool/v0.1.0/install.sh) && sh -c "$installer"'
 ```
 
-Pinned v0.0.11 installers: [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.0.11/install.ps1) · [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.0.11/install.sh). See [platform requirements, offline installs, source builds and troubleshooting](docs/installation.md)
+Pinned v0.1.0 installers: [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.1.0/install.ps1) · [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.1.0/install.sh). See [platform requirements, offline installs, source builds and troubleshooting](docs/installation.md)
 
 ## Quick start
 
-Check for `onetool 0.0.11`, sign in through your browser and start an isolated session:
+Check for `onetool 0.1.0`, sign in through your browser and start an isolated session:
 
 ```sh
 onetool --version
@@ -68,10 +70,10 @@ Use `/help` for commands. To keep the files outside OneTool, use `/export ../cal
 Run `onetool doctor` from the project directory to check local login, Docker, the two pinned images and workspace limits. It makes no changes. Follow any printed `docker pull` commands for missing images. The first run may download an image.
 
 ```sh
-onetool --name calc -i 'Add tests for the calculator and run them.'
+onetool --mode edit --name calc -i 'Add tests for the calculator and run them.'
 ```
 
-`-i` keeps the prompt open after the task. After `/exit`, continue from the same directory:
+`--mode edit` asks before writing changes on both v0.0.11 and v0.1.0. Without an explicit mode or policy, new synchronized sessions sync automatically on v0.0.11 but ask first in v0.1.0. [Existing sessions keep their saved mode](docs/compatibility.md). `-i` keeps the prompt open after the task. After `/exit`, continue from the same directory:
 
 ```sh
 onetool --resume calc 'Test negative inputs too.'
@@ -93,19 +95,22 @@ Exclude sensitive files with `.onetoolignore` **before** starting. Filters canno
 
 | Guide | Contents |
 | --- | --- |
-| [Installation](docs/installation.md) | Supported architectures, PATH, offline setup, build, uninstall |
-| [CLI reference](docs/cli.md) | Prompt commands, models, queues, output and token totals |
+| [Installation](docs/installation.md) | Supported architectures, PATH, offline setup, build, [troubleshooting](docs/installation.md#troubleshooting) and uninstall |
+| [CLI reference](docs/cli.md) | [Session configuration](docs/cli.md#session-configuration), prompts, queues, output and token totals |
+| [Review and recovery](docs/workspace.md) | [Inspect test changes](docs/workspace.md#reviewing-test-changes), [recover conflicts](docs/workspace.md#conflicts-and-recovery) or [restore published edits](docs/cli.md#restore-a-project) |
+| [Upgrading from v0.0.11](docs/compatibility.md) | Back up sessions, check CLI and checkpoint compatibility, roll back on a copy |
+| [Development benchmarks](docs/benchmarks.md) | Project size and resource limits, [task outcomes](docs/outcomes.md) and [platform coverage](docs/kanban.md#ot-core-06--cross-platform-native-acceptance-matrix) |
 | [Runtime limits](docs/runtime.md) | Docker resources, retries, deadlines, context and compaction |
 | [Security and privacy](SECURITY.md) | Data sent to OpenAI, local storage and private reporting |
 | [Contributing](CONTRIBUTING.md) | Development setup, tests and pull requests |
 
-**New in v0.0.11:** Use [`--mode review`](docs/cli.md#working-modes) for read-only inspection or `--mode edit` for approval before sync. [Export a saved result](docs/cli.md#export-a-saved-task-result) or stream [JSONL events](docs/cli.md#machine-output). With `--non-interactive`, pending approval stops the queue with exit code `3`.
+**Review and automation:** Use [`--mode review`](docs/cli.md#working-modes) for read-only inspection or `--mode edit` for approval before sync. [Export a saved result](docs/cli.md#export-a-saved-task-result) or stream [JSONL events](docs/cli.md#machine-output). With `--non-interactive`, pending approval stops the queue with exit code `3`.
 
 **Session controls:** Review saved decisions with `/context`, find relevant files with `/map`, inspect verification with `/checks` and shorten older history with `/compact`. Use [publication policies](docs/cli.md#publish-policies) to require passing checks or approval before writing edits back. Use `--mode auto` to opt into automatic sync even if checks fail. Close older processes before upgrading; do not resume restricted sessions with older binaries.
 
 **Long tasks:** Coding prompts have no default turn limit. Set `--turns N` to cap usage per prompt. Use `/history` to inspect recent tool calls or `--tool-details off` to hide automatic previews. Disposable `run` is unchanged.
 
-**Development build:** [Prepare a pinned Rust or Python project](docs/runtime.md#reproducible-development-profiles) with reviewed offline sources using `onetool prepare`. [Preserved regressions](docs/cli.md#preserved-regressions) check compatible original Rust and Python tests against current code. Weakening a test can leave the current suite green while verification fails.
+**New in v0.1.0:** [Prepare a pinned Rust or Python project](docs/runtime.md#reproducible-development-profiles) with reviewed offline sources using `onetool prepare`. [Preserved regressions](docs/cli.md#preserved-regressions) check compatible original Rust and Python tests against current code. Weakening a test can leave the current suite green while verification fails.
 
 **Planning and verification.** In four-tool sessions, start a question with `Read-only:` to restrict the agent to search and file reads. `/plan` shows the saved goal, steps, remaining checks and pause reason. OneTool checks supported Rust and Python projects in disposable offline copies, compares bug fixes and refactors with a baseline, and can request up to two repair rounds. Use `/verify` to rerun selected checks or `/verify COMMAND` for a separate check on the saved snapshot. `doctor` reports likely offline gaps without running project code.
 

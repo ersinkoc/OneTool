@@ -1,16 +1,192 @@
 # OneTool · Core development
 
-| Ready | In progress (limit 1) | Done |
+**v0.1.0 goal:** qualify one clean commit for six environments, recovery and capacity before distributing five binaries. [Roadmap](../roadmap.md#v010--core-release) · [Reliability and evaluation](#reliability-and-evaluation) · [Later decisions](#later-decisions)
+
+**Pull one card at a time.** Take the first ready P0; skip external blockers, never their checks. Move its row to In progress, then record the checks, revision or working tree, result and limits before moving to Done. Source completion is not release sign-off. Apply the [definition of done](../roadmap.md#definition-of-done) to every change. Cards do not authorize remote runs, paid inference, tags, commits or publication.
+
+| State | Core card (P0) | Needs / unblock condition |
 | --- | --- | --- |
-| — | OT-Core-06 · Cross-Platform Native Acceptance Matrix | OT-Core-05 · [Task Success, Repair and Recovery Metrics](outcomes.md) |
-| | | OT-Core-04 · [Medium and Large Project Benchmarks](benchmarks.md) |
-| | | OT-Core-03 · [Reproducible Development Profiles](runtime.md#reproducible-development-profiles) |
-| | | OT-Core-02 · [Preserved Regression Runs](cli.md#preserved-regressions) |
-| | | OT-Core-01 · [Test-change warnings](workspace.md#reviewing-test-changes) |
+| Done in working tree | [OT-Core-11 · Installer and release instructions](#ot-core-11) | Include with the candidate files |
+| Done in working tree | [OT-Core-10 · Candidate toolchain and native drivers](#ot-core-10) | Local contracts and workflow lint only |
+| Done in working tree | [OT-Core-12 · Defaults and account upgrades](#ot-core-12) | OT-Core-07 source fixtures |
+| Blocked | [OT-Core-06 · Windows ARM64](#ot-core-06--cross-platform-native-acceptance-matrix) | Windows 11 Arm with local Linux Arm Docker; historical matrix 5/6 |
+| Frozen locally | [OT-Core-13 · Freeze the candidate](#ot-core-13) | Done only with a passing OT-Core-13 note on this exact commit |
+| Waiting | [OT-Core-16 · Candidate platforms](#ot-core-16) | OT-Core-13; run available rows while OT-Core-06 is blocked |
+| Waiting | [OT-Core-17 · Recovery and automation](#ot-core-17) | OT-Core-13 |
+| Waiting | [OT-Core-18 · Capacity and outcomes](#ot-core-18) | OT-Core-13 |
+| Blocked | [OT-Core-09 · Release evidence](#ot-core-09--release-evidence) | OT-Core-06, OT-Core-16, OT-Core-17, OT-Core-18 |
+| Gated | [OT-Core-14 · Verified release draft](#ot-core-14) | OT-Core-09 and explicit tag/build authorization |
+| Gated | [OT-Core-15 · Publish and verify](#ot-core-15) | OT-Core-14 and explicit publication approval |
+| Done in working tree | [OT-Core-07 · Compatibility](#ot-core-07--cli-and-checkpoint-compatibility), [OT-Core-08 · Guide](#ot-core-08--core-guide) | Include all files in OT-Core-13 |
+| Done in source | [OT-Core-01](#ot-core-01--test-change-warnings), [OT-Core-02](#ot-core-02--preserved-regression-runs), [OT-Core-03](#ot-core-03--reproducible-development-profiles), [OT-Core-04](#ot-core-04--medium-and-large-project-benchmarks), [OT-Core-05](#ot-core-05--task-success-repair-and-recovery-metrics) | Earlier evidence below |
+
+## Core release cards
+
+### OT-Core-11
+
+**Reconcile the installer and release instructions.** Make the [release checklist](../roadmap.md#verification-and-release-checklist) agree with the [installation guide](installation.md#prebuilt-binaries) and [release workflow](../.github/workflows/release.yml). This is a runbook change, not a version bump.
+
+- [x] Verify both README installer URLs use the published tag. Explain why the development download path rejects unattested v0.0.11; keep verification mandatory.
+- [x] Distinguish candidate-branch CI from the matching protected tag build. Check the version fields against the workflow and specify how to verify the exact nine files, stop promotion on mismatch and retain the prior release.
+
+**Done in working tree, 2026-12-16.** The [release checklist](../roadmap.md#verification-and-release-checklist) now pins installer-script updates to authorized releases, states that the [release workflow](../.github/workflows/release.yml) runs only on the matching protected version tag and describes the workflow's pre-build reference checks. README install commands, the guide and both installer scripts stay pinned to v0.0.11; the development download path still requires attestation verification, so an unattested v0.0.11 download still fails with guidance toward the tag-pinned installer. Documentation only: no version fields, workflow or installer logic changed. Checked internal links and headings; tag dispatch and public download behavior stay unverified until the release gates run.
+
+### OT-Core-10
+
+**Separate historical reproduction from candidate validation.** Trace `native-hosted.yml`, `native-self-hosted.yml`, `tests/hosted.py`, `tests/self_hosted.py` and the [local guide](native-acceptance.md). Bind the candidate path to a reviewed full SHA and its `rust-toolchain.toml`, not a version reported by the binary under test. Keep runner and dispatch restrictions.
+
+- [x] Reproduce `db9d966` with Rust 1.99.1 in contract fixtures; exercise a distinct candidate with its pinned compiler, including Windows x64 emulation. No per-release edits to multiple hard-coded pins.
+- [x] `python -B tests/test_native.py` accepts matching pairs and rejects swapped SHA/compiler, dirty trees, wrong architectures, failed exits and host-only reports offered as full. Validate changed workflows and document both invocations. Contract tests give no platform credit.
+
+**Done in working tree, 2026-12-16, based on `c53c626`.** [Candidate and historical invocations](native-acceptance.md#reviewed-candidate-or-historical-reproduction). Hosted runs compare the requested SHA with `ONETOOL_NATIVE_CANDIDATE_SHA` before checkout; self-hosted runs still require the protected main dispatch pinned by `ONETOOL_NATIVE_SHA`. The old validator rejected a matching Windows Arm x64-emulation fixture. The same fixture now passes using `c53c626`’s committed Rust 1.100.1 pin; only `db9d966` uses the 1.99.1 exception.
+
+Windows x64, Python 3.15.2: `python -B tests/test_native.py` passed 37/37, including mismatched reviews, malformed pins, swapped compilers, dirty trees, architecture, process exit, digest and scope rejection. `actionlint -config-file .github/actionlint.yaml .github/workflows/native-hosted.yml .github/workflows/native-self-hosted.yml` passed with v1.7.12. Local contracts and static workflow validation only; no dispatch, Docker or new platform evidence. OT-Core-06 remains blocked.
+
+### OT-Core-12
+
+**Verify upgrade defaults and account migration separately.** Cover `startup::validate`, mode validation and the [account storage contract](../SECURITY.md#what-stays-on-disk) with temporary profiles and a controlled keychain, never a real login.
+
+- [x] Test implicit synchronized edit/ask, explicit auto and publication policies, isolated sessions, saved v1–v3 modes and incompatible overrides. Verify unattended approval exits 3 without writing or draining the next prompt.
+- [x] Test migration and reopening, unavailable keychain and warning frequency, missing key, failed persistence and logout ordering. Assert no lost prior record or private values in diagnostics. Document how account rollback differs from session rollback.
+
+**Done in working tree, 2026-12-16, based on `c53c626`.** [Startup tests](../src/session/startup/tests.rs) check defaults, policies and unchanged v1–v3 checkpoints on invalid overrides. [Account tests](../src/auth/storage/tests.rs) reproduced three warnings instead of one and a leftover new key after a rejected migration. Reads and saves now share a single warning. A failed write attempts to discard only a fresh key; logout removes the previous key only after successful revocation and local replacement. [Account vs. session rollback](compatibility.md#roll-back-on-a-copy).
+
+Windows x64, Rust 1.100.1: `cargo test --offline --locked -j 1 --bin onetool -- auth:: session::startup:: acceptance::workflow::modes:: exit_contract_approval_stops_queue_and_rechecks_on_resume open_stdin_holds_edit_until_review_and_preserves_unrelated_changes automation_jsonl_resume_keeps_task_order_and_holds_approval --test-threads=1` passed 18/18 (237 filtered), including exit 3 without publication or queue advance. Formatting, Clippy (all targets/features, warnings denied), locked debug build and `--version` passed. Temporary profiles, test vault, simulated revocation statuses, loopback CLI and offline Linux amd64 Docker (observed 1 CPU / 1 GiB). No live OAuth, OS keychain or release qualification.
+
+### OT-Core-13
+
+**Freeze a reproducible candidate.** On an authorized release branch, reconcile Cargo, lockfile, both installers, README, change notes and version links. Include the default mode, account migration, old-tool compatibility and known limits in the upgrade notice.
+
+- **Source check:** A clean checkout contains the reviewed README, roadmap, Kanban, `docs/compatibility.md`, `tests/compatibility.ps1` and `tests/compatibility/roundtrip.rs`. No local-only inputs are needed to reproduce the checks.
+- **Qualification check:** Record the full SHA, compiler, lockfile digest and image pins. Follow the [release checklist](../roadmap.md#verification-and-release-checklist); require formatting, locked serial tests, Clippy, dependency policy and release build to pass. A changed candidate needs fresh evidence.
+
+**Local preflight only, 2026-12-16.** The [upgrade notice](../CHANGELOG.md#010---release-candidate) is ready. On the modified `main` working tree based on `c53c626`, the manifest, lockfile, both installers, installer tests, README and current release links agree on v0.0.11. The four upgrade links resolve. Rust 1.100.1 formatting, Clippy with warnings denied, `cargo-deny 0.22.3` with cached advisories and the locked offline release build passed. The executable reports `onetool 0.0.11`, not a v0.1.0 candidate.
+
+**Local freeze, 2026-12-16.** `release/v0.1.0` includes the compatibility guide, both compatibility fixtures, [account](../src/auth/storage/tests.rs) and [startup](../src/session/startup/tests.rs) tests. Installer tests and scripts target v0.1.0; the upgrade baseline remains v0.0.11. To avoid changing the tested commit, read the final OT-Core-13 result and full revision with `git notes --ref=ot-core-13 show HEAD` on the local candidate. Missing or nonmatching evidence means not qualified. This does not sign off the platform matrix or publication.
+
+### OT-Core-16
+
+**Run the final native matrix.** Collect a separate full [native report](native-acceptance.md) per environment at OT-Core-13. The historical matrix is diagnostic only.
+
+- [ ] Cover Linux x64/Arm64, Intel/Apple Silicon macOS, Windows x64 and Windows 11 Arm with the x64 binary under emulation. Record host, binary, engine and image architectures separately.
+- [ ] All six reports match the clean SHA, toolchain, binary digest and successful installer, CLI and Docker checks with exit zero. Missing, simulated, partial and wrong-revision rows stay open.
+
+### OT-Core-17
+
+**Prove upgrade, interruption and rollback on the candidate.** Run the [compatibility checks](compatibility.md#reproduce-the-checks) on isolated copies, including `tests/automation.ps1 -ExitCriteria`.
+
+- [ ] v0.0.11 v1/v2/v3 sessions resume to task 2 with saved policies and tools. Version 255 is refused byte-for-byte unchanged. v0.0.11 reads task 1 from an independent pre-upgrade backup, not upgraded state.
+- [ ] Validate JSON/JSONL, pending delivery, approval holds, interrupted publication and conflict recovery. Record suite counts and prove completed work is not replayed and concurrent edits survive.
+
+### OT-Core-18
+
+**Reproduce capacity and task outcomes.** Run [scale](benchmarks.md#run-and-check) and [scripted outcomes](outcomes.md#run-from-the-repository-root) separately, with five warm samples each and no concurrent builds or Docker jobs.
+
+- [ ] Archive environment and workload identities, raw measurements and budget verdict. Medium/large medians are at most 7/12 seconds on comparable hardware; every memory and disk check passes. Over-limit imports are rejected. Do not claim p95 from five samples.
+- [ ] Record all nine scripted cases per round, including failures and unavailable checks. Require zero false passes or unauthorized writes and all interruption cases recovered. Report fixture success separately from task success and live performance.
+
+### OT-Core-14
+
+**Prepare an attested draft, not a public release.** After sign-off and authorization, verify the protected annotated version tag resolves to the qualified commit. Dispatch the release workflow on that tag only.
+
+- [ ] Each of the five tested native binaries matches its build digest and verifies against the expected repository, workflow and tag. Use the exact outputs, not local rebuilds or matrix binaries.
+- [ ] Download the draft's five binaries, two installers, `LICENSE` and `SHA256SUMS`. Compare scripts and license to committed bytes, validate checksums, test installers on matching platforms and record the manifest digest. Any discrepancy blocks publication. Verify committed bytes with `git cat-file blob` and `git hash-object --no-filters`; `git archive` once converted `LICENSE` line endings on Windows packaging.
+
+### OT-Core-15
+
+**Publish the approved draft and check the user path.** With explicit authorization, publish only the verified draft, support matrix, limitations and upgrade/rollback guide.
+
+- [ ] Re-download all nine public files and compare with OT-Core-14. Verify attestations, both tag-pinned script URLs, fresh installation and `--version`. Keep the old tag and instructions usable if any check fails.
+- [ ] Only after public verification and approval, promote the qualified revision, confirm README links and record the public tag, SHA, manifest and checks. Mark the milestone shipped and advance the board.
+
+## Reliability and evaluation
+
+### OT-Qual-01
+
+**Produce dated, dispositioned quality audits.** Reconcile the previous [quality report](../QUALITY_REPORT.md) with the current tree: resolved items (Rust 1.100.1, `cargo deny`, `src/limits.rs`, bilingual routing, installer attestation guidance) are recorded, not re-claimed. Measure real coverage with `tests/coverage.sh`; attribute subprocess gaps before chasing them.
+
+- [ ] Every recommendation carries a disposition with dated evidence, including the `run_session`, `task`, `fit_history` and `verify_answer` findings and the `startup.rs` default decision. Superseded items stay discoverable.
+- [ ] Record unexercised startup, memory, budget/config and automation-export paths with in-process tests where practical. No percentage goal replaces the report's observable criteria.
+
+### OT-Qual-02
+
+**Document a behavior matrix for defaults and modes.** Cover synchronized/isolated, v1–v3 resume, explicit `--publish` without mode, non-interactive approval holds, exit codes and queue draining. Keep the [compatibility contract](compatibility.md) as the user-facing copy and cite it from the README.
+
+- [ ] CLI, help, README, guide and schema strings agree; limits, modes and codes are consistent with tests. A reviewer can predict behavior from the table without reading code.
+- [ ] Add regression coverage for newly pinned combinations, preserving exit code, schema and checkpoint contracts. Record the invariant the matrix protects.
+
+### OT-Qual-03
+
+**Sequence orchestration decomposition.** Map callers and tests around `session.rs`, `workflow.rs`, `startup.rs` and their neighboring modules before moving code. Extract narrowly scoped units behavior-preserving; do not split for line counts.
+
+- [ ] Each step keeps build, serial locked tests, Clippy and the release build green, with a per-step check and rollback. Existing CLI, checkpoint and machine-output contracts are unchanged.
+- [ ] Record moved symbols, remaining coupling and follow-up extraction candidates with evidence.
+
+### OT-Eval-01
+
+**Design, not yet run, the live evaluation suite.** Record the task cohorts, snapshots, prompts, permissions, independent checks, hidden regressions, budgets and report format in `docs/outcomes.md` and the [roadmap](../roadmap.md#quality-metrics). Scripted `outcomes/v1` remains the only runnable harness.
+
+- [ ] An authorized future run can produce one reproducible report without code changes: model identity and settings, fixture revision, environment, per-attempt evidence, warm summaries, unavailable rows and failure accounting.
+- [ ] The report distinguishes verified success, first-attempt success, repair outcomes, recovery, regression and unrelated-edit rates, plus calls and tokens per verified success. Scripted and live results are never pooled.
+
+### OT-Intel-01
+
+**Specify context-retention evaluation.** Define which structured context, map and compaction evidence survives compaction, restart and resume, and which observable behaviors demonstrate retention. Deterministic fixtures stay in scope; no new model tools.
+
+- [ ] The evaluation can detect repeated reads of unchanged files, lost constraints, replayed completed work and stale verification evidence. Read-only and synchronized cases are separated.
+- [ ] The contract is measurable now with recorded fixtures; every repeated-read is observable in `/history`. Propose engine changes only where a named task fails measurably.
+
+### OT-Intel-02
+
+**Design repair-decision evidence.** Record failure identities per repair round and define decreasing, unchanged and growing sets, plus unavailable-environment handling, within current budget limits. No additional repair rounds without measured benefit.
+
+- [ ] A fixture can present each pattern; counters identify the pattern from saved evidence. False stops and wasted calls are reported per the existing rules.
+- [ ] Improvement proposals cite baseline metrics, expected effect and evaluation method. Propose an ADR before changing repair budgets or policy defaults.
+
+## Later decisions
+
+### OT-Doc-01
+
+**Keep the board actionable.** Move historical OT-Core-06 diagnostics to `docs/native-acceptance.md` evidence sections; keep only current status, blockers and links on the board.
+
+- [ ] Links resolve, headings stay stable and the current state fits one screen. Archived text is preserved.
+- [ ] A reader finds active work without reading investigation history. Completed evidence stays reachable from cards.
+
+### OT-Storage-01
+
+**Hold the checkpoint decision until evidence changes.** The [object-store prototype](../src/session/tests/phases/storage/objects.rs) was slower on all Windows profiles. Reconsider only with measured Docker transfer, durability or migration benefits, then via ADR.
+
+- [ ] Any proposal compares against current medians and recovery guarantees on the same workload. No production limit or format change without that evidence.
+- [ ] Reclamation stays disabled; deletion is not enabled by routine work.
+
+### OT-Int-01
+
+**Defer integrations until post-Core.** MCP, IDE adapters and reusable skills stay out of v0.1.0. Extend the existing machine-output contracts before new transports; any boundary change requires an ADR.
+
+- [ ] No integration work enters Core cards. Feature requests route to a post-Core card with the required ADR.
+- [ ] Re-evaluate only after v0.1.0 and a baseline of measured task outcomes.
+
+## OT-Core-07 · CLI and checkpoint compatibility
+
+**Done in source, 2026-12-16.** [Contract and reproduction](compatibility.md). Windows 11 x64, Rust 1.100.1, Linux amd64 Docker. The [round trip](../tests/compatibility.ps1) passed all three stages: v0.0.11 (`df4d445`) created synchronized v1/v2/v3 sessions, source based on `c53c626` resumed copies to task 2 with saved tools and policies and rejected version 255 without changing the invalid bytes, then v0.0.11 re-read task 1 from separate backup copies. This does not certify reading upgraded state with an older binary. [Automation](../tests/automation.ps1) with `-ExitCriteria` validated 13 JSON results and 21 JSONL events and passed seven additional checks.
+
+## OT-Core-08 · Core guide
+
+**Done in source, 2026-12-16.** The [guide index](../README.md#documentation) covers setup, configuration, privacy, troubleshooting, review, recovery, benchmarks and upgrades. The example uses explicit edit mode on both builds. Local file and heading links were checked, ten documented commands/options matched CLI help and all three README, limits and tool-schema tests passed. No public release was made.
+
+## OT-Core-09 · Release evidence
+
+**Blocked on OT-Core-06.** The [release criteria](../roadmap.md#v010--core-release) are not met. The following results are for different revisions, not a single release candidate:
+
+- **Platforms:** `db9d966` has 5/6 full passes. [Windows ARM64](native-acceptance.md#finish-the-db9d966-matrix-locally) still needs a matching full report, binary SHA-256 and zero exit. The host-only run on `7a4bd48` cannot substitute.
+- **Session recovery:** OT-Core-07 passed on a working tree based on `c53c626`, not the matrix revision. Recheck the [upgrade and rollback cases](compatibility.md#reproduce-the-checks) on the final candidate.
+- **Capacity:** The [baseline](benchmarks.md#baseline) used `fe8f41c` and Rust 1.99.1. Repeat the [five-sample budget check](benchmarks.md#run-and-check) on the final candidate without concurrent builds or Docker jobs. Projects over 4,096 files or 8 MiB remain unsupported.
+
+Record the clean candidate SHA and matching platform, recovery and performance evidence together before sign-off. Publish the guide and known limits with the results only as part of an authorized release.
 
 ## OT-Core-06 · Cross-Platform Native Acceptance Matrix
 
-**In progress.** [Matrix and reproduction](native-acceptance.md). [OneTool CI 49616464532](https://github.com/ersinkoc/OneTool/actions/runs/49616464532) passed 6/6 jobs on 2026-12-15. Only `ci.yml` was dispatched on `verify/core-05-06` at [db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c](https://github.com/ersinkoc/OneTool/commit/db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c). All five `native/v1` reports matched that clean checkout, Rust 1.99.1 and the expected host and binary architectures (native execution, no WSL). Each CLI result covers one doctor and two prepare tests.
+**Blocked on Windows 11 ARM64 with local Linux ARM64 Docker.** [Matrix and reproduction](native-acceptance.md). [OneTool CI 49616464532](https://github.com/ersinkoc/OneTool/actions/runs/49616464532) passed 6/6 jobs on 2026-12-15. Only `ci.yml` was dispatched on `verify/core-05-06` at [db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c](https://github.com/ersinkoc/OneTool/commit/db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c). All five `native/v1` reports matched that clean checkout, Rust 1.99.1 and the expected host and binary architectures (native execution, no WSL). Each CLI result covers one doctor and two prepare tests.
 
 | Native job | Installer | CLI | Docker | Additional checks | CI build SHA-256 |
 | --- | --- | --- | --- | --- | --- |
@@ -53,7 +229,9 @@ Local Windows x64 checks passed: PowerShell 7.7.0 `pwsh -NoProfile -File ./tests
 
 **Probe regression checks (2026-12-16, local only):** The PowerShell contract reproduced a report with more free memory than total when both values were strings. It now passes on Windows x64, rejecting nonnumeric memory and fractional CPU counts and reporting missing feature state or invalid disk data as `null` without losing other observations. No new platform evidence.
 
-**Remaining coverage:** Windows 11 ARM64 only. Require a clean `db9d966` full report with x64 emulation, successful installer and CLI checks, local Linux arm64 Docker and exit zero. A host-only pass cannot close this card.
+**Windows ARM64 full attempt (2026-12-16, blocked before acceptance):** [Run 49817211449, attempt 1](https://github.com/ersinkoc/OneTool/actions/runs/49817211449/job/153489606493) used driver `9f1a986` and candidate `db9d966`. All 32 contract tests passed, but `docker/context/not-found` stopped the collector at `docker context inspect` (exit 1, no report or artifact). The runner could not launch the Docker CLI, so the engine was never queried. The [earlier WinError 2](https://github.com/ersinkoc/OneTool/actions/runs/49811598695/job/153469830173) did not identify the missing file.
+
+**Remaining coverage (5/6):** [Run locally on Windows 11 ARM64](native-acceptance.md#finish-the-db9d966-matrix-locally) with a working Docker CLI, a local `linux/arm64` engine and both pinned ARM64 images. Retry hosted full acceptance only when the runner provides the CLI and engine. Require a validated `native/v1` full report for clean `db9d966` with x64 emulation, successful installer, CLI and Docker checks, a matching binary hash and exit zero. A host-only pass cannot close this card.
 
 **Readiness check (2026-12-15):** `main` at `70807a8` was unprotected. The public, personally owned repository had no registered runners, `native-acceptance` environment, `ONETOOL_NATIVE_SHA` pin or deployed manual workflow. The draft's restricted group cannot be provisioned by this personal repository alone. Use [local runs at the original SHA](native-acceptance.md#finish-the-db9d966-matrix-locally). `python -B tests/test_native.py` passed 12/12 locally on Windows x64; no new target results.
 

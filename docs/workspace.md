@@ -6,7 +6,7 @@
 
 ## Automatic synchronization
 
-New synchronized sessions in this checkout require approval before step 3. The steps below describe `--mode auto`, the default in v0.0.11. [`--publish`](cli.md#publish-policies) can instead hold changes for verification, confirmation or export. Held changes retain the original baseline for conflict detection; they are not a failed sync or a pending answer.
+New synchronized sessions in v0.1.0 ask for approval before step 3 by default. The steps below describe `--mode auto`, which can publish without asking and was the default in v0.0.11. An explicit `--publish` without `--mode` also selects `auto` with the requested policy. [`--publish`](cli.md#publish-policies) can instead hold changes for verification, confirmation or export. Held changes retain the original baseline for conflict detection; they are not a failed sync or a pending answer.
 
 1. Before each new prompt, Rust snapshots eligible files from the directory where you started OneTool, including uncommitted edits. This is not a Git checkout. A paused prompt keeps its original snapshot on resume.
 2. The tools share a private copy in `/work` inside offline Docker. The host project is never mounted. Changes are not visible in your editor during a command.
@@ -34,13 +34,13 @@ A 16,384-file / 32 MiB or 65,536-file / 128 MiB eligible project is **not suppor
 
 ## Reviewing test changes
 
-In the development build, `/changes`, `/diff [PATH]` and the interactive publication preview show `TEST REVIEW` before the file list. Check the named files even if verification passed: replacing an equality check with `self.assertTrue(True)` can still produce a passing run. `/changes` lists paths and reasons without printing test code; `/diff PATH` can show private text.
+In v0.1.0, `/changes`, `/diff [PATH]` and the interactive publication preview show `TEST REVIEW` before the file list. Check the named files even if verification passed: replacing an equality check with `self.assertTrue(True)` can still produce a passing run. `/changes` lists paths and reasons without printing test code; `/diff PATH` can show private text.
 
 These are hints from the saved snapshots, not a parser or a publication gate. OneTool compares common Rust `#[test]` and `#[tokio::test]` functions and Python `def test…` cases, skip markers and assertion lines. Renames and formatting changes can trigger warnings; multiline expressions, generated tests and repeated names across classes or modules can hide changes. Binary or oversized `.rs` and `.py` files (over 256 KiB) are marked unavailable. No original tests are rerun by this review.
 
 ## Preserved test copies
 
-The development build uses the task's saved workspace baseline (or isolated review snapshot), not Git or live host files. After sync the review delta retains changed originals for `/verify`. For each compatible changed or deleted test file, OneTool puts just that original file at its old path in a disposable copy of the **current** snapshot. A move is checked at the old path. Current tests, including any new files, still run normally. Unchanged files and additions have no separate replay; a changed file can rerun unchanged cases within that target.
+OneTool v0.1.0 uses the task's saved workspace baseline (or isolated review snapshot), not Git or live host files. After sync the review delta retains changed originals for `/verify`. For each compatible changed or deleted test file, OneTool puts just that original file at its old path in a disposable copy of the **current** snapshot. A move is checked at the old path. Current tests, including any new files, still run normally. Unchanged files and additions have no separate replay; a changed file can rerun unchanged cases within that target.
 
 - **Rust:** conventional `tests/NAME.rs` integration targets with imports and top-level `#[test]` functions, via `cargo test --offline --test NAME`. Changed inline tests in implementation files are not spliced or restored.
 - **Python:** root or `tests/` `test*.py` files with imports and simple `unittest.TestCase` classes and `test…` methods. Discovery uses a literal filename pattern and verbose case IDs. Target names are restricted to simple ASCII identifiers.

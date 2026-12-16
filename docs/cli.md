@@ -2,11 +2,11 @@
 
 [Quick start](../README.md#quick-start) · [Sync and recovery](workspace.md) · [Runtime limits](runtime.md)
 
-Commands apply to v0.0.11. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
+Commands apply to v0.1.0. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
 
 ## Prepare a development project
 
-Source build only: `onetool prepare <rust|python> [--deps ../INPUTS] [--expect HASH] [--output ../NEW_DIR]`. Run in the source project, separately from any session. The default prints one SHA-256 on stdout, with profile and image details on stderr. `--expect` checks a previously reviewed fingerprint; `--output` requires it. Invalid syntax exits 2, input or export errors exit 1. Success (0) means the requested preparation step completed, **not** that tests passed.
+New in v0.1.0: `onetool prepare <rust|python> [--deps ../INPUTS] [--expect HASH] [--output ../NEW_DIR]`. Run in the source project, separately from any session. The default prints one SHA-256 on stdout, with profile and image details on stderr. `--expect` checks a previously reviewed fingerprint; `--output` requires it. Invalid syntax exits 2, input or export errors exit 1. Success (0) means the requested preparation step completed, **not** that tests passed.
 
 See [pinned tools, offline dependency layouts and examples](runtime.md#reproducible-development-profiles). Preparation does not log in, start Docker, install packages, read approval from stdin or run project code. The single word `prepare` is now a subcommand; use `onetool session NAME 'prepare'` for that literal prompt.
 
@@ -80,7 +80,7 @@ onetool --resume calc
 
 ## Working modes
 
-New synchronized sessions in this checkout default to `edit`. Isolated sessions, v0.0.11 and new sessions with an explicit `--publish` policy default to `auto`. An explicit mode always takes precedence. Choose a mode when starting a session, for example `onetool --mode plan 'Refactor the parser'` or `onetool session fix --mode edit 'Fix the failing tests'`.
+New synchronized sessions in v0.1.0 default to `edit`. Isolated sessions, v0.0.11 and new sessions with an explicit `--publish` policy default to `auto`. An explicit mode always takes precedence. Choose a mode when starting a session, for example `onetool --mode plan 'Refactor the parser'` or `onetool session fix --mode edit 'Fix the failing tests'`.
 
 | `--mode` | Behavior |
 | --- | --- |
@@ -250,7 +250,7 @@ For each required suite, `/plan` compares the latest check with the starting bas
 
 ### Preserved regressions
 
-In the development build, verification also checks **the original tests against the current implementation**. For example, replacing `assertEqual` with an unconditional pass can make the current suite green. The original assertion can still fail, so `checks[0].outcome` can be `passed` while `preserved` and overall `verification` are `failed`.
+In v0.1.0, verification also checks **the original tests against the current implementation**. For example, replacing `assertEqual` with an unconditional pass can make the current suite green. The original assertion can still fail, so `checks[0].outcome` can be `passed` while `preserved` and overall `verification` are `failed`.
 
 Automatic checks at changed milestones and before answering share evidence for the same snapshot. `/plan` and `/checks` show the saved result and available target reports. `/changes`, `/diff` and the approval preview show the applicable result without running commands. See [target selection and limits](workspace.md#preserved-test-copies).
 

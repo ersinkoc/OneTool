@@ -19,7 +19,7 @@
 
 ## Reproducible development profiles
 
-The development build's `onetool prepare` fingerprints a filtered project and optionally stages it with **local source dependencies**. This command runs outside the sandbox without executing project code. Both profiles use the existing coding image; they do not enable network access, change working modes or introduce separate session formats.
+In v0.1.0, `onetool prepare` fingerprints a filtered project and optionally stages it with **local source dependencies**. This command runs outside the sandbox without executing project code. Both profiles use the existing coding image; they do not enable network access, change working modes or introduce separate session formats.
 
 | Profile | Pinned tools | Reviewed inputs |
 | --- | --- | --- |

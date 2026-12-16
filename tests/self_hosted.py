@@ -12,6 +12,8 @@ from pathlib import Path
 import native
 
 
+# This exact snapshot predates rust-toolchain.toml. Never fall back for other commits.
+HISTORICAL = 'db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c'
 TARGETS = {
     'macos-intel': native.platform_row('Darwin', 'x86_64', 'x86_64-apple-darwin'),
     'macos-arm64': native.platform_row('Darwin', 'arm64', 'aarch64-apple-darwin'),
@@ -26,11 +28,57 @@ def unique_fields(pairs):
     return fields
 
 
-def check_host(row, case):
+def reviewed_sha(revision, allowed):
+    if not re.fullmatch('[0-9a-f]{40}', revision) or revision != allowed:
+        raise ValueError('expected the reviewed full commit SHA')
+    return revision
+
+
+def rust_channel(revision):
+    if revision == HISTORICAL:
+        return '1.99.1'
+    if not re.fullmatch('[0-9a-f]{40}', revision):
+        raise ValueError('invalid candidate SHA')
+    # Read the candidate commit, not the driver tree or an untracked local file.
+    try:
+        source = native.run('git', 'cat-file', 'blob', revision + ':rust-toolchain.toml')
+    except subprocess.CalledProcessError:
+        raise ValueError('missing committed rust-toolchain.toml') from None
+    # Keep the Python 3.9 standard-library contract. Accept only the repository's
+    # single-table format; fail closed on other TOML layouts or duplicate keys.
+    lines = [line.partition('#')[0].strip() for line in source.splitlines()]
+    lines = [line for line in lines if line]
+    fields = {}
+    if not lines or lines[0] != '[toolchain]':
+        raise ValueError('expected [toolchain] in rust-toolchain.toml')
+    for line in lines[1:]:
+        key, _, value = line.partition('=')
+        key, value = key.strip(), value.strip()
+        if key in fields or key not in ('channel', 'profile', 'components'):
+            raise ValueError('unexpected or duplicate toolchain setting')
+        if key == 'components':
+            if not re.fullmatch(r'\[ *"[a-z0-9_-]+"(?: *, *"[a-z0-9_-]+")* *\]', value):
+                raise ValueError('invalid toolchain components')
+        elif not re.fullmatch(r'"[a-z0-9.-]+"', value):
+            raise ValueError('invalid toolchain setting')
+        fields[key] = value
+    channel = fields.get('channel', '').strip('"')
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', channel):
+        raise ValueError('expected exact Rust version in rust-toolchain.toml')
+    return channel
+
+
+def toolchain(case, revision):
+    check_checkout(revision)
+    return rust_channel(revision) + '-' + TARGETS[case]['target']
+
+
+def check_host(row, case, revision):
     if case not in TARGETS or any(row.get(k) != v for k, v in TARGETS[case].items()):
         raise ValueError('host, binary or execution mode does not match the selected runner')
     if row.get('wsl') is not False or not re.fullmatch(
-            r'rustc 1\.99\.1 \([0-9a-f]+ [0-9]{4}-[0-9]{2}-[0-9]{2}\)', str(row.get('rust'))):
+            'rustc ' + re.escape(rust_channel(revision)) + r' \([0-9a-f]+ [0-9]{4}-[0-9]{2}-[0-9]{2}\)',
+            str(row.get('rust'))):
         raise ValueError('expected native host and pinned Rust toolchain')
     release = row.get('os_release')
     if not isinstance(release, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', release):
@@ -45,7 +93,7 @@ def _validate_result(text, case, revision, *, full):
     row = json.loads(text, object_pairs_hook=unique_fields)
     if not isinstance(row, dict) or not re.fullmatch('[0-9a-f]{40}', revision):
         raise ValueError('invalid report or expected revision')
-    check_host(row, case)
+    check_host(row, case, revision)
     expected = dict(TARGETS[case], fixture='native/v1', revision=revision,
                     build='passed', installer='passed', cli='passed',
                     scope='full' if full else 'host', docker='passed' if full else 'not_run')
@@ -98,7 +146,7 @@ def check_engine(*, command=None):
 
 def collect(case, revision):
     check_checkout(revision)
-    check_host(native.detect_host(), case)
+    check_host(native.detect_host(), case, revision)
     check_engine()
     return run_driver(case, revision, full=True)
 
@@ -230,7 +278,9 @@ def main():
     parser.add_argument('case', choices=TARGETS)
     args = parser.parse_args()
     try:
-        row = collect(args.case, os.environ.get('GITHUB_SHA', ''))
+        revision = reviewed_sha(os.environ.get('GITHUB_SHA', ''), os.getenv('ONETOOL_NATIVE_SHA'))
+        os.environ['RUSTUP_TOOLCHAIN'] = toolchain(args.case, revision)
+        row = collect(args.case, revision)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         print(f'Full acceptance failed: {error}', file=sys.stderr)
         return 1

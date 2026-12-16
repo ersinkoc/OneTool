@@ -2,7 +2,7 @@
 
 **One binary. Four tools. One intelligent coding agent.**
 
-Last reviewed: 2026-12-15 · Released: [v0.0.10](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.10) · Candidate: **v0.0.11 — Developer Experience & Automation** · Next: **v0.1.0 — Core Release**
+Last reviewed: 2026-12-16 · Released: [v0.0.11 — Developer Experience & Automation](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.11) · In development: **v0.1.0 — Core Release**
 
 v0.0.7 shipped the long-task and tool visibility work from §5.1 and the verified workflows from §6. The milestone numbers below describe the original plan; v0.0.5 and v0.0.6 were not separate releases. Remaining measurement and context work stays open so it can be evaluated against the shipped workflow.
 
@@ -349,10 +349,10 @@ Use measured failures to prioritize changes. Preserve existing calls and output 
 - [x] **v0.1.0 source:** Validate [medium and large project fixtures](docs/benchmarks.md) against file-count, size, memory, latency and disk budgets. Document [unsupported cases](docs/workspace.md#project-capacity). [OT-Core-04 evidence](docs/kanban.md#ot-core-04--medium-and-large-project-benchmarks).
 - [x] **v0.1.0 source:** Measure [verified task success, failed repairs, no-progress stops and recovery rates](docs/outcomes.md). Separate deterministic fixtures from opt-in live model evaluations. [OT-Core-05 evidence](docs/kanban.md#ot-core-05--task-success-repair-and-recovery-metrics).
 - [ ] Run [native installer, CLI and Docker acceptance checks](docs/native-acceptance.md) across supported Windows, Linux and macOS environments. Record architecture and emulation coverage separately. [OT-Core-06 evidence and gaps](docs/kanban.md#ot-core-06--cross-platform-native-acceptance-matrix).
-- [ ] Define the supported CLI and checkpoint contracts for this release. Test upgrades from released fixtures, safe rejection of unknown formats and rollback on a copy.
-- [ ] Publish setup, configuration, privacy, troubleshooting, review, recovery, benchmark and upgrade documentation.
+- [x] **v0.1.0 source:** Define [CLI and checkpoint contracts](docs/compatibility.md). Test upgrades from v0.0.11 fixtures, rejection of unsupported versions and rollback on a copy. [OT-Core-07 evidence](docs/kanban.md#ot-core-07--cli-and-checkpoint-compatibility).
+- [x] **v0.1.0 source:** Provide [setup, configuration, privacy, troubleshooting, review, recovery, benchmark and upgrade documentation](README.md#documentation). [OT-Core-08 checks](docs/kanban.md#ot-core-08--core-guide). Publication remains part of release sign-off.
 
-**Exit criteria:** Reproduce performance targets on documented hardware, pass the supported platform matrix and recover prior sessions without silent data loss. Publish known limitations alongside the results.
+**[Exit criteria](docs/kanban.md#ot-core-09--release-evidence):** Reproduce performance targets on documented hardware, pass the supported platform matrix and recover prior sessions without silent data loss. Publish known limitations alongside the results.
 
 ## Future milestones
 
@@ -394,7 +394,7 @@ Apply to each change before marking it complete:
 
 Run from the repository root with the documented Rust toolchain, Linux Docker and the pinned images. Run one expensive job at a time.
 
-**Keep installations working during promotion.** The README downloads scripts from `main`. Prepare version pins on a separate release branch. Run CI and the [native build workflow](.github/workflows/release.yml) on that exact candidate commit. Match the annotated tag and draft release to the same commit. Check the five binaries, both installers, `LICENSE` and `SHA256SUMS` before publishing. Verify the public downloads and checksums before advancing `main`, then compare both raw scripts with the release. If any download fails, leave `main` pinned to the previous working release.
+**Keep installations working during promotion.** The README pins installer scripts to the published release tag; update those pins only as part of an authorized release. CI on a candidate branch proves the tree, but the [release workflow](.github/workflows/release.yml) runs only on the matching protected `vVERSION` tag and rejects every other ref. Qualify the exact candidate commit first, then create the annotated tag for it; the workflow checks the tag against Cargo, the change notes, README links and both installer version pins before building. Check the five binaries, both installers, `LICENSE` and `SHA256SUMS` before publishing. Verify the public downloads, checksums and attestations before advancing `main`, then compare both raw scripts with the release. If any download fails, leave `main` and the README pins on the previous working release.
 
 ```powershell
 cargo fmt --all -- --check

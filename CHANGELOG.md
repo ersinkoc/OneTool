@@ -4,7 +4,19 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
-- Warn with the cause when the model catalog is unavailable for an explicitly requested model, instead of silently using default context limits. Warn once per run while OAuth tokens stay in plaintext because the OS keychain is unavailable, and remove a keychain key that fails verification.
+## [0.1.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.1.0) - Release candidate
+
+**Core.** The tag-pinned download installers now require an authenticated GitHub CLI to verify binary provenance before execution. See [installation and offline options](docs/installation.md#prebuilt-binaries).
+
+**Upgrading from v0.0.11:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first.
+
+- New synchronized sessions default to `edit` and ask before writing to your project. Resuming keeps the saved mode and policy, including automatic sync. An explicit `--publish` without `--mode` still selects `auto` for a new session. Unattended approval holds stop `--non-interactive` queues with exit code 3.
+- The next account transaction attempts to [encrypt the local login](SECURITY.md#what-stays-on-disk) using the OS keychain. Older clients cannot read the encrypted record or reliably resume sessions with new tool arguments. [Roll back on a separate copy](docs/compatibility.md#roll-back-on-a-copy), not by opening upgraded data with the old client.
+- [Synchronized workspaces](docs/workspace.md#project-capacity) still support up to 4,096 files and 8 MiB. Sync blocks deletions and renames; writes are atomic per file, not per batch.
+
+### Changes
+
+- Warn with the cause when the model catalog is unavailable for an explicitly requested model, instead of silently using default context limits. Warn once per run across reads and saves while OAuth tokens stay in plaintext because the OS keychain is unavailable. If verification or saving fails, attempt to remove only the newly created key, preserving the previous account record and its key.
 
 - Read-only routing matches whole words, so words like `dokunmatik` or `no-changeset` no longer force a read-only task. Turkish negations still match with polite and "without" suffixes (`dokunmayın`, `değiştirmeden`).
 

@@ -1,6 +1,9 @@
 //! Initial checkpoint selection, policy validation and pending work.
 use super::*;
 
+#[cfg(test)]
+mod tests;
+
 pub(super) enum Opening {
     Exported,
     New,

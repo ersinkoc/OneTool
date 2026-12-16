@@ -13,24 +13,24 @@ Use one [native/v1](../tests/native.py) report per environment. This tests local
 
 ## Run locally
 
-From the repository root, use Python 3.9+ (standard library only), Git, Rust 1.99.1 with the matching [build prerequisites](installation.md#build-from-source) and both pinned Linux images cached. Use the `docker pull` commands printed by `onetool doctor` to prepare missing images separately. Use the local engine without `DOCKER_DEFAULT_PLATFORM`. Run one build at a time. No login, live model or release workflow is needed.
+From the repository root, use Python 3.9+ (standard library only), Git, the exact Rust channel in the reviewed checkout’s `rust-toolchain.toml` with the matching [build prerequisites](installation.md#build-from-source) and both pinned Linux images cached. Use the `docker pull` commands printed by `onetool doctor` to prepare missing images separately. Use the local engine without `DOCKER_DEFAULT_PLATFORM`. Run one build at a time. No login, live model or release workflow is needed.
 
 Windows with Windows PowerShell 5.1 and PowerShell 7:
 
 ```powershell
-$env:RUSTUP_TOOLCHAIN = '1.99.1'
+Remove-Item Env:RUSTUP_TOOLCHAIN -ErrorAction SilentlyContinue  # let rustup read the checkout pin
 python -B tests/test_native.py
 if ($LASTEXITCODE) { throw 'Driver contract failed' }
 python -B tests/native.py --expect onetool-windows-x86_64.exe
 if ($LASTEXITCODE) { throw 'Windows acceptance incomplete' }
 ```
 
-On Windows 11 on Arm omit `--expect` and use the x64 MSVC toolchain. Require `host_arch: aarch64`, `binary_arch: x86_64`, `execution: x64-emulation`. The installer fixture simulates an Arm label on every Windows machine; that simulation does not establish emulation coverage.
+On Windows 11 on Arm omit `--expect` and set `RUSTUP_TOOLCHAIN` to the pinned channel followed by `-x86_64-pc-windows-msvc` before running the driver. Require `host_arch: aarch64`, `binary_arch: x86_64`, `execution: x64-emulation`. The installer fixture simulates an Arm label on every Windows machine; that simulation does not establish emulation coverage.
 
 On Unix use `shasum`, Bash, and the native Python and Rust toolchains. Substitute the corresponding expected asset from the table:
 
 ```sh
-export RUSTUP_TOOLCHAIN=1.99.1
+unset RUSTUP_TOOLCHAIN  # let rustup read the checkout pin
 python3 -B tests/test_native.py && python3 -B tests/native.py --expect onetool-linux-x86_64
 ```
 
@@ -47,6 +47,23 @@ The [manual diagnostic](../.github/workflows/windows-arm64-probe.yml) is separat
 
 A missing or unreadable optional observation is `null`, not a positive result. Invalid runner identity or required OS/CPU/memory data fails the job. A successful probe means only that measurements were collected (`acceptance: not_run`); never use it as `native/v1` evidence. Run the synthetic tests offline with `pwsh -NoProfile -File ./tests/windows-arm64-probe.tests.ps1`.
 
+## Reviewed candidate or historical reproduction
+
+The driver and candidate are separate checkouts on GitHub-hosted runners. Review the upstream `main` driver and the full candidate commit, including its installer and test code. For a candidate run, a maintainer must set the **repository variable** `ONETOOL_NATIVE_CANDIDATE_SHA` to that exact 40-character lowercase commit SHA. This does not enable self-hosted runners. From PowerShell, with `$sha` set to the independently reviewed value, choose one authorized dispatch:
+
+```powershell
+# Candidate: include both Macs and require Docker on Windows Arm.
+if ($sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Expected the reviewed full SHA' }
+gh workflow run native-hosted.yml --ref main -f "candidate_sha=$sha" -f windows_full=true
+```
+
+```powershell
+# Historical: no candidate input. Reproduce the original Windows Arm full row only.
+gh workflow run native-hosted.yml --ref main -f windows_only=true -f windows_full=true
+```
+
+The hosted driver verifies selection before checkout, then checks the clean HEAD before provisioning. The sole exception to reading a committed toolchain file is `db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c`, which predates the pin and uses Rust 1.99.1. For every other revision, setup, host preflight and report verification read the committed `rust-toolchain.toml` blob from that SHA. Use the repository's single `[toolchain]` table, double-quoted `major.minor.patch` channel and optional single-line `profile` and `components` fields. Missing or ambiguous pins fail; the report cannot choose its compiler. The target triple comes from the runner table below. Clear the variable after the reviewed runs. Do not mix reports across revisions.
+
 ## GitHub-hosted follow-up for db9d966
 
 [Hosted acceptance](../.github/workflows/native-hosted.yml) is a manual experiment separate from normal CI. No personal hardware, external engine, runner registration, account secrets or deployment permissions are needed. It cannot guarantee full coverage on today's images.
@@ -54,7 +71,7 @@ A missing or unreadable optional observation is `null`, not a positive result. I
 Select **Actions → Hosted native acceptance → Run workflow → main**. Review the selected workflow revision first. This dispatch uses GitHub Actions minutes; it never merges or releases anything.
 
 - Default: `gh workflow run native-hosted.yml --ref main -f windows_full=false` tests the historical matrix. Add `-f windows_only=true` to repeat just the Windows Arm row.
-- To test a **new Windows installer**, use `gh workflow run native-hosted.yml --ref main -f windows_main=true -f windows_full=false`. This runs only Windows Arm, checks out the exact dispatch SHA for both driver and candidate, and names the artifact with that SHA. Compare the report to that revision, **not** to `db9d966`. This host-only check cannot complete either revision's full matrix.
+- To test a **new Windows installer**, pin `ONETOOL_NATIVE_CANDIDATE_SHA` to the reviewed `main` tip, omit `candidate_sha` and use `gh workflow run native-hosted.yml --ref main -f windows_main=true -f windows_full=false`. This runs only Windows Arm, checks out the exact dispatch SHA for both driver and candidate, and names the artifact with that SHA. Compare the report to that revision, **not** to `db9d966`. This host-only check cannot complete either revision's full matrix.
 
 | GitHub runner | Scope | Limitation |
 | --- | --- | --- |
@@ -62,7 +79,7 @@ Select **Actions → Hosted native acceptance → Run workflow → main**. Revie
 | `macos-15` | Full native Apple Silicon CLI + local Linux arm64 Docker | No supported nested virtualization. Lima can select software emulation (TCG) for the **Linux guest**, not for the Mac executable. Boot, mounts and existing timeouts are unverified on hosted machines. |
 | `windows-11-arm` | Windows 11 ARM64 running the x64 MSVC executable, both installers and CLI | Default `host` report has `docker: not_run`. The image omits Docker. `windows_full=true` **requires** a working local Linux arm64 Docker engine with Windows path sharing; it does not install one. Expect this mode to fail on the current image. |
 
-Only `main` in the upstream repository can run the matrix. The workflow checks out the driver at the dispatch SHA and the candidate separately at `db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c` unless `windows_main=true`. It uses the candidate's **unchanged** `tests/native.py`, tests and image pins, not files copied into the candidate. Network access is needed for setup (Rust, locked crates, VM tools, guest and pinned sandbox images).
+Only `main` in the upstream repository can run the matrix. The workflow checks out the driver at the dispatch SHA and the candidate separately at `db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c` unless a reviewed `candidate_sha` or `windows_main=true` is selected (never both). It uses the candidate's **unchanged** `tests/native.py`, tests and image pins, not files copied into the candidate. Network access is needed for setup (Rust, locked crates, VM tools, guest and pinned sandbox images).
 
 On Windows Arm, `no accepted report` identifies failed Git, PowerShell, Rust and Docker prerequisites without printing command arguments or child stderr. For example, `docker/context/not-found` means the Docker CLI could not be launched; `docker/context/rejected` means an override or endpoint was refused. `docker/version/nonzero` means the CLI ran but the server query failed. `docker/version/wrong-platform` means the response did not match `linux/arm64`. Pull failures name the pinned image (`docker/pull/debian` or `docker/pull/rust`). None of these diagnostics counts as acceptance. The earlier [WinError 2](https://github.com/ersinkoc/OneTool/actions/runs/49811598695/job/153469830173) did not identify a specific executable.
 
@@ -149,8 +166,8 @@ Before enabling:
 
 1. Use dedicated, disposable runners in the `onetool-native` group with the standard OS/CPU labels plus `self-hosted` and `onetool-docker`. Restrict group access to this workflow on `refs/heads/main` only. Labels are not an access boundary. Never expose a general-purpose machine to public PRs. If workflow-level isolation cannot be enforced, leave this disabled and use local runs instead. Destroy the runner and its Docker state after one job, including cancellation.
 2. Protect `main`. Preconfigure the `native-acceptance` environment for `main` only, with independent required review, no self-approval or bypass and no secrets. A YAML environment name alone does not configure these protections. Review all executed code, including installer fixtures and dependencies. Use a clean, unprivileged account without personal credentials or private network access.
-3. Preinstall the local prerequisites above, Rust 1.99.1 for the exact host triple, locked Cargo dependencies and both pinned images for the listed engine. Use native Python and a local Docker socket or named pipe without host/platform overrides. Windows needs native Arm64 PowerShell 7, Windows PowerShell 5.1 and the x64 MSVC build tools.
-4. Set the repository variable `ONETOOL_NATIVE_SHA` to the reviewed 40-character `main` commit. Dispatch **Optional native acceptance** on `main` with one target above. Check the SHA and target before approving. Repeat serially for the other machines at the same SHA, then clear the variable. Cancel pending jobs separately. Only the event SHA is checked out, without persisted credentials.
+3. Preinstall the local prerequisites above, the reviewed commit’s pinned Rust channel for the exact host triple, locked Cargo dependencies and both pinned images for the listed engine. Use native Python and a local Docker socket or named pipe without host/platform overrides. Windows needs native Arm64 PowerShell 7, Windows PowerShell 5.1 and the x64 MSVC build tools.
+4. Set the repository variable `ONETOOL_NATIVE_SHA` to the reviewed 40-character `main` commit. Dispatch **Optional native acceptance** on `main` with one target above. Check the SHA and target before approving. Repeat serially for the other machines at the same SHA, then clear the variable. Cancel pending jobs separately. Only the event SHA is checked out, without persisted credentials. For example, `gh workflow run native-self-hosted.yml --ref main -f target=windows-arm64` requires that protected main pin, not the hosted candidate variable. The wrapper checks the pin again and selects the preinstalled compiler for the target before probing the host.
 
 The [wrapper](../tests/self_hosted.py) checks the clean checkout before and after the full driver run and compares the reported SHA-256 with the freshly built executable. Save the selected job URL, successful exit and its single validated JSON line. No binary or raw child log is uploaded. Run `python -B tests/test_native.py` for offline positive and negative contracts; they are not hardware evidence. New workflow runs cannot retroactively complete a different revision's matrix.
 

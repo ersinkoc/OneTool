@@ -7,6 +7,9 @@ use aes_gcm::{
 };
 use std::io::Read;
 
+#[cfg(test)]
+mod tests;
+
 type Nonce = aes_gcm::Nonce<aes_gcm::aead::consts::U12>;
 
 pub(super) struct Protection {
@@ -112,37 +115,56 @@ pub(super) fn read(file: File) -> Result<(State, Option<Protection>)> {
 }
 
 impl Account {
-    pub(super) fn migrate(&mut self) -> Result<()> {
-        if self.state.grant.is_some() && self.protection.is_none() {
-            match Protection::create() {
-                Ok(key) => {
-                    self.protection = Some(key);
-                    self.save()?;
-                }
-                // Keep working, but never hide that tokens remain unencrypted.
-                // Every model request reopens the account, so say it once.
-                Err(error) => {
-                    static WARNED: std::sync::Once = std::sync::Once::new();
-                    WARNED.call_once(|| eprintln!(
-                        "Warning: OS keychain unavailable ({error:#}); OAuth tokens remain in plaintext in session.json. Keep your account directory private."
-                    ));
-                }
+    fn new_protection(&self) -> Option<Protection> {
+        if self.state.grant.is_none() || self.protection.is_some() {
+            return None;
+        }
+        match Protection::create() {
+            Ok(key) => Some(key),
+            Err(_) => {
+                // A single invocation may reopen the account and save a refresh.
+                static WARNED: std::sync::Once = std::sync::Once::new();
+                WARNED.call_once(|| eprintln!(
+                    "Warning: OS keychain unavailable; OAuth tokens stored in plaintext in session.json. Keep your account directory private."
+                ));
+                None
             }
+        }
+    }
+
+    pub(super) fn migrate(&mut self) -> Result<()> {
+        // A read must not rewrite a plaintext record if the vault is unavailable.
+        if let Some(key) = self.new_protection() {
+            self.commit(Some(key))?;
         }
         Ok(())
     }
 
     pub(super) fn save(&mut self) -> Result<()> {
-        let mut file = tempfile::NamedTempFile::new_in(&self.dir)?;
-        if self.state.grant.is_some() && self.protection.is_none() {
-            match Protection::create() {
-                Ok(key) => self.protection = Some(key),
-                Err(_) => eprintln!(
-                    "Warning: OS keychain unavailable; OAuth tokens stored in plaintext in session.json. Keep your account directory private."
-                ),
+        self.commit(self.new_protection())
+    }
+
+    fn commit(&mut self, fresh: Option<Protection>) -> Result<()> {
+        if let Err(error) = self.persist(fresh.as_ref().or(self.protection.as_ref())) {
+            // Only a newly allocated key is disposable. The previous record still exists.
+            if let Some(key) = fresh {
+                let _ = vault::remove(&key.id);
             }
+            return Err(error);
         }
-        if let Some(key) = &self.protection
+        if self.state.grant.is_none() {
+            if let Some(old) = self.protection.take() {
+                vault::remove(&old.id)?;
+            }
+        } else if fresh.is_some() {
+            self.protection = fresh;
+        }
+        Ok(())
+    }
+
+    fn persist(&self, protection: Option<&Protection>) -> Result<()> {
+        let mut file = tempfile::NamedTempFile::new_in(&self.dir)?;
+        if let Some(key) = protection
             && self.state.grant.is_some()
         {
             serde_json::to_writer(&mut file, &key.seal(&self.state)?)?;
@@ -155,12 +177,6 @@ impl Account {
         );
         file.as_file().sync_all()?;
         file.persist(self.dir.join("session.json"))?;
-        // Never retire the previous key before the token-free record commits.
-        if self.state.grant.is_none()
-            && let Some(old) = self.protection.take()
-        {
-            vault::remove(&old.id)?;
-        }
         Ok(())
     }
 }

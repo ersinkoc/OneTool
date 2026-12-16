@@ -25,7 +25,7 @@ concurrency:
 env:
   CARGO_NET_OFFLINE: 'true'
   CARGO_BUILD_JOBS: '1'
-  RUSTUP_TOOLCHAIN: '1.99.1'
+  ONETOOL_NATIVE_SHA: ${{ vars.ONETOOL_NATIVE_SHA }}
 
 jobs:
   preflight:
@@ -85,8 +85,6 @@ jobs:
       group: onetool-native
       labels: [self-hosted, Windows, ARM64, onetool-docker]
     timeout-minutes: 65
-    env:
-      RUSTUP_TOOLCHAIN: '1.99.1-x86_64-pc-windows-msvc'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

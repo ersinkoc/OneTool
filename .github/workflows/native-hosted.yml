@@ -2,6 +2,10 @@ name: Hosted native acceptance
 on:
   workflow_dispatch:
     inputs:
+      candidate_sha:
+        description: Reviewed full SHA matching ONETOOL_NATIVE_CANDIDATE_SHA (blank for historical run)
+        type: string
+        default: ''
       windows_only:
         description: Run only the Windows Arm row (same acceptance checks)
         type: boolean
@@ -24,7 +28,7 @@ concurrency:
 jobs:
   acceptance:
     if: github.repository == 'ersinkoc/OneTool' && !github.event.repository.fork && github.ref == 'refs/heads/main'
-    name: ${{ matrix.case }} / ${{ matrix.case == 'windows-arm64' && !inputs.windows_full && 'host' || 'full' }} / ${{ inputs.windows_main && github.sha || 'db9d966' }}
+    name: ${{ matrix.case }} / ${{ matrix.case == 'windows-arm64' && !inputs.windows_full && 'host' || 'full' }} / ${{ inputs.windows_main && github.sha || inputs.candidate_sha || 'db9d966' }}
     strategy:
       max-parallel: 1
       fail-fast: false
@@ -36,8 +40,9 @@ jobs:
     env:
       CASE: ${{ matrix.case }}
       SCOPE: ${{ matrix.case == 'windows-arm64' && !inputs.windows_full && 'host' || 'full' }}
-      RUSTUP_TOOLCHAIN: >-
-        ${{ fromJSON('{"windows-arm64":"1.99.1-x86_64-pc-windows-msvc","macos-intel":"1.99.1-x86_64-apple-darwin","macos-arm64":"1.99.1-aarch64-apple-darwin"}')[matrix.case] }}
+      WINDOWS_MAIN: ${{ inputs.windows_main }}
+      CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+      ONETOOL_NATIVE_CANDIDATE_SHA: ${{ vars.ONETOOL_NATIVE_CANDIDATE_SHA }}
       CARGO_BUILD_JOBS: '1'
     steps:
       - name: Require GitHub-hosted runner
@@ -49,21 +54,37 @@ jobs:
           path: driver
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: candidate
-          ref: ${{ inputs.windows_main && github.sha || 'db9d9668cb51dbcec8ee97fa6e8b4ffb416ddb1c' }}
-          persist-credentials: false
       - name: Check evidence contracts
         working-directory: driver
+        env:
+          WINDOWS_MAIN: 'false'
+          CANDIDATE_SHA: ''
         shell: pwsh
         run: |
           if ($IsWindows) { python -B tests/test_native.py } else { python3 -B tests/test_native.py }
+      - name: Resolve reviewed revision before candidate checkout
+        id: pin
+        shell: pwsh
+        run: |
+          $python = if ($IsWindows) { 'python' } else { 'python3' }
+          $sha = & $python -B driver/tests/hosted.py $env:CASE $env:SCOPE --print-revision
+          if ($LASTEXITCODE -or !$sha) { throw 'Candidate not approved' }
+          "sha=$sha" >> $env:GITHUB_OUTPUT
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          ref: ${{ steps.pin.outputs.sha }}
+          persist-credentials: false
       - name: Prepare pinned Rust and locked dependencies
         working-directory: candidate
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          $python = if ($IsWindows) { 'python' } else { 'python3' }
+          $pin = & $python -B ../driver/tests/hosted.py $env:CASE $env:SCOPE --print-toolchain
+          if ($LASTEXITCODE -or !$pin) { throw 'Missing candidate toolchain' }
+          $env:RUSTUP_TOOLCHAIN = $pin
+          "RUSTUP_TOOLCHAIN=$pin" >> $env:GITHUB_ENV
           if ($IsWindows) {
             rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --force-non-host
           } else {
@@ -109,14 +130,11 @@ jobs:
         env:
           CARGO_NET_OFFLINE: 'true'
           SHARED_TEMP: ${{ steps.vm.outputs.share }}
-          WINDOWS_MAIN: ${{ inputs.windows_main }}
         run: |
           if ($IsWindows) {
             $volume = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($PWD.Path))
             Write-Host "Installer fixture filesystem: $($volume.DriveFormat)"
-            $options = @()
-            if ($env:WINDOWS_MAIN -eq 'true') { $options += '--windows-main' }
-            python -B ../driver/tests/hosted.py $env:CASE $env:SCOPE @options
+            python -B ../driver/tests/hosted.py $env:CASE $env:SCOPE
           } else {
             if (-not $env:SHARED_TEMP) { throw 'Missing read-only test share' }
             $env:TMPDIR = $env:SHARED_TEMP
@@ -130,7 +148,7 @@ jobs:
         run: colima delete --force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-${{ inputs.windows_main && github.sha || 'db9d966' }}-${{ matrix.case }}-${{ env.SCOPE }}-${{ github.run_attempt }}
+          name: native-${{ steps.pin.outputs.sha }}-${{ matrix.case }}-${{ env.SCOPE }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native.json
           if-no-files-found: error
           retention-days: 7

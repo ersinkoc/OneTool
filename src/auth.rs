@@ -331,15 +331,19 @@ impl Account {
                 ])
                 .send()
                 .await?;
-            ensure!(
-                response.status().as_u16() == 200,
-                "revocation failed; session retained, retry logout"
-            );
-            self.state.grant = None;
-            self.save()?;
+            self.finish_logout(response.status())?;
         }
         eprintln!("Signed out.");
         Ok(())
+    }
+
+    fn finish_logout(&mut self, status: reqwest::StatusCode) -> Result<()> {
+        ensure!(
+            status == reqwest::StatusCode::OK,
+            "revocation failed; session retained, retry logout"
+        );
+        self.state.grant = None;
+        self.save()
     }
 }
 
