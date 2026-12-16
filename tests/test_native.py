@@ -262,6 +262,109 @@ class IntelToolsTests(unittest.TestCase):
 
 
 class HostedTests(unittest.TestCase):
+    @patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='Windows', RUNNER_ARCH='ARM64',
+                DOCKER_HOST='', DOCKER_DEFAULT_PLATFORM='', RUSTC='private/rustc.exe')
+    @patch.object(sys, 'argv', ['hosted.py', 'windows-arm64', 'full'])
+    @patch('platform.system', return_value='Windows')
+    @patch('platform.version', return_value='10.0.26200')
+    @patch.object(sys, 'getwindowsversion', create=True)
+    @patch.object(self_hosted, 'run_driver')
+    def test_windows_prerequisite_failure_is_specific_and_private(self, driver, version, _os, _system):
+        version.return_value.build = 26200
+        rust = 'rustc 1.99.1 (58cf8f9c3 2026-10-13)\nhost: x86_64-pc-windows-msvc'
+        replies = [hosted.REVISION, '', 'Arm64', rust, 'npipe:////./pipe/docker_engine', 'linux/arm64', '', '']
+        pulls = ['docker/pull/' + pin.split('@')[0] for pin in native.pinned_images()]
+        steps = ['git/revision', 'git/status', 'pwsh/architecture', 'rustc/version',
+                 'docker/context', 'docker/version', *pulls]
+        private = 'private/path\n::error::private'
+        failures = [(i, FileNotFoundError(private), step + '/not-found') for i, step in enumerate(steps)]
+        failures.extend([
+            (4, PermissionError(private), 'docker/context/access-denied'),
+            (4, 'ssh://private', 'docker/context/rejected'),
+            (4, 'npipe:////./pipe/private', 'docker/context/rejected'),
+            (5, 'linux/amd64', 'docker/version/wrong-platform'),
+            (5, subprocess.TimeoutExpired(private, 60), 'docker/version/timeout'),
+            (6, subprocess.CalledProcessError(1, private, stderr=private), pulls[0] + '/nonzero'),
+        ])
+        for index, failure, label in failures:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as output, \
+                    patch.dict(os.environ, RUNNER_TEMP=output), \
+                    patch('sys.stderr', new_callable=io.StringIO) as log, \
+                    patch('sys.stdout', new_callable=io.StringIO) as out:
+                responses = [subprocess.CompletedProcess([], 0, stdout=s.encode()) for s in replies[:index]]
+                responses.append(subprocess.CompletedProcess([], 0, stdout=failure.encode())
+                                 if isinstance(failure, str) else failure)
+                with patch.object(subprocess, 'run', side_effect=responses) as launch:
+                    self.assertEqual(hosted.main(), 1)
+                self.assertEqual(log.getvalue(), f'windows-arm64 (full): no accepted report: {label}\n')
+                self.assertEqual(out.getvalue(), '')
+                self.assertEqual(list(Path(output).iterdir()), [])
+                self.assertEqual(launch.call_count, index + 1)
+                self.assertEqual(launch.call_args.kwargs['stderr'], subprocess.DEVNULL)
+                driver.assert_not_called()
+
+    @patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='Windows', RUNNER_ARCH='ARM64',
+                DOCKER_HOST='', DOCKER_DEFAULT_PLATFORM='')
+    @patch.object(sys, 'argv', ['hosted.py', 'windows-arm64', 'full'])
+    @patch.object(native, 'detect_host')
+    @patch.object(native, 'run')
+    @patch.object(self_hosted, 'run_driver')
+    def test_windows_missing_files_are_not_mislabeled_as_missing_commands(self, driver, run, host):
+        host.return_value = FullReportTests().report('windows-arm64')
+        checkout = [hosted.REVISION, '']
+        ready = checkout + ['npipe:////./pipe/dockerDesktopLinuxEngine', 'linux/arm64', '', ''] + checkout
+        with tempfile.TemporaryDirectory() as output, patch.dict(os.environ, RUNNER_TEMP=output):
+            for label in ('docker/image-pins/unavailable', 'driver/io-error', 'report/io-error'):
+                run.side_effect = ready
+                driver.side_effect = FileNotFoundError('private') if label.startswith('driver/') else None
+                driver.return_value = host.return_value
+                with self.subTest(label=label), patch('sys.stderr', new_callable=io.StringIO) as log, \
+                        patch('sys.stdout', new_callable=io.StringIO) as out, \
+                        patch.object(native, 'pinned_images', return_value=native.pinned_images(),
+                                     side_effect=FileNotFoundError('private') if label.startswith('docker/') else None), \
+                        patch.object(Path, 'open', side_effect=FileNotFoundError('private')):
+                    self.assertEqual(hosted.main(), 1)
+                    self.assertEqual(log.getvalue(), f'windows-arm64 (full): no accepted report: {label}\n')
+                    self.assertEqual(out.getvalue(), '')
+                    self.assertEqual(list(Path(output).iterdir()), [])
+
+    @patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='Windows', RUNNER_ARCH='ARM64',
+                DOCKER_HOST='', DOCKER_DEFAULT_PLATFORM='')
+    @patch.object(sys, 'argv', ['hosted.py', 'windows-arm64', 'full'])
+    @patch.object(native, 'detect_host')
+    @patch.object(native, 'run')
+    def test_final_git_failure_blocks_an_otherwise_valid_windows_report(self, run, host):
+        row = dict(FullReportTests().report('windows-arm64'), revision=hosted.REVISION,
+                   sha256=hashlib.sha256(b'local build').hexdigest())
+        host.return_value = row
+        checkout = [hosted.REVISION, '']
+        ready = checkout + ['npipe:////./pipe/docker_engine', 'linux/arm64', '', ''] + checkout
+
+        def candidate(command, *, env, **kwargs):
+            binary = Path(env['CARGO_TARGET_DIR']) / row['target'] / 'release' / 'onetool.exe'
+            binary.parent.mkdir(parents=True)
+            binary.write_bytes(b'local build')
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(row).encode())
+
+        for status in ('', FileNotFoundError('private')):
+            with self.subTest(clean=status == ''), tempfile.TemporaryDirectory() as output, \
+                    patch.dict(os.environ, RUNNER_TEMP=output), patch.object(subprocess, 'run', side_effect=candidate), \
+                    patch('sys.stderr', new_callable=io.StringIO) as log, patch('sys.stdout', new_callable=io.StringIO) as out:
+                run.side_effect = ready + [hosted.REVISION, status]
+                result = hosted.main()
+                report = Path(output) / 'native.json'
+                if status == '':
+                    self.assertEqual(result, 0)
+                    self.assertEqual(log.getvalue(), '')
+                    text = report.read_text(encoding='utf-8')
+                    self.assertEqual(json.loads(text), row)
+                    self.assertEqual(out.getvalue(), text + 'native_exit=0\n')
+                else:
+                    self.assertEqual(result, 1)
+                    self.assertEqual(log.getvalue(), 'windows-arm64 (full): no accepted report: git/status/not-found\n')
+                    self.assertEqual(out.getvalue(), '')
+                    self.assertFalse(report.exists())
+
     @patch.object(subprocess, 'run')
     def test_failed_driver_reports_only_a_bounded_stage(self, launch):
         case = 'windows-arm64'
@@ -423,7 +526,8 @@ class HostedTests(unittest.TestCase):
             driver.assert_not_called()
             run.side_effect = [candidate, '', candidate, '']
             hosted.collect('windows-arm64', 'host')
-            driver.assert_called_once_with('windows-arm64', candidate, full=False)
+            driver.assert_called_once_with('windows-arm64', candidate, full=False,
+                                           checkout_command=hosted.windows_command)
 
     @patch.dict(os.environ, RUNNER_ENVIRONMENT='github-hosted', RUNNER_OS='Windows', RUNNER_ARCH='ARM64',
                 GITHUB_REF='refs/heads/main', GITHUB_SHA='a' * 40)
@@ -436,7 +540,8 @@ class HostedTests(unittest.TestCase):
             driver.assert_not_called()
             run.side_effect = ['a' * 40, '', 'a' * 40, '']
             hosted.collect('windows-arm64', 'host', windows_main=True)
-            driver.assert_called_once_with('windows-arm64', 'a' * 40, full=False)
+            driver.assert_called_once_with('windows-arm64', 'a' * 40, full=False,
+                                           checkout_command=hosted.windows_command)
             driver.reset_mock()
             with patch.dict(os.environ, GITHUB_REF='refs/heads/other'), self.assertRaises(ValueError):
                 hosted.collect('windows-arm64', 'host', windows_main=True)

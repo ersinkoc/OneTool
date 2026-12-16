@@ -21,11 +21,11 @@ DOCKER = ['shell::tests::docker_roundtrip', 'acceptance::coding_workflow',
           'acceptance::four_tools_share_sandbox_and_resume_once']
 
 
-def run(*args, timeout=60):
+def run(*args, timeout=60, stderr=None):
     if args[0] in ('cargo', 'rustc'):
         args = (os.environ.get(args[0].upper(), args[0]), *args[1:])
     result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            timeout=timeout, check=True)
+                            stderr=stderr, timeout=timeout, check=True)
     return result.stdout.decode('utf-8', errors='replace').replace('\r\n', '\n').strip()
 
 
@@ -50,17 +50,18 @@ def platform_row(system, machine, triple):
                 asset=f'onetool-{name}-{binary}{ext}')
 
 
-def detect_host():
+def detect_host(*, command=None):
+    command = command or run
     system = platform.system()
     machine = platform.machine()
     if system == 'Windows':
-        machine = run('pwsh', '-NoProfile', '-Command',
-                      '[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()')
+        machine = command('pwsh', '-NoProfile', '-Command',
+                          '[Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()')
         if arch(machine) == 'aarch64' and sys.getwindowsversion().build < 22000:
             raise ValueError('Windows 11 required for x64 emulation')
-    elif system == 'Darwin' and run('sysctl', '-in', 'sysctl.proc_translated') == '1':
+    elif system == 'Darwin' and command('sysctl', '-in', 'sysctl.proc_translated') == '1':
         raise ValueError('run natively, not under Rosetta')
-    rust = run('rustc', '-vV')
+    rust = command('rustc', '-vV')
     triple, = re.findall(r'^host: (\S+)$', rust, re.M)
     row = platform_row(system, machine, triple)
     row.update(rust=rust.splitlines()[0], os_release=platform.version() if system == 'Windows'

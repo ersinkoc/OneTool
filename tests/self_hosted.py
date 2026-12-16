@@ -79,16 +79,18 @@ def validate(text, case, revision):
     return row
 
 
-def check_checkout(revision):
-    if (not re.fullmatch('[0-9a-f]{40}', revision) or native.run('git', 'rev-parse', 'HEAD') != revision
-            or native.run('git', 'status', '--porcelain', '--untracked-files=all')):
+def check_checkout(revision, *, command=None):
+    command = command or native.run
+    if (not re.fullmatch('[0-9a-f]{40}', revision) or command('git', 'rev-parse', 'HEAD') != revision
+            or command('git', 'status', '--porcelain', '--untracked-files=all')):
         raise ValueError('expected clean checkout at the dispatched SHA')
 
 
-def check_engine():
+def check_engine(*, command=None):
+    command = command or native.run
     if os.getenv('DOCKER_HOST') or os.getenv('DOCKER_DEFAULT_PLATFORM'):
         raise ValueError('use a local Docker context without host or platform overrides')
-    endpoint = native.run('docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}')
+    endpoint = command('docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}')
     if not (endpoint.startswith('unix:///') or re.fullmatch(r'npipe:////[.]/pipe/[a-zA-Z0-9_-]+', endpoint)):
         raise ValueError('local Docker engine required')
     return endpoint
@@ -192,7 +194,7 @@ def installer_stage(stream):
     return 'installer'
 
 
-def run_driver(case, revision, *, full):
+def run_driver(case, revision, *, full, checkout_command=None):
     command = [sys.executable, '-B', 'tests/native.py']
     if not full:
         command.append('--host-only')
@@ -219,7 +221,7 @@ def run_driver(case, revision, *, full):
         path = Path(output) / row['target'] / 'release' / binary
         if hashlib.sha256(path.read_bytes()).hexdigest() != row['sha256']:
             raise ValueError('binary hash does not match the acceptance report')
-    check_checkout(revision)
+    check_checkout(revision, command=checkout_command)
     return row
 
 

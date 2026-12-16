@@ -18,20 +18,64 @@ RUNNERS = {
 }
 
 
+class PrerequisiteError(ValueError):
+    """Fixed diagnostic safe for the public job log."""
+
+
+def windows_command(*args, timeout=60):
+    # WinError 2 can omit the executable. Label the actual invocation, not a
+    # separate PATH lookup or an exception that may contain private arguments.
+    step = {
+        ('git', 'rev-parse'): 'git/revision', ('git', 'status'): 'git/status',
+        ('pwsh', '-NoProfile'): 'pwsh/architecture', ('rustc', '-vV'): 'rustc/version',
+        ('docker', 'context'): 'docker/context', ('docker', 'version'): 'docker/version',
+    }.get(args[:2], 'prerequisite')
+    if args[:2] == ('docker', 'pull'):
+        step = 'docker/pull/debian' if args[2].startswith('debian@') else 'docker/pull/rust'
+    try:
+        return native.run(*args, timeout=timeout, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        reason = 'not-found'
+    except PermissionError:
+        reason = 'access-denied'
+    except subprocess.TimeoutExpired:
+        reason = 'timeout'
+    except subprocess.CalledProcessError:
+        reason = 'nonzero'
+    except OSError:
+        reason = 'os-error'
+    raise PrerequisiteError(f'{step}/{reason}')
+
+
 def prepare_engine(case):
     # Check the job-local endpoint *before* any image pulls. No remote service,
     # default platform override or proxy for the bind-mounted /input fixture.
-    endpoint = evidence.check_engine()
-    if case == 'windows-arm64':
+    windows = case == 'windows-arm64'
+    command = windows_command if windows else native.run
+    try:
+        endpoint = evidence.check_engine(command=command)
+    except PrerequisiteError:
+        raise
+    except ValueError:
+        if not windows:
+            raise
+        raise PrerequisiteError('docker/context/rejected') from None
+    if windows:
         if endpoint not in ('npipe:////./pipe/docker_engine', 'npipe:////./pipe/dockerDesktopLinuxEngine'):
-            raise ValueError('Windows requires a local Linux Docker pipe')
+            raise PrerequisiteError('docker/context/rejected')
     elif endpoint != 'unix://' + str(Path.home() / '.colima/default/docker.sock'):
         raise ValueError('expected the job-local Colima socket')
     platform = RUNNERS[case][2]
-    if native.run('docker', 'version', '--format', '{{.Server.Os}}/{{.Server.Arch}}') != platform:
-        raise ValueError('wrong Docker OS or architecture')
-    for image in native.pinned_images():
-        native.run('docker', 'pull', image, timeout=900)
+    if command('docker', 'version', '--format', '{{.Server.Os}}/{{.Server.Arch}}') != platform:
+        raise ValueError('docker/version/wrong-platform' if windows else 'wrong Docker OS or architecture')
+    try:
+        images = native.pinned_images()
+    except (OSError, ValueError):
+        if not windows:
+            raise
+        raise PrerequisiteError('docker/image-pins/unavailable') from None
+    for image in images:
+        command('docker', 'pull', image, timeout=900)
 
 
 def collect(case, scope, *, windows_main=False):
@@ -45,13 +89,14 @@ def collect(case, scope, *, windows_main=False):
         if case != 'windows-arm64' or os.getenv('GITHUB_REF') != 'refs/heads/main':
             raise ValueError('installer verification requires Windows Arm on main')
         revision = os.environ.get('GITHUB_SHA', '')
-    evidence.check_checkout(revision)
-    evidence.check_host(native.detect_host(), case)
+    command = windows_command if case == 'windows-arm64' else native.run
+    evidence.check_checkout(revision, command=command)
+    evidence.check_host(native.detect_host(command=command), case)
     if scope == 'full':
         prepare_engine(case)
     # Re-check after provisioning. The candidate runs its own unmodified driver.
-    evidence.check_checkout(revision)
-    return evidence.run_driver(case, revision, full=scope == 'full')
+    evidence.check_checkout(revision, command=command)
+    return evidence.run_driver(case, revision, full=scope == 'full', checkout_command=command)
 
 
 def main():
@@ -60,15 +105,25 @@ def main():
     parser.add_argument('scope', choices=('full', 'host'))
     parser.add_argument('--windows-main', action='store_true', help='test the dispatched installer revision')
     args = parser.parse_args()
+    stage = 'driver'
     try:
         row = collect(args.case, args.scope, windows_main=args.windows_main)
+        stage = 'report'
         text = json.dumps(row, sort_keys=True)
+        if not os.getenv('RUNNER_TEMP'):
+            raise PrerequisiteError('report/missing-runner-temp')
         with (Path(os.environ['RUNNER_TEMP']) / 'native.json').open('x', encoding='utf-8') as file:
             print(text, file=file)
         print(text)
         print('native_exit=0')
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print(f'{args.case} ({args.scope}): no accepted report: {error}', file=sys.stderr)
+        detail = error
+        if args.case == 'windows-arm64':
+            if isinstance(error, OSError):
+                detail = f'{stage}/io-error'
+            elif isinstance(error, subprocess.SubprocessError):
+                detail = 'driver/timeout' if isinstance(error, subprocess.TimeoutExpired) else 'driver/failed'
+        print(f'{args.case} ({args.scope}): no accepted report: {detail}', file=sys.stderr)
         return 1
     return 0
 
