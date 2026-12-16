@@ -267,7 +267,7 @@ impl Agent {
                         ensure!(
                             !command.trim().is_empty()
                                 && !command.contains('\0')
-                                && command.len() <= 16384,
+                                && command.len() <= crate::limits::COMMAND_BYTES,
                             "invalid command"
                         );
                         Step::Bash {

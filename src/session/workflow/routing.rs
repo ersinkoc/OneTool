@@ -38,7 +38,11 @@ impl Mode {
 
     fn constrained(all: &str) -> bool {
         // Constraints apply even on subsequent lines, including after Edit:.
-        [
+        // English phrases match whole words only, so "no changeset" stays a
+        // request. A Turkish negation stem matches at a word start with any
+        // suffix (dokunmayın, değiştirmeden, dokunmamalısın), so unknown forms
+        // stay read-only; only known affirmative continuations are excluded.
+        const ENGLISH: [&str; 28] = [
             "read only",
             "do not edit",
             "don't edit",
@@ -55,10 +59,6 @@ impl Mode {
             "don't make changes",
             "do not make any changes",
             "don't make any changes",
-            "dosyalara yazma",
-            "dosya yazma",
-            "yazmadan",
-            "değişiklik yapmadan",
             "no edits",
             "no writes",
             "without editing",
@@ -71,6 +71,12 @@ impl Mode {
             "do not touch",
             "do not fix",
             "don't fix",
+        ];
+        const TURKISH: [&str; 12] = [
+            "dosyalara yazma",
+            "dosya yazma",
+            "yazmadan",
+            "değişiklik yapmadan",
             "salt okunur",
             "sadece oku",
             "yalnızca oku",
@@ -79,9 +85,28 @@ impl Mode {
             "dokunma",
             "düzenleme yapma",
             "düzeltme yapma",
-        ]
-        .iter()
-        .any(|constraint| all.contains(constraint))
+        ];
+        let all = format!(" {all} ");
+        ENGLISH
+            .iter()
+            .any(|phrase| all.contains(&format!(" {phrase} ")))
+            || TURKISH.iter().any(|stem| {
+                all.match_indices(&format!(" {stem}")).any(|(at, found)| {
+                    let rest = all[at + found.len()..]
+                        .split(' ')
+                        .next()
+                        .unwrap_or_default();
+                    !Self::affirmative(rest)
+                })
+            })
+    }
+
+    /// Continuations that turn a Turkish negation stem into an unrelated or
+    /// affirmative word: the infinitive (değiştirmek, dokunmaktan) and
+    /// dokunmatik. "-ksizin" (without doing) remains a negation.
+    fn affirmative(rest: &str) -> bool {
+        rest.starts_with("ti")
+            || (rest.starts_with('k') && !rest.starts_with("ksiz") && !rest.starts_with("ksız"))
     }
 
     fn hint(action: &str) -> Self {
@@ -212,5 +237,32 @@ fn constraints_precede_request_hints() {
         ("Update the changelog", Mode::Edit),
     ] {
         assert!(Mode::select(prompt) == expected, "{prompt}");
+    }
+}
+
+#[test]
+fn constraints_match_words_not_fragments() {
+    for prompt in [
+        "Dosyalara dokunmayın, sadece testleri çalıştır",
+        "Kodu değiştirmeden hatayı açıkla",
+        "Kodu değiştirmeksizin açıkla",
+        "Dosyalara dokunmamalısın",
+        "Hiçbir dosyaya dokunmayacaksınız",
+        "Sadece okuyarak özetle",
+        "Bu dosyaya dokunma",
+        "Sadece okuyun ve özetleyin",
+        "Explain the bug; do not touch any files",
+        "Fix nothing. Read only.",
+    ] {
+        assert!(Mode::select(prompt) == Mode::Inspect, "{prompt}");
+    }
+    for prompt in [
+        "Dokunmatik ekran sürücüsünü düzelt",
+        "Dokunmatiği düzelt",
+        "Ayarı değiştirmek için config dosyasını güncelle",
+        "Fix the bug in the no-changeset path",
+        "Update the readme with the readonly flag docs",
+    ] {
+        assert!(Mode::select(prompt) != Mode::Inspect, "{prompt}");
     }
 }

@@ -4,6 +4,14 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Warn with the cause when the model catalog is unavailable for an explicitly requested model, instead of silently using default context limits. Warn once per run while OAuth tokens stay in plaintext because the OS keychain is unavailable, and remove a keychain key that fails verification.
+
+- Read-only routing matches whole words, so words like `dokunmatik` or `no-changeset` no longer force a read-only task. Turkish negations still match with polite and "without" suffixes (`dokunmayın`, `değiştirmeden`).
+
+- When attestation verification fails, the installers now say that releases before attestations need their tag-pinned installer. They still refuse to install unattested downloads.
+
+- Build with Rust 1.100.1, read by CI from `rust-toolchain.toml`. CI now runs `cargo deny` for advisories, licences and sources; `deny.toml` records the accepted `zbus` 5 advisories.
+
 - The [Windows installer](docs/installation.md#prebuilt-binaries) retries brief file locks after the version check, verifies the staged checksum before each move or replacement, and preserves the installation error if cleanup also fails.
 
 - Add [optional tool arguments](docs/cli.md#tool-arguments-and-results) to new four-tool sessions: multiple ranges and outlines for `read_file`, path filters, case folding and continuation for `search`, and all-or-nothing grouped edits for `apply_patch`. Existing sessions keep their saved tool definitions. Do not resume new sessions with an older binary; it rejects these arguments.

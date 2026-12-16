@@ -68,7 +68,7 @@ if [ "$#" -ne 2 ]; then
     gh attestation verify "$file" --repo ersinkoc/OneTool \
         --signer-workflow ersinkoc/OneTool/.github/workflows/release.yml \
         --source-ref "refs/tags/v$version" --deny-self-hosted-runners ||
-        die 'Release attestation verification failed; existing installation unchanged.'
+        die "Release attestation verification failed; existing installation unchanged. If v$version predates attestations, use its tag-pinned installer from the README."
 fi
 chmod 755 "$file"
 result=$("$file" --version) || die 'Binary failed to start. Check the platform requirements in the README.'

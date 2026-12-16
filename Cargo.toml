@@ -25,3 +25,7 @@ webbrowser = "1"
 
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1.11"
+
+[lints.rust]
+# cargo llvm-cov sets cfg(coverage); see src/acceptance.rs.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)'] }

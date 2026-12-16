@@ -1,4 +1,5 @@
 //! A bounded, portable project snapshot. Never extract a container archive onto the host.
+use crate::limits::{PROJECT_BYTES, PROJECT_FILES};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
@@ -166,7 +167,10 @@ impl Project {
     }
 
     pub fn validate(&self) -> Result<()> {
-        ensure!(self.0.len() <= 4096, "project exceeds 4096 files");
+        ensure!(
+            self.0.len() <= PROJECT_FILES,
+            "project exceeds {PROJECT_FILES} files"
+        );
         let mut size = 0;
         for (path, (encoded, _)) in &self.0 {
             ensure!(
@@ -174,7 +178,11 @@ impl Project {
                 "unsafe or non-portable project path"
             );
             size += STANDARD.decode(encoded)?.len();
-            ensure!(size <= 8 * 1024 * 1024, "project exceeds 8 MiB");
+            ensure!(
+                size <= PROJECT_BYTES,
+                "project exceeds {} MiB",
+                PROJECT_BYTES >> 20
+            );
         }
         Ok(())
     }

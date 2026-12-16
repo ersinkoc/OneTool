@@ -1,8 +1,10 @@
 # OneTool — Quality & Currency Audit
 
-**Audited commit:** `3cb0612` (`main`, clean working tree at time of writing) · **Date:** 2026-12-16 · **Mode:** read-only
+**Audited commit:** `7a4bd48` (`main`, clean tree) · **Date:** 2026-12-16 · **Mode:** read-only (this file is the only write)
 
-> HEAD moved from `f75c0be` (with uncommitted changes) to `3cb0612` during the audit. All `file:line` references below were re-checked against `3cb0612`.
+This report replaces the earlier audit of `3cb0612`. Its findings were re-derived from scratch, not carried over. Several earlier findings no longer hold: plaintext tokens, floating Pages action tags and the Node 20 `engines` range are all fixed at `7a4bd48`.
+
+Labels: **[V]** Verified (tool run, registry/API check or file read) · **[I]** Inferred (judgement from reading code).
 
 ---
 
@@ -10,11 +12,10 @@
 
 | | |
 |---|---|
-| **Overall score** | **75.1 / 100** |
-| **Grade** | **B** (lower edge) |
-| **Verdict** | A carefully written, well-tested Rust CLI with a strong sandbox and very current dependencies. The main weaknesses are its age and process (v0.0.11, 4 days of history, a single author, bulk commits), a few long orchestration functions, and an unsigned `curl \| sh` install path. |
-| **Score fragility** | 75.1 sits 0.1 above the B/C boundary. Security (7) and Performance (7) were each judged deliberately: the sandbox, OAuth and sync controls are strong, and the open items are hardening work. A one-point drop in any category would make the grade C. |
-| **Production-ready?** | **Conditional.** It is suitable for early adopters who run `--isolated` or `--mode edit` on version-controlled projects. It is not yet suitable as a default tool on important repositories. The default mode writes model edits back to the host automatically, and Bash runs without approval (`README.md:12`, documented). The project has no release signing, and it has existed for less time than it takes to observe real-world failure modes. |
+| **Overall score** | **75.8 / 100** |
+| **Grade** | **B** (0.8 above the B/C line; a one-point drop in Tests, Security, Currency or Architecture makes it C) |
+| **Verdict** | A disciplined, heavily tested Rust CLI with a strong Docker sandbox and very current dependencies. Its weaknesses are maturity (4 days of history, bulk commits), a few long orchestration functions, repeated inline limits, and installers on `main` that cannot install the release they pin. |
+| **Production-ready?** | **Conditional.** Usable by early adopters on version-controlled projects. New synchronized sessions now default to approval before write-back (`src/session/startup.rs:62-71`) [V], but Bash still runs unapproved inside the sandbox, and prompts and tool output go to OpenAI (documented in `README.md:12`). The main-branch installers are broken for their pinned version (Issue #1), and the project has no track record beyond 4 days. |
 
 ---
 
@@ -22,32 +23,36 @@
 
 | Category | Score | Weight | Weighted | Rationale |
 |---|---:|---:|---:|---|
-| Correctness & Reliability | 8 | 15 | 12.0 | Pervasive `anyhow` context, only 2 `unwrap()`/2 `expect()` outside tests, atomic writes with re-check before persist. Deductions: heuristic intent routing and one silently swallowed error. |
-| Architecture & Modularity | 7 | 12 | 8.4 | Clear module split (auth/api/shell/project/session). Deductions: orchestration is concentrated in long functions (`run_session` 274 lines, `dispatch` 205 lines), and everything lives in a single binary crate with no library boundary. |
-| Readability & Consistency | 7 | 10 | 7.0 | Consistent naming, and the comments explain *why*. Deductions: 12 production functions over 80 lines and 39 over 50. |
-| Test Quality | 8 | 12 | 9.6 | 247 tests, all passing, including end-to-end runs against real offline Docker with a scripted SSE model and security edge cases. Deductions: no measured coverage, and a slow serial run (~9 min). |
-| Security | 7 | 12 | 8.4 | Strong container hardening, PKCE + state + nonce + JWT validation, and strict path checks. Deductions: tokens stored in plaintext JSON, unsigned `curl \| sh` from `main`, floating action tags in `pages.yml`, and auto write-back on by default. |
-| Currency | 8 | 12 | 9.6 | 14 of 15 crates are at the latest version and the 15th is one patch behind. Deductions: Rust is one minor version behind, TypeScript is a major behind, the Pages actions are 1–3 majors behind, and `engines` admits EOL Node 20. |
-| Dependency Hygiene | 8 | 7 | 5.6 | Lean (15 direct crates), both lockfiles present, `--locked` in CI. Deductions: Dependabot does not cover npm, and no MSRV is declared. |
-| Performance | 7 | 5 | 3.5 | Everything is bounded (8 MiB at `src/project/sync.rs:17`, 4,096 files, output caps). Deductions: whole-project base64 in memory (`src/project/sync.rs:537`) and 25 ms lock polling (`src/locking.rs:26`). Acceptable for a CLI. |
-| Documentation Accuracy | 8 | 5 | 4.0 | Every sampled command, flag and limit exists in code. Deductions: the README is very dense, and the `github-setup/templates` copies have drifted from `.github`. |
-| AI Generation Traces | 7 | 10 | 7.0 | No stubs, TODOs or fake tests. Deductions: bulk commits (up to 7.6k lines), a stale duplicated template tree, and minor copy-paste. |
-| **Total** | | **100** | **75.1** | |
+| Correctness & Reliability | 8 | 15 | 12.0 | No `unwrap`/`expect` in production paths (all 7 hits are in tests) [V]. Strict model-output validation, atomic writes with a re-check before persist. Two errors are swallowed silently (Issues #5, #6). |
+| Architecture & Modularity | 7 | 12 | 8.4 | Clean module split (auth/api/shell/project/session), `cfg(test)` seams for keychain and account dir. Deductions: `run_session` 233 lines, `Session::task` 167 lines, single binary crate, default policy spread over three layers. |
+| Readability & Consistency | 7 | 10 | 7.0 | Consistent naming and terse comments that explain *why*. 35 of 469 production functions exceed 50 lines and 10 exceed 80 [V, script]. Limits are repeated as literals. |
+| Test Quality | 8 | 12 | 9.6 | 249 Rust tests pass, including Docker end-to-end runs; 29 + 1 Python tests pass [V]. Production line coverage 77.1% [V, llvm-cov], probably undercounted for code driven through subprocesses. Five session files show 0%. |
+| Security | 8 | 12 | 9.6 | `--network=none`, read-only rootfs, `cap-drop=ALL`, non-root, digest-pinned images; PKCE + state + nonce + JWT; AES-GCM tokens with an OS-keychain key; SHA-pinned actions; attested releases [V]. Residual risks: plaintext fallback, Unix-only directory permissions, unapproved Bash. |
+| Currency | 8 | 12 | 9.6 | 16 of 17 direct crates at latest, 1 a patch behind; all 7 actions at latest [V]. Rust 1.99 is EOL per upstream policy; TypeScript is a major behind; three transitive crates are flagged unmaintained. |
+| Dependency Hygiene | 8 | 7 | 5.6 | 17 direct crates, lean feature sets, `--locked` build passes [V]. `keyring` pulls the `zbus` async stack (+771 lock lines in one commit). Duplicate `syn`/`windows-sys`. |
+| Performance | 7 | 5 | 3.5 | Hard caps everywhere (8 MiB, 4,096 files, timeouts) [V]. The context-trim loop re-serializes the whole request on every iteration; lock acquisition polls every 25 ms; snapshots are full base64 copies. Not profiled. |
+| Documentation Accuracy | 7 | 5 | 3.5 | 12 README limits checked against code, all match [V], and the default-policy claim is true [V]. But the installers on `main` contradict the README's "v0.0.11 predates attestations" (Issue #1). Docs are very voluminous (roadmap 63 KB). |
+| AI Generation Traces | 7 | 10 | 7.0 | Code-level traces are rare: no stubs, fake tests, clutter, noise comments or `#[allow]`. Strong process signal: 58 commits in 4 days from one author, eight commits over 1.9k lines each. Plus repeated magic literals and duplicated test scaffolding. |
+| **Total** | | **100** | **75.8** | |
 
 ---
 
 ## 3. Currency Table
 
-### Rust crates (direct dependencies; `Cargo.toml` vs `Cargo.lock` vs crates.io)
+Method key: **crates.io API** = `GET /api/v1/crates/<name>` on 2026-12-16; **npm** = `npm outdated` / registry; **GH API** = `gh api repos/<a>/releases/latest`; **OSV** = `api.osv.dev/v1/querybatch` over all 291 `Cargo.lock` packages. `cargo-outdated`/`cargo-audit` are not installed, and none were downloaded.
 
-| Dependency | In use (lock) | Latest stable | Status | Risk | Verification |
+### Rust (direct)
+
+| Dependency | In use (lock) | Latest | Status | Risk | Method |
 |---|---|---|---|---|---|
+| aes-gcm | 0.11.1 | 0.11.1 | Current | Low | crates.io API |
 | anyhow | 1.0.105 | 1.0.105 | Current | Low | crates.io API |
 | base64 | 0.23.1 | 0.23.1 | Current | Low | crates.io API |
 | clap | 4.6.10 | 4.6.10 | Current | Low | crates.io API |
-| httpdate | 1.0.3 | 1.0.4 | Patch behind | Low | crates.io API |
+| httpdate | 1.0.3 | 1.0.4 | Minor behind (patch) | Low | crates.io API |
 | ignore | 0.4.35 | 0.4.35 | Current | Low | crates.io API |
 | jsonwebtoken | 12.0.0 | 12.0.0 | Current | Low | crates.io API |
+| keyring | 4.2.0 | 4.2.0 | Current | Low (pulls unmaintained transitive crates, below) | crates.io API |
 | reqwest | 0.13.5 | 0.13.5 | Current | Low | crates.io API |
 | serde | 1.0.230 | 1.0.230 | Current | Low | crates.io API |
 | serde_json | 1.0.157 | 1.0.157 | Current | Low | crates.io API |
@@ -56,38 +61,48 @@
 | tokio | 1.54.2 | 1.54.2 | Current | Low | crates.io API |
 | uuid | 1.29.3 | 1.29.3 | Current | Low | crates.io API |
 | webbrowser | 1.2.8 | 1.2.8 | Current | Low | crates.io API |
-| winapi-util (Windows) | 0.1.11 | 0.1.11 | Current (last release 2025-09-07) | Low | crates.io API |
+| winapi-util (Windows) | 0.1.11 | 0.1.11 | Current (last release 2025-09) | Low | crates.io API |
 
-**Vulnerabilities:** 0 known advisories across all **222** locked crates. This is **Verified** with the OSV batch API, because `cargo audit` is not installed. As a positive control, `time 0.1.43` correctly returned `RUSTSEC-2020-0071`.
+### Rust (transitive, flagged)
 
-### Website (`website/package-lock.json` vs npm registry)
-
-| Dependency | In use (lock) | Latest | Status | Risk | Verification |
-|---|---|---|---|---|---|
-| next | 16.5.1 | 16.5.2 | Patch behind | Low | `npm view` |
-| react / react-dom | 19.3.1 | 19.3.1 | Current | Low | `npm view` |
-| three / @types/three | 0.180.0 | 0.187.0 | Minor behind (0.x, so potentially breaking) | Low | `npm outdated` |
-| typescript | 5.9.3 | 7.0.2 | **Major behind** | Low (dev only) | `npm view` |
-| @types/node | 22.20.8 | 26.6.12 | Major behind (tracks the Node 22 runtime; intentional) | Low | `npm view` |
-| react-markdown, remark-gfm, @fontsource-variable/* | 10.1.0, 4.0.1, 5.3.1 | same | Current | Low | `npm outdated` |
-
-`npm audit`: **0 vulnerabilities** (Verified).
-
-### Runtimes, toolchains and CI actions
-
-| Item | In use | Latest / EOL | Status | Verification |
+| Crate | In use | Advisory | Status | Path |
 |---|---|---|---|---|
-| Rust toolchain (CI and release) | 1.99.1 (`.github/workflows/ci.yml:18`) | 1.100.1 (2026-11-25) | Minor behind | static.rust-lang.org channel manifest |
-| Rust edition | 2024 | — | Current | `Cargo.toml:4` |
-| MSRV | Not declared. Builds on 1.93.0. Fails on 1.88.0 because `uuid` requires 1.89. | — | Undeclared | Ran `cargo +1.93.0 check` and `cargo +1.88.0 check` |
-| Node (Pages CI) | 22 (`pages.yml:47`) | EOL 2027-04-30 | Supported | nodejs/Release `schedule.json` |
-| Node (`engines`) | `>=20.9.0` (`website/package.json:12`) | Node 20 EOL 2026-04-30 | **Admits an EOL runtime** | nodejs/Release `schedule.json` |
-| Sandbox images | `debian:bookworm-slim` (built 2026-11-23), `rust:1.99.1-bookworm` (built 2026-11-05), digest-pinned (`src/shell.rs:18-21`) | — | Current, reproducible | `docker image inspect` |
-| Python in coding image | 3.11.2 | EOL Unverified | Unverified | `docker run … python3 --version` |
-| actions/checkout, upload-artifact (most workflows) | SHA-pinned v7.0.1, v7.0.2 | v7.0.1, v7.0.2 | Current; the SHAs match their tags | `gh api …/git/ref/tags` |
-| `pages.yml` actions | `checkout@v4`, `setup-node@v4`, `configure-pages@v5`, `upload-pages-artifact@v3`, `deploy-pages@v4` | v7.0.1, v7.2.0, v6.0.0, v5.0.0, v5.0.1 | **1–3 majors behind and tag-pinned** | `gh api …/releases/latest` |
+| zvariant | 5.15.1 | RUSTSEC-2026-0370 "unmaintained" (2026-10-16) | Abandoned | keyring → zbus-secret-service-keyring-store / secret-service → zbus 5.19.0 (latest zbus 6.6.0) |
+| zbus_names | 4.3.5 | RUSTSEC-2026-0371 "unmaintained" | Abandoned | same |
+| zvariant_derive | 5.15.1 | RUSTSEC-2026-0372 "unmaintained" | Abandoned | same |
 
-**Deprecated APIs:** None found. The code uses recent std APIs such as `File::try_lock` (`src/locking.rs:24`), `std::env::home_dir` (`src/auth.rs:110`) and let-chains. Clippy with `-D warnings` is clean. **Duplicate libraries for the same job:** None found.
+OSV found no other advisories among the 291 locked packages [V]. These three are maintenance notices, not exploitable vulnerabilities.
+
+### Website (`website/package.json`)
+
+| Dependency | In use | Latest | Status | Method |
+|---|---|---|---|---|
+| next | 16.5.1 | 16.5.2 | Minor behind (patch) | npm outdated + registry |
+| react / react-dom | ^19.2 (lock 19.x) | 19.x | Current | npm outdated (not listed) |
+| three | 0.180.0 | 0.187.0 | Minor behind (7 × 0.x minors, potentially breaking) | npm outdated |
+| @types/three | 0.180.0 | 0.187.0 | Minor behind | npm outdated |
+| typescript (dev) | 5.9.3 | 7.0.2 | Major behind | npm outdated + registry |
+| @types/node (dev) | 22.20.8 | 26.6.12 | Major behind (intentionally matches `engines: >=22`) | npm outdated |
+| @types/react (dev) | 19.3.3 | 19.3.4 | Patch behind | npm outdated |
+| react-markdown, remark-gfm, @fontsource-variable/* | — | — | Current (not listed by `npm outdated`) | npm outdated |
+
+`npm audit` reported 0 vulnerabilities, with and without dev dependencies [V].
+
+### GitHub Actions — all at latest release [V, GH API]
+
+checkout v7.0.1 · setup-node v7.2.0 · configure-pages v6.0.0 · upload-pages-artifact v5.0.0 · deploy-pages v5.0.1 · attest v4.2.2 · upload-artifact v7.0.2. All are pinned to full commit SHAs.
+
+### Runtimes
+
+| Runtime | Pinned | Latest | EOL status | Method |
+|---|---|---|---|---|
+| Rust | 1.99.1 (`rust-toolchain.toml:2`, CI, release) | 1.100.1 (2026-11-27) | 1.99 **EOL since 2026-11-12** (Rust supports only the latest stable) | static.rust-lang.org manifest + endoflife.date |
+| Rust edition | 2024 | 2024 | Current | Cargo.toml |
+| Node (Pages CI) | 22 (`pages.yml:47`), `engines >=22` | v26.15.0 LTS | 22 supported until 2027-04-30 | nodejs.org index + Release schedule |
+| Python (github-setup) | "3.9+" (`github-setup/README.md:3`) | — | 3.9 **EOL 2025-10-31**: the stated floor is unsupported | endoflife.date |
+| Docker images | `rust@sha256:e6f2…` / `debian@sha256:e67e…` (`src/shell.rs:18-21`) | — | Built 2026-11-05 / 2026-11-23 | `docker image inspect` |
+
+**Lockfile:** `Cargo.lock` is present and consistent: `cargo clippy --locked` and `cargo test --locked` succeed [V]. `website/package-lock.json` is present. **Deprecated APIs:** none found in Rust (clippy `-D warnings` is clean) or in the website (no legacy lifecycles, `ReactDOM.render`, `getInitialProps`, `next/router` or `forwardRef`) [V, grep]. **Overlapping libraries:** none. There is one HTTP client, one async runtime and one hashing family.
 
 ---
 
@@ -95,100 +110,120 @@
 
 | # | Trace | Count | Severity | Sample references |
 |---|---|---:|---|---|
-| 1 | Hallucinations (packages, APIs, flags) | 0 | — | Every crate resolves on crates.io. All 16 sampled flags named in README/docs appear in `onetool --help`. All 11 slash commands exist in `src/session/repl.rs`. Documented limits match the code (`src/main.rs:65` ↔ `src/main.rs:214`, `src/shell.rs:261`). *Verified* |
-| 2 | Fake implementations / stubs | 0 | — | Zero `TODO`/`FIXME`/`todo!`/`unimplemented!` in `src`, `tests` and `website/app`. *Verified (grep)* |
-| 3 | Fake tests | 0 material | Low | 7 `assert!(Cli::try_parse_from(..).is_ok())` parse checks (e.g. `src/acceptance/workflow/automation.rs:9`) are shallow but legitimate. No `assert!(true)`. E2E tests drive real Docker. *Verified* |
-| 4 | Copy-paste bloat | 2 | Medium | The `github-setup/templates/**` tree duplicates `.github/**` and has drifted (`templates/workflows/ci.yml:15` uses `checkout@v4`, while the live file pins a SHA). The test helper `fn project(files)` is duplicated (`src/shell/tests/files.rs:6`, `src/session/verify/preserved/tests.rs:10`). *Verified* |
-| 5 | Session inconsistency | 2 | Low | Action pinning style differs between workflows (SHA pins vs `pages.yml:42-78` tags). Some tests are bare top-level `#[test]` in production files (`src/api.rs:134`, `src/main.rs:133`) while others use `mod tests` files. *Verified* |
-| 6 | Noise comments | 0 | — | 490 comment lines (~2% of Rust). Sampled comments explain intent, e.g. `src/locking.rs:19`. No emoji logs. *Inferred (sampled)* |
-| 7 | Over-defensive / over-abstracted | Low | Low | Validation is dense but purposeful: security boundaries and a strict model contract. No single-use factory or manager layers seen. *Inferred* |
-| 8 | Versioned-file clutter | 0 | — | No `*_old`, `*_v2`, `backup` or similar files among the tracked files. *Verified* |
-| 9 | Dead code | 0 found | — | Zero `#[allow(` or `#[expect(` attributes, so dead-code lints are active and clippy `-D warnings` passes. No commented-out code blocks. *Verified* |
-| 10 | Silent error swallowing | 1 | Low | `src/api.rs:113-119` discards a model-catalog fetch error when the user names a model and falls back to unknown metadata. The `let _ = write!(stderr)` calls in `src/progress.rs:190,270` are idiomatic. *Verified* |
+| 1 | Hallucinations | 0 confirmed | Low | The OAuth contract (`/api/accounts/authorize`, token endpoint, scopes `chatgpt.tokens.use.direct`/`resource.invoke`, `dynamic_agent_client`, `ext_agent_host_id`, `agent_name_hint`) matches OpenAI's SIWC docs [V, web fetch; part of the sign-in page was read only as a summary]. The revoke path (`src/auth.rs` `logout`) and the JWKS URL are **Unverified**: the fetched pages don't state them. |
+| 2 | Fake implementations | 0 | — | No `todo!`/`unimplemented!`/TODO/FIXME in sources [V]. The "simulated" model in `src/acceptance/workflow/quality.rs:1` is test-only. |
+| 3 | Fake tests | 0 | — | No `assert!(true)`. All 13 assertion-free hits are fixture strings or tests that delegate to asserting helpers (e.g. `src/session/budget/tests.rs:54`) [V]. |
+| 4 | Copy-paste bloat | 4 blocks | Low | Near-identical 15-line test-binary subprocess builders at `src/acceptance.rs:118`, `src/acceptance/turns.rs:18`, `src/acceptance/workflow/exits.rs:264`, `src/acceptance/workflow/automation/unattended.rs:12` |
+| 5 | Session inconsistency | 2 | Low | The default policy is stated three ways: `WorkingMode` `#[default] Auto` (`src/session/mode.rs:9`), `Policy::Always` in `Session::new` (`src/session.rs:142`), and the real default `WorkingMode::Edit` → `Ask` (`src/session/startup.rs:66-71`). Schema version as a bare literal: `state.version = 3` (`src/session.rs:629`). |
+| 6 | Noise comments | 0 | — | 497 comment lines in 24,176 Rust lines (2%). Sampled comments explain intent, e.g. `src/locking.rs:19`. No emoji logs. |
+| 7 | Over-abstraction | 0 | — | No single-use factory/manager layers. The `vault` module split (`src/auth/storage.rs`) is a deliberate test seam. |
+| 8 | Versioned-file clutter | 0 | — | `git ls-files` shows no `_old`/`_v2`/`backup`/`enhanced` names [V]. |
+| 9 | Dead code | 0 found | Low | No `#[allow(dead_code)]`, clippy is clean, no commented-out code blocks [V]. Leftover untracked `github-setup/templates/` directory on disk only. |
+| 10 | Silent error swallowing | 3 | Medium | `src/api.rs:113-119` (catalog error dropped); `src/auth/storage.rs` `migrate` (`if let Ok(key) = Protection::create()`, no warning); website `app/sculpture.tsx` `.catch(() => {})` (intentional, commented fallback) |
 | 11 | Inconsistent dependency choices | 0 | — | — |
-| 12 | Doc–code mismatch | 0 | — | No README or docs claim checked was false: 16 flags, 11 slash commands, and the turn, time and size limits. *Verified* |
-| 13 | Generic naming | Low | Low | There are no `utils`, `helpers` or `common` modules. Some very short generic type and function names (`Scan` `src/project/sync.rs:488`, `Rules` `:438`, `Change` `:556`; `validate` defined 7×, `run` 6×) reduce greppability. *Verified (count)* |
-| 14 | Hardcoded values | 4 | Medium | A model-window override of 828,000 for 5 hardcoded slugs (`src/api.rs:25-26`) replaces catalog values (the test fixture at `src/api.rs:137` reports 272,000; documented in `docs/runtime.md:60`). Candidate SHA `db9d9668…` is hardcoded in `.github/workflows/native-hosted.yml:55`. The turn, timeout and deadline limits are inline literals (`src/main.rs:214`, `src/shell.rs:261`). The routing prefix `"please "` is listed twice (`src/session/workflow/routing.rs:79,83`). *Verified* |
+| 12 | Doc–code mismatch | 1 | High | `install.sh:4,68` / `install.ps1:33,109` require attestations for v0.0.11, which has none (Issue #1) |
+| 13 | Generic naming | 0 | — | No `utils`/`helpers`/`common`/`manager` modules [V] |
+| 14 | Hardcoded values | ~90 literal sites | Medium | `16384` ×12, `4096` ×15, `1024 * 1024` ×25, `Duration::from_secs(N)` ×27 in production code [V, grep]. E.g. `src/main.rs:183`, `src/agent.rs:270`, `src/project/sync.rs:162,525`, `src/shell.rs:230`. Bilingual EN/TR keyword lists in `src/session/workflow/routing.rs:41-82`. |
 
-**Git history signal:** 57 commits between 2026-12-13 and 2026-12-16, all by one author. The largest commits are `7aa45d3` (+7,641 lines), `e4e3555` (+4,140, labelled `chore(release)` but carrying features) and `b504426` (`init`, +3,478). The repository tracks AI tooling config (`.wrongstack/project.json`) and a kanban log (`docs/kanban.md`). Roughly 11.5k lines of production Rust in 4 days points to agent-assisted generation. Commit messages are consistently good Conventional Commits. *Counts and sizes Verified (git log); the generation inference is Inferred.*
+**Process signals** [V, git]: 58 commits, 2026-12-13 → 12-16, one author. Large commits: `7aa45d3` +7,641 lines, `e4e3555` +4,140, `b504426 init` +3,478, `4217ff6` +2,321, `e3abe91` +2,307. Conventional-commit messages with descriptive bodies. This pace is consistent with bulk AI-assisted generation; the code that resulted is nonetheless clean.
 
 ---
 
 ## 5. Top 10 Critical Issues
 
-1. **Install path has integrity but no authenticity (Security, M).** `README.md:23` uses `irm https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1 | iex`, and `install.sh:55` runs `fetch SHA256SUMS …` from the same origin as the binary. A compromised `main` branch or release reaches every new install. *Why:* the checksum only proves the download was not corrupted, not who made it. *Fix:* sign releases (Sigstore/cosign or GitHub artifact attestations), verify the signature in both installers, and point the README at the pinned-tag installers instead of `main`. *Inferred.*
+**1. Main-branch installers cannot install their pinned release** [V] · Effort **S**
+- *Where:* `install.sh:4` `version=0.0.11` + `install.sh:68` `gh attestation verify "$file" …`; `install.ps1:33` `$version = '0.0.11'` + `install.ps1:109`.
+- *Evidence:* the GitHub attestations API returns **404** for the v0.0.11 linux-x86_64 digest `sha256:2feda583…`. The v0.0.11 tag's `install.sh` has no attestation step (`git show v0.0.11:install.sh | grep -c attestation` → 0). `README.md:16` says "v0.0.11 predates artifact attestations".
+- *Why it matters:* anyone running the installer from `main`, or a fork's raw URL, gets "Release attestation verification failed" every time. README users are unaffected because they use the tag-pinned script.
+- *Fix:* skip attestation for versions below the first attested release, or bump the pinned version only when cutting an attested release. Add a CI check that the pinned version's assets have attestations.
 
-2. **Automatic write-back is the default (Security/UX, M).** `README.md:12`: "`onetool` automatically writes eligible changes to the current directory after each answer. Bash runs without approval." The write path itself is robust (`src/project/sync.rs:300` blocks dotfiles such as `.github` and credential names, and rejects links and hardlinks). However, a prompt-injected model can still plant code in `build.rs`, `Makefile` or test files, which then runs on the host. *Fix:* make `--mode edit` (approval before sync), or sync only after checks pass, the default for new sessions. *Inferred.*
+**2. Rust toolchain pinned to an EOL release** [V] · Effort **S**
+- *Where:* `rust-toolchain.toml:2` `channel = "1.99.1"`; repeated in `.github/workflows/ci.yml` and `release.yml` (`RUSTUP_TOOLCHAIN: '1.99.1'`).
+- *Why:* 1.99 left support on 2026-11-12, so security fixes land only in 1.100.x. The version string is duplicated in about 6 places.
+- *Fix:* bump to 1.100.1 and derive CI's toolchain from `rust-toolchain.toml` instead of repeating it.
 
-3. **OAuth tokens stored in plaintext (Security, M).** `src/auth.rs:211-214` writes the refresh and access tokens to `~/.onetool/session.json` with `serde_json::to_writer`. Directory permissions are set to `0o700` only on Unix (`src/auth.rs:168`), and Windows relies on the profile's default ACLs. *Fix:* use the OS keychain through the `keyring` crate, with the file as a fallback. *Verified (code); risk Inferred.*
+**3. Long orchestration functions concentrate risk** [V, script] · Effort **M**
+- *Where:* `src/session.rs:524` `run_session` (233 lines), `src/session.rs:242` `task` (167), `src/session/compact.rs:76` `fit_history` (147), `src/session/workflow.rs:519` `verify_answer` (134).
+- *Why:* each mixes REPL events, policy checks, budget, I/O and checkpointing, and these are the code paths that decide host write-back.
+- *Fix:* extract the REPL event handling (`src/session.rs:699-750`) and the per-step tool execution (`src/session.rs:323-382`) into named methods.
 
-4. **`pages.yml` actions are tag-pinned and 1–3 majors behind (Security/Currency, S).** `.github/workflows/pages.yml:42` has `actions/checkout@v4`, and line 78 has `actions/deploy-pages@v4`. Every other workflow uses SHA pins. *Why:* a moving tag in a workflow with Pages deploy permissions is a supply-chain risk. *Fix:* pin to SHAs at the latest majors (v7, v7, v6, v5, v5). *Verified.*
+**4. Limits duplicated as magic literals** [V] · Effort **S–M**
+- *Where:* `src/main.rs:183` `prompt.len() <= 16384`; `src/agent.rs:270` `command.len() <= 16384`; `src/project/sync.rs:162` and `:525` `4096`; `src/shell.rs:230` `&mut (32 * 1024 * 1024), &mut 4096`.
+- *Why:* these limits are part of the documented contract (README tables). Changing one copy silently desynchronizes the docs, the model schema and enforcement.
+- *Fix:* one `limits` module of named `const`s, with a test that asserts the README and schema strings reference them.
 
-5. **Orchestration lives in very long functions (Architecture, M).** `src/session.rs:522` `async fn run_session(` is 274 lines, `src/session/repl.rs:149` `fn dispatch(` is 205, and `src/session/workflow/routing.rs:13` `select` is 168. *Why:* these are the most-changed files (`src/session.rs` has been touched in 18 commits), so their review cost grows. *Fix:* extract the resume, export and validation phases, and turn the REPL command table into data plus one handler per command. *Verified (measured).*
+**5. Model-catalog failure is swallowed when a model is requested** [V] · Effort **S**
+- *Where:* `src/api.rs:113-119` — `catalog.unwrap_or_default()…unwrap_or_else(|| Model::from_metadata(slug, &Value::Null))`.
+- *Why:* an auth, network or 5xx error on `/models` is discarded, and the session proceeds with no context-window metadata. Budget trimming then falls back to defaults without telling the user.
+- *Fix:* propagate non-"not found" errors, or at least print a warning with the cause.
 
-6. **Keyword-based intent routing (Correctness, M).** `src/session/workflow/routing.rs:75-170` classifies tasks from the first word of English or Turkish prompts, and `"please "` appears twice in the prefix list (lines 79 and 83). Misrouting changes the workflow, for example Inspect vs Edit. *Fix:* keep the explicit `--mode` and `Read-only:` controls as the authority, treat routing as a hint, and add table tests of real prompts. *Inferred.*
+**6. Silent and plaintext keychain fallbacks** [V] · Effort **S**
+- *Where:* `src/auth/storage.rs` `migrate` (`&& let Ok(key) = Protection::create()`) ignores the failure silently. `save` writes tokens in plaintext with only a warning (`src/auth/storage.rs:125`). Directory hardening is `#[cfg(unix)]` only (`src/auth.rs:162-165`), so Windows `%USERPROFILE%\.onetool` keeps inherited ACLs. If the read-back in `Protection::create` mismatches (`:57`), the key written at `:53` is left orphaned in the keychain.
+- *Why:* on headless Linux without Secret Service, refresh tokens stay on disk in plaintext indefinitely.
+- *Fix:* add an opt-in or explicit `--allow-plaintext-tokens` flag, warn in `migrate` too, set a restrictive ACL on Windows, and remove the key when verification fails.
 
-7. **The duplicated `github-setup/templates` tree has drifted (Hygiene, S).** `github-setup/templates/workflows/ci.yml:15` has `uses: actions/checkout@v4`, while the live `.github/workflows/ci.yml:15` pins a SHA. Running `setup.py` could re-seed weaker workflows. *Fix:* generate the templates from `.github`, or delete them. *Verified.*
+**7. Unmaintained transitive crates via `keyring`** [V] · Effort **S** (to track), **M** (to replace)
+- *Where:* `Cargo.lock:2770` `zbus 5.19.0` → `zvariant`, `zbus_names`, `zvariant_derive` (RUSTSEC-2026-0370/0371/0372).
+- *Fix:* follow `keyring`/`secret-service` for a move to zbus 6, and add `cargo deny check advisories` to CI so the next notice fails the build.
 
-8. **A hardcoded per-slug context-window override (Maintainability, S).** `src/api.rs:25-26` has `"gpt-6.3-astra" | … => { Some(828_000) }`. It takes precedence over any catalog value and is documented in `docs/runtime.md:60`. The budget is compared against serialized request *bytes* × 4/5 (`src/agent.rs:208`), so it is conservative, and no overflow risk was shown. The concern is maintenance: model names hardcoded in a binary go stale with every new model. *Fix:* move overrides into user or config data, or use them only when the catalog has no value. *Inferred.*
+**8. No advisory/licence gate in CI** [V] · Effort **S**
+- *Where:* `.github/workflows/ci.yml` runs fmt, clippy and tests only. Dependabot (`.github/dependabot.yml`) updates versions but doesn't flag unmaintained crates.
+- *Fix:* add a `cargo deny` (or `cargo audit`) job.
 
-9. **Website `engines` allows EOL Node, and Dependabot skips npm (Currency, S).** `website/package.json:12` has `"engines": { "node": ">=20.9.0" }` (Node 20 EOL 2026-04-30), and `.github/dependabot.yml` covers only `cargo` and `github-actions`. TypeScript is 5.9.3 against 7.0.2. *Fix:* set `>=22`, add an `npm` ecosystem entry for `/website`, and plan the TypeScript 7 upgrade. *Verified.*
+**9. Prompt-mode routing uses substring keyword heuristics** [I] · Effort **M**
+- *Where:* `src/session/workflow/routing.rs:41-82`, e.g. `"değiştirme"` (`:77`) and `"dokunma"` (`:79`) matched with `contains`.
+- *Why:* substrings over-match ("değiştirmek" or "dokunmatik" trigger read-only mode). The failure direction is safe (more restrictive), but behaviour is opaque. The README already offers the explicit `Read-only:` prefix.
+- *Fix:* match whole words or tokens, or rely on explicit `--mode`/prefixes.
 
-10. **No MSRV or toolchain file; slow serial test suite (DX, S).** There is no `rust-version` in `Cargo.toml` and no `rust-toolchain.toml`. The crate builds on 1.93.0 but fails on 1.88.0 (`uuid@1.29.3 requires rustc 1.89.0`). The full suite takes about 9 minutes because CI runs it with `--test-threads=1`. *Fix:* add `rust-toolchain.toml` pinned to 1.99.1 (or `rust-version`), and split the Docker E2E tests into their own job. *Verified.*
+**10. Coverage gaps in session entry paths** [V, llvm-cov] · Effort **M**
+- *Where:* 0% measured line coverage for `src/session/startup.rs` (83 lines), `src/session/memory.rs` (200), `src/session/budget/config.rs` (68), `src/session/automation/export.rs` (93); 26% for `src/session/repl.rs` (399).
+- *Why:* these files hold the policy defaults (Issue #3 context). Part of the gap is likely measurement: acceptance tests spawn `current_exe()` subprocesses whose profiles may not be merged (`src/acceptance.rs:118`).
+- *Fix:* set `LLVM_PROFILE_FILE` for the child processes, or add in-process unit tests for `startup::validate`.
 
 ---
 
 ## 6. Strengths (evidence-backed)
 
-- **Sandbox hardening.** `src/shell.rs:164-197` uses `--network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=10001:10001 --pids-limit=64` with memory and CPU caps, and both images are pinned by digest (`src/shell.rs:18-21`). *Verified.*
-- **OAuth done properly.** `src/auth.rs` implements PKCE S256, state and nonce checks, and RS256 JWT validation with issuer and audience checks and zero leeway. It rejects duplicate callback parameters, binds the callback to the loopback interface, stores credentials with atomic rename, and has a cross-process lock test (`rotation_and_exclusive_storage`). *Verified.*
-- **Defensive host sync.** `src/project/sync.rs` rejects symlinks, hardlinks (on Windows), path changes after canonicalization, reserved Windows names (`src/project.rs:219-240`), dotfiles and credential-like names. It detects conflicts against the original bytes and re-checks before `persist_noclobber`. The in-container patcher (`src/file_tools.py`) uses `dir_fd` and `samestat` checks, with rollback for multi-file edits. *Verified (read).*
-- **Tests are real.** 247 tests pass on a Windows host with a Linux Docker engine (`244 passed; 0 failed` in 521 s, plus 3 integration tests). Platform-gated tests were not compiled there. Acceptance tests run the actual CLI against real offline Docker with a loopback scripted model (`src/acceptance/workflow/quality.rs:1`). There are 0 ignored tests. *Verified (ran).*
-- **Lint and format clean** under `cargo clippy --all-targets --all-features -- -D warnings` and `cargo fmt --check` with the pinned 1.99.1 toolchain, with zero lint suppressions. *Verified (ran).*
-- **Dependencies are lean and current**, with no known vulnerabilities. CI uses `--locked`, least-privilege `permissions: contents: read` and `persist-credentials: false`. *Verified.*
-- **Documentation matches the code** for every flag, command and limit sampled, and the docs disclose risks honestly (`README.md:12`; CONTRIBUTING calls coverage "a target, not a measured result"). *Verified.*
+- **Sandbox hardening** [V]: `src/shell.rs:159-200` sets `--network=none`, `--read-only`, `--cap-drop=ALL`, `no-new-privileges`, uid 10001, pids/memory/CPU caps and blanked proxy variables. Images are pinned by digest (`src/shell.rs:18-21`).
+- **Host write-back is defensive** [V]: `src/project/sync.rs:565-640` re-reads the destination and compares it with the recorded original before an atomic `persist`/`persist_noclobber`. It refuses links, read-only files, truncation and ignored paths, and re-reads `.gitignore`/`.onetoolignore` from the host.
+- **OAuth done properly** [V]: PKCE S256, `state`, `nonce`, ID-token validation against JWKS, a loopback-only redirect, account locking, a re-check that the account didn't change mid-sign-in (`src/auth.rs:212-286`). Tokens are now AES-256-GCM sealed with a per-login keychain key, and a tamper test is included (`src/auth/storage.rs`).
+- **Strict model-output validation** [V]: `src/agent.rs:216-297` enforces one call per response, rejects replayed or oversize call IDs, bounds arguments and rejects unknown content. `src/api.rs:282-345` runs tools only from a complete `response.completed` event, never from deltas.
+- **Tests are real** [V]: 249 Rust tests pass in 309 s, including offline Docker runs with scripted SSE models. Tests use a Unicode project path (`project Ω`) and check for tampered nonces. clippy `-D warnings` and `fmt --check` are clean. 77% production line coverage.
+- **Supply chain** [V]: every action is SHA-pinned at its latest release, `persist-credentials: false`, minimal `permissions`. Releases are attested after the installer smoke test (`.github/workflows/release.yml:47-67`). Dependabot covers cargo, npm and actions.
+- **Lean dependencies** [V]: 17 direct crates with `default-features = false` where it matters (`Cargo.toml`).
 
 ---
 
 ## 7. Action Plan
 
-**Immediate (security)**
-- SHA-pin and upgrade the `pages.yml` actions (#4).
-- Add release signing or attestations and verify them in both installers. Recommend the pinned-tag installers in the README (#1).
-- Delete or regenerate `github-setup/templates` (#8).
+**Immediate (security and broken things)**
+1. Fix the attestation-versus-version mismatch in both installers (Issue #1).
+2. Bump Rust to 1.100.1 and stop duplicating the version in CI (Issue #2).
+3. Harden the token fallback: warn in `migrate`, apply a Windows ACL, clean up orphaned keys (Issue #6).
 
 **Short term (1–2 weeks)**
-- Make approval-before-sync (`--mode edit`) or verified-only publishing the default for new sessions (#2).
-- Move tokens to the OS keychain (#3).
-- Clamp the 828,000 override to the catalog value, and log when the catalog fetch fails (#5, `src/api.rs:116`).
-- Add npm to Dependabot, set `engines.node >=22`, bump `three` and `next`, and plan the TypeScript 7 upgrade. Move CI to Rust 1.100.1 (#9).
-- Add `rust-toolchain.toml` and `rust-version`, and split the Docker E2E tests into a separate parallel job (#10).
-- Measure coverage (`cargo llvm-cov` is already referenced in CONTRIBUTING) and publish the number.
+4. Add a `cargo deny` advisories/licences job (Issues #7, #8).
+5. Centralize limits as named constants and test them against README and schema strings (Issue #4).
+6. Propagate or announce model-catalog errors (Issue #5).
+7. Merge subprocess coverage profiles and add unit tests for `startup`, `memory` and `budget/config` (Issue #10).
+8. Website: TypeScript 7 and three 0.187 upgrade spike. Update the github-setup Python floor to a supported version.
+9. Factor out the duplicated acceptance subprocess builder (Trace #4).
 
-**Mid term (architectural)**
-- Break up `run_session`, `dispatch` and `select` (#6). Consider a `lib.rs` + thin `main.rs` split so the acceptance suite can become `tests/` integration tests.
-- Replace keyword routing with explicit modes plus a tested classifier table (#7).
-- Name the inline limits (24 turns, 30 s, 900 s, 86,400 s) as constants shared by the help text and the code.
+**Mid term (architectural debt)**
+10. Split `run_session`, `task`, `fit_history` and `verify_answer` into smaller steps (Issue #3).
+11. Make the default policy a single source of truth (Trace #5).
+12. Consider a `lib` crate plus a thin `main.rs` to allow integration tests without the subprocess trick.
+13. Replace substring routing with token matching or explicit modes (Issue #9).
 
 ---
 
 ## 8. Scope & Limitations
 
-- **Files:** 201 tracked files (99 `.rs`, about 23.6k Rust lines, roughly 11.5k production and 12.3k test by heuristic split; 10 `.tsx`, 9 `.py`, 12 `.ps1`, 18 `.yml`).
-  - **Manual reading (about 20 files, ~10% of tracked files, ~8% of Rust lines):** `auth.rs` in full; substantial parts of `main.rs`, `api.rs`, `project/sync.rs`; excerpts of `project.rs` (~70 lines) and `session.rs` (~80 of 796 lines); `session/workflow/routing.rs`, `tools.rs`, `locking.rs`, `file_tools.py`, `install.ps1` and `website/app/page.tsx`; workflows `ci.yml`, `release.yml`, `pages.yml` and `native-hosted.yml`; README, Cargo and npm manifests.
-  - **Outline or grep only:** `shell.rs`, `install.sh`, `agent.rs`, `session/repl.rs`, `project/review.rs` and most of `session/**`.
-  - **Not reviewed:** the remaining `website/app/*.tsx` and CSS, PowerShell test scripts, `ideas.md`, `roadmap.md` and `docs/kanban.md`.
-  - **Automated checks across 100% of the Rust code:** clippy, rustfmt, the full test suite, pattern scans and function-length measurement.
-- **Tool runs vs audited commit:** clippy, fmt, the tests and the function-length scan started on `f75c0be` plus uncommitted changes. `git diff --stat f75c0be 3cb0612 -- src tests/*.rs Cargo.toml Cargo.lock` is empty, so the results apply to `3cb0612`. GitHub CI for `3cb0612` was still queued, so it is **Unverified**. The previous commit `a12227d` passed CI.
-- **Tools that ran:**
-  - `cargo +1.99.1 clippy`, `fmt --check` and `test` (Windows host, Docker Linux engine)
-  - `cargo +1.93.0 check` and `cargo +1.88.0 check`
-  - crates.io API, OSV batch API (with a positive control)
-  - `npm outdated`, `npm audit`, `npm view`
-  - `gh api` (action tags and releases), `gh run list`
-  - `docker image inspect` and `docker run`
-  - nodejs/Release `schedule.json`, the Rust stable channel manifest
-- **Tools not available:** `cargo audit` and `cargo outdated` (OSV and the crates.io API were used instead). `website/node_modules` was incomplete, so the website was not built or type-checked. macOS and Linux native paths were not executed locally.
-- **Unverified:** Python 3.11 EOL date; whether the 828,000-token override exceeds real server limits; the effectiveness of the Windows ACLs on `~/.onetool`.
-- **Side effects:** the only write to the project tree is `QUALITY_REPORT.md`. Audit scratch files (scripts, logs and separate cargo target directories) were placed in the git-ignored `.temp_files/audit/`. The project's own `target/` was not touched.
-- **Confidence: Medium-High.** Currency, lint, test and security-control findings are tool-verified. The architecture and readability scores rest on a ~10% manual sample of a codebase that changed during the audit.
+- **Coverage of review:** 142 tracked source files (`.rs/.py/.ts/.tsx/.mjs/.ps1/.sh`, 28,576 lines); Rust production code is about 13,430 lines and test code about 10,750.
+  - *Fully read:* 10 files — `src/main.rs`, `src/auth/storage.rs`, `src/locking.rs`, `install.sh`, `.github/workflows/release.yml`, `.github/dependabot.yml`, `Cargo.toml`, `README.md`, `website/package.json`, `website/next.config.mjs`.
+  - *Partially read (key functions):* about 16 files, including `src/session.rs` (lines 230-756), `src/auth.rs` (1-330), `src/api.rs` (105-360), `src/agent.rs` (200-320), `src/project/sync.rs` (1-60, 136-230, 436-641), `src/shell.rs` (150-260), `src/session/startup.rs`, `src/session/mode.rs`, `src/session/workflow/routing.rs`, `src/file_tools.py`, `.github/workflows/ci.yml`, `website/app/sculpture.tsx`.
+  - That is roughly 2,400 deep-read production lines (~18% of Rust production code) plus 100% coverage by pattern scans (grep/script) and full-tree tool runs.
+- **Tools that ran** [V]: `cargo fmt --check` (pass), `cargo clippy --locked --all-targets --all-features -D warnings` (pass), `cargo test --locked --all-targets --all-features` (249/249 pass, Windows host with Docker 29.10.1), `cargo llvm-cov` (85.2% total / 77.1% production lines), `tsc --noEmit` (pass), `python tests/test_native.py` (29 OK), `github-setup/test_setup.py` (1 OK), `npm outdated`, `npm audit` (0), OSV batch query (291 crates), crates.io / npm / GitHub / Rust / Node / endoflife.date APIs, `docker image inspect`, a function-length script.
+- **Not run or unavailable:** `cargo-outdated`, `cargo-audit` and `cargo-deny` (not installed; substituted by registry and OSV queries); the macOS and Linux-only (`#[cfg(unix)]`) tests; the native installer tests; any performance profiling; the PowerShell test scripts under `tests/*.ps1`.
+- **Unverified:** the OAuth revoke endpoint and JWKS URL (absent from the fetched docs); actual Windows ACLs on the account directory; whether the 0%-coverage files are truly untested or only unmeasured.
+- **Confidence:** **Medium-High.** Currency, test and security-control findings are tool- or registry-verified. Architecture and readability scores rest on sampled reading of about 18% of production code.

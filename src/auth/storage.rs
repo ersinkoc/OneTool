@@ -51,11 +51,18 @@ impl Protection {
         let id = Uuid::new_v4().to_string();
         let key = Key::<Aes256Gcm>::generate();
         vault::put(&id, &key)?;
-        let stored = vault::get(&id)?;
-        ensure!(
-            stored.as_slice() == key.as_slice(),
-            "account key not retained"
-        );
+        // An unverified key protects nothing; never leave it behind in the keychain.
+        let retained = vault::get(&id).and_then(|stored| {
+            ensure!(
+                stored.as_slice() == key.as_slice(),
+                "account key not retained"
+            );
+            Ok(())
+        });
+        if let Err(error) = retained {
+            let _ = vault::remove(&id);
+            return Err(error);
+        }
         Ok(Self {
             id,
             cipher: Aes256Gcm::new(&key),
@@ -106,12 +113,21 @@ pub(super) fn read(file: File) -> Result<(State, Option<Protection>)> {
 
 impl Account {
     pub(super) fn migrate(&mut self) -> Result<()> {
-        if self.state.grant.is_some()
-            && self.protection.is_none()
-            && let Ok(key) = Protection::create()
-        {
-            self.protection = Some(key);
-            self.save()?;
+        if self.state.grant.is_some() && self.protection.is_none() {
+            match Protection::create() {
+                Ok(key) => {
+                    self.protection = Some(key);
+                    self.save()?;
+                }
+                // Keep working, but never hide that tokens remain unencrypted.
+                // Every model request reopens the account, so say it once.
+                Err(error) => {
+                    static WARNED: std::sync::Once = std::sync::Once::new();
+                    WARNED.call_once(|| eprintln!(
+                        "Warning: OS keychain unavailable ({error:#}); OAuth tokens remain in plaintext in session.json. Keep your account directory private."
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -155,21 +171,35 @@ mod vault {
     use super::*;
     use std::sync::{LazyLock, Mutex};
     static KEYS: LazyLock<Mutex<HashMap<String, Vec<u8>>>> = LazyLock::new(Default::default);
-    thread_local! { pub(super) static OFFLINE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    thread_local! {
+        pub(super) static OFFLINE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        // Simulates a keychain that accepts a key but returns different bytes.
+        pub(super) static CORRUPT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        pub(super) static LAST_PUT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    }
     pub(super) fn put(id: &str, key: &[u8]) -> Result<()> {
         ensure!(
             !OFFLINE.get() && std::env::var_os("ONETOOL_TEST_ACCOUNT").is_none(),
             "offline"
         );
         KEYS.lock().unwrap().insert(id.into(), key.into());
+        LAST_PUT.set(Some(id.into()));
         Ok(())
     }
     pub(super) fn get(id: &str) -> Result<Vec<u8>> {
-        KEYS.lock()
+        let mut key = KEYS
+            .lock()
             .unwrap()
             .get(id)
             .cloned()
-            .context("missing test key")
+            .context("missing test key")?;
+        if CORRUPT.get() {
+            key[0] ^= 1;
+        }
+        Ok(key)
+    }
+    pub(super) fn contains(id: &str) -> bool {
+        KEYS.lock().unwrap().contains_key(id)
     }
     pub(super) fn remove(id: &str) -> Result<()> {
         KEYS.lock().unwrap().remove(id);
@@ -210,4 +240,16 @@ async fn migrates_fallback_and_never_downgrades_a_sealed_record() -> Result<()> 
     assert!(login.account().await.is_err());
     assert!(fs::read(path)? == original);
     Ok(())
+}
+
+#[test]
+fn removes_a_key_the_keychain_did_not_retain() {
+    vault::CORRUPT.set(true);
+    let created = Protection::create();
+    vault::CORRUPT.set(false);
+    assert!(created.is_err());
+    let id = vault::LAST_PUT
+        .take()
+        .expect("key was stored before verification");
+    assert!(!vault::contains(&id), "unverified key left in the keychain");
 }

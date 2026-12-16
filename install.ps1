@@ -109,7 +109,9 @@ try {
         gh attestation verify $stage --repo ersinkoc/OneTool `
             --signer-workflow ersinkoc/OneTool/.github/workflows/release.yml `
             --source-ref "refs/tags/v$version" --deny-self-hosted-runners
-        if ($LASTEXITCODE -ne 0) { throw 'Release attestation verification failed; existing installation unchanged.' }
+        if ($LASTEXITCODE -ne 0) {
+            throw "Release attestation verification failed; existing installation unchanged. If v$version predates attestations, use its tag-pinned installer from the README."
+        }
     }
     # The OS architecture label alone cannot tell us whether x64 emulation works.
     try {

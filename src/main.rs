@@ -4,6 +4,7 @@ mod agent;
 mod api;
 mod auth;
 mod doctor;
+mod limits;
 mod locking;
 mod progress;
 mod project;
@@ -180,8 +181,9 @@ async fn execute(action: Action, http: &reqwest::Client, shell: &mut shell::Shel
             prompt,
         } => {
             ensure!(
-                !prompt.trim().is_empty() && prompt.len() <= 16384,
-                "expected a prompt of 1–16384 bytes"
+                !prompt.trim().is_empty() && prompt.len() <= limits::PROMPT_BYTES,
+                "expected a prompt of 1–{} bytes",
+                limits::PROMPT_BYTES
             );
             let login = auth::Login::open()?;
             let bearer = login.access(http).await?;

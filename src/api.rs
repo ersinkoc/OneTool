@@ -112,8 +112,15 @@ pub async fn select_model(http: &Client, bearer: &str, requested: Option<&str>) 
     }
     let catalog = models(http, bearer).await;
     let model = if let Some(slug) = requested {
+        // The requested slug is still usable, but budget trimming loses the
+        // catalog's context window, so say why instead of degrading silently.
         catalog
-            .unwrap_or_default()
+            .unwrap_or_else(|error| {
+                eprintln!(
+                    "Warning: model catalog unavailable ({error:#}); using {slug} with default context limits."
+                );
+                Vec::new()
+            })
             .into_iter()
             .find(|m| m.slug == slug)
             .unwrap_or_else(|| Model::from_metadata(slug, &Value::Null))

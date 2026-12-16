@@ -14,7 +14,7 @@ use std::{
 #[cfg(test)]
 mod tests;
 
-const MAX_BYTES: usize = 8 * 1024 * 1024;
+use crate::limits::{PROJECT_BYTES as MAX_BYTES, PROJECT_FILES};
 
 #[derive(Serialize, Deserialize)]
 pub struct Workspace {
@@ -159,8 +159,8 @@ impl Workspace {
             }
             selected.insert(path);
             ensure!(
-                selected.len() <= 4096,
-                "over 4096 eligible sandbox files; keep build output in target/"
+                selected.len() <= PROJECT_FILES,
+                "over {PROJECT_FILES} eligible sandbox files; keep build output in target/"
             );
         }
         Ok(selected)
@@ -522,7 +522,10 @@ impl Scan {
             if meta.is_dir() {
                 self.walk(&path, &format!("{relative}/"))?;
             } else if meta.is_file() {
-                ensure!(self.files.0.len() < 4096, "workspace exceeds 4096 files");
+                ensure!(
+                    self.files.0.len() < PROJECT_FILES,
+                    "workspace exceeds {PROJECT_FILES} files"
+                );
                 let data = read(&path, MAX_BYTES - self.bytes)?;
                 self.bytes += data.len();
                 #[cfg(unix)]

@@ -659,7 +659,7 @@ impl Session {
         command: &str,
     ) -> Result<()> {
         ensure!(
-            command.len() <= 16384 && !command.contains('\0'),
+            command.len() <= crate::limits::COMMAND_BYTES && !command.contains('\0'),
             "invalid verification command"
         );
         let plan = self

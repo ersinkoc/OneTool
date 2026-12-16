@@ -1,3 +1,4 @@
+use crate::limits::{PROJECT_BYTES, PROJECT_FILES, SOURCE_BYTES, SOURCE_ENTRIES};
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
@@ -121,7 +122,7 @@ fn copy_inputs(from: &Path, to: &Path, left: &mut u64, entries: &mut usize) -> R
         let item = item?;
         *entries = entries
             .checked_sub(1)
-            .context("source exceeds 4096 entries")?;
+            .with_context(|| format!("source exceeds {SOURCE_ENTRIES} entries"))?;
         let name = item.file_name();
         if name.to_string_lossy().starts_with('.') {
             continue;
@@ -141,7 +142,7 @@ fn copy_inputs(from: &Path, to: &Path, left: &mut u64, entries: &mut usize) -> R
         } else if kind.is_file() {
             *left = left
                 .checked_sub(item.metadata()?.len())
-                .context("source exceeds 32 MiB")?;
+                .with_context(|| format!("source exceeds {} MiB", SOURCE_BYTES >> 20))?;
             let mut input = fs::File::open(item.path())?;
             std::io::copy(&mut input, &mut fs::File::create_new(dest)?)?;
         }
@@ -227,7 +228,8 @@ impl Shell {
             }
             let input = temp.path().join("input");
             fs::create_dir(&input)?;
-            copy_inputs(&root, &input, &mut (32 * 1024 * 1024), &mut 4096)?;
+            let (mut bytes, mut entries) = (SOURCE_BYTES, SOURCE_ENTRIES);
+            copy_inputs(&root, &input, &mut bytes, &mut entries)?;
             let path = input.to_str().context("non-UTF8 temp path")?;
             ensure!(!path.contains([',', '"']), "unsupported Docker mount path");
             cmd.arg("--mount")
@@ -415,8 +417,12 @@ impl Shell {
             Some(transfer) => transfer.request()?,
             None => b"null".to_vec(),
         };
-        let data = self.transfer(SAVE, request).await
-            .context("snapshot failed (8 MiB / 4096 files); keep artifacts in target/ or /tmp; last checkpoint retained")?;
+        let data = self.transfer(SAVE, request).await.with_context(|| {
+            format!(
+                "snapshot failed ({} MiB / {PROJECT_FILES} files); keep artifacts in target/ or /tmp; last checkpoint retained",
+                PROJECT_BYTES >> 20
+            )
+        })?;
         let next = if let Some(transfer) = transfer {
             transfer.finish(&data)?
         } else {

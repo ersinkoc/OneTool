@@ -1,12 +1,13 @@
 //! Command-line options shared by quick and named coding sessions.
 use super::{Limits, Policy, WorkingMode};
+use crate::limits::PROMPT_BYTES;
 use anyhow::{Result, ensure};
 use std::path::PathBuf;
 
 pub(super) fn validate(prompt: &str) -> Result<()> {
     ensure!(
-        !prompt.trim().is_empty() && prompt.len() <= 16384 && !prompt.contains('\0'),
-        "each prompt must be 1–16384 bytes of nonempty text"
+        !prompt.trim().is_empty() && prompt.len() <= PROMPT_BYTES && !prompt.contains('\0'),
+        "each prompt must be 1–{PROMPT_BYTES} bytes of nonempty text"
     );
     Ok(())
 }

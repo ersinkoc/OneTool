@@ -30,7 +30,6 @@ jobs:
     env:
       ASSET: ${{ matrix.asset }}
       CARGO_BUILD_JOBS: 2
-      RUSTUP_TOOLCHAIN: '1.99.1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,7 +45,7 @@ jobs:
           grep -F "releases/download/v$version/install.ps1" README.md
           grep -Fx "version=$version" install.sh
           grep -Fx "\$version = '$version'" install.ps1
-      - run: rustup toolchain install 1.99.1 --profile minimal
+      - run: rustup toolchain install
       - run: cargo build --release --locked
       - name: Test Linux and macOS installer
         if: runner.os != 'Windows'

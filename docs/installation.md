@@ -26,7 +26,7 @@ The Windows installer in this checkout retries brief access or sharing failures 
 
 ## Build from source
 
-From this checkout, use a current Rust toolchain and native build tools. Release toolchain: Rust 1.99.1. Linux also needs `pkg-config` and OpenSSL development headers.
+From this checkout, use a current Rust toolchain and native build tools. Release toolchain: the Rust version in [`rust-toolchain.toml`](../rust-toolchain.toml) (1.100.1). Linux also needs `pkg-config` and OpenSSL development headers.
 
 ```sh
 cargo build --release --locked -j 1

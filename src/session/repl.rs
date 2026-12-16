@@ -8,6 +8,9 @@ use std::{
     path::Path,
 };
 
+// One prompt plus room to detect an over-long line (newline or CRLF and one byte).
+const LINE_BYTES: usize = crate::limits::PROMPT_BYTES + 3;
+
 mod storage;
 
 const HELP: &str = "Enter a task and press Enter. Each answer returns here.
@@ -518,13 +521,17 @@ pub(super) async fn input_line() -> Result<String> {
         let mut line = String::new();
         let result = io::stdin()
             .lock()
-            .take(16387)
+            .take(LINE_BYTES as u64)
             .read_line(&mut line)
             .map(|size| (size, line));
         let _ = send.send(result);
     });
     let (size, line) = recv.await??;
-    ensure!(size < 16387, "interactive input exceeds 16384 bytes");
+    ensure!(
+        size < LINE_BYTES,
+        "interactive input exceeds {} bytes",
+        crate::limits::PROMPT_BYTES
+    );
     Ok(line)
 }
 

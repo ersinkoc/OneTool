@@ -107,6 +107,22 @@ impl Run {
     }
 }
 
+/// On Windows `process::exit` skips the profiler's exit hook, so a re-entered
+/// CLI child writes its coverage explicitly; otherwise CLI-only code reports 0%.
+/// Elsewhere the hook runs, and a second write would merge the counters twice.
+fn flush_coverage() {
+    #[cfg(all(coverage, windows))]
+    {
+        unsafe extern "C" {
+            fn __llvm_profile_write_file() -> i32;
+        }
+        // SAFETY: -C instrument-coverage links the profiler runtime defining this.
+        unsafe {
+            __llvm_profile_write_file();
+        }
+    }
+}
+
 async fn invoke(
     root: &Path,
     args: &[&str],
@@ -499,7 +515,9 @@ async fn coding_workflow() -> Result<()> {
             "session only"
         );
         println!("--CLI--");
-        std::process::exit(i32::from(crate::exit_status(crate::launch(cli).await)));
+        let status = crate::exit_status(crate::launch(cli).await);
+        flush_coverage();
+        std::process::exit(i32::from(status));
     }
     let tmp = tempfile::tempdir()?;
     let root = tmp.path();

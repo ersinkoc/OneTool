@@ -5,7 +5,7 @@ use crate::{
     auth::Login,
     progress,
     project::{Project, review::Review, sync::Workspace},
-    shell::Shell,
+    shell::{Shell, ToolResult},
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -328,56 +328,11 @@ impl Session {
                     return self.complete(dir, text);
                 }
                 Step::Bash { id, command } => {
-                    let result = if let Some(rejection) = denied {
-                        eprintln!("{} (read-only task)", progress::accent("Bash: rejected"));
-                        rejection
-                    } else if self
-                        .plan
-                        .as_ref()
-                        .is_some_and(workflow::Plan::disposable_bash)
-                    {
-                        progress::watch(
-                            &format!("Turn {turn} | disposable Bash"),
-                            shell.check(&command, &self.project, limits.command_seconds),
-                        )
+                    self.run_bash(id, &command, denied, shell, limits, turn)
                         .await?
-                    } else {
-                        progress::watch(
-                        &format!("Turn {turn} | Bash + snapshot"),
-                        shell.code(&command, &mut self.project, limits.command_seconds, self.workspace.as_ref()),
-                    )
-                    .await
-                    .context("sandbox step failed; last checkpoint retained. For Docker issues run onetool doctor")?
-                    };
-                    let key = if self.plan.is_some() {
-                        crate::agent::bash_key(&command)
-                    } else {
-                        format!("bash:{}", command.trim())
-                    };
-                    (id, key, "Bash", result)
                 }
                 Step::File { id, action } => {
-                    let label = action.name();
-                    let key = serde_json::to_string(&action)?;
-                    let result = if let Some(rejection) = denied {
-                        rejection
-                    } else {
-                        progress::watch(
-                            &format!("Turn {turn} | {label}"),
-                            shell.file(&action, &mut self.project, self.workspace.as_ref()),
-                        )
-                        .await
-                        .context("sandbox file operation failed; last checkpoint retained")?
-                    };
-                    let status = if result.success { "ok" } else { "rejected" };
-                    if !result.success || !progress::quiet() {
-                        eprintln!(
-                            "{} | {} B",
-                            progress::accent(&format!("{label}: {status}")),
-                            result.output.len()
-                        );
-                    }
-                    (id, key, label, result)
+                    self.run_file(id, &action, denied, shell, turn).await?
                 }
             };
             if details {
@@ -406,6 +361,154 @@ impl Session {
             );
         }
     }
+
+    /// Run one model-requested Bash call: rejected by a read-only plan, in a
+    /// disposable container, or with a snapshot that may later reach the host.
+    async fn run_bash(
+        &mut self,
+        id: String,
+        command: &str,
+        denied: Option<ToolResult>,
+        shell: &mut Shell,
+        limits: &Limits,
+        turn: u64,
+    ) -> Result<Executed> {
+        let result = if let Some(rejection) = denied {
+            eprintln!("{} (read-only task)", progress::accent("Bash: rejected"));
+            rejection
+        } else if self
+            .plan
+            .as_ref()
+            .is_some_and(workflow::Plan::disposable_bash)
+        {
+            progress::watch(
+                &format!("Turn {turn} | disposable Bash"),
+                shell.check(command, &self.project, limits.command_seconds),
+            )
+            .await?
+        } else {
+            progress::watch(
+                &format!("Turn {turn} | Bash + snapshot"),
+                shell.code(
+                    command,
+                    &mut self.project,
+                    limits.command_seconds,
+                    self.workspace.as_ref(),
+                ),
+            )
+            .await
+            .context(
+                "sandbox step failed; last checkpoint retained. For Docker issues run onetool doctor",
+            )?
+        };
+        let key = if self.plan.is_some() {
+            crate::agent::bash_key(command)
+        } else {
+            format!("bash:{}", command.trim())
+        };
+        Ok((id, key, "Bash", result))
+    }
+
+    /// Run one model-requested file tool against the sandbox project copy.
+    async fn run_file(
+        &mut self,
+        id: String,
+        action: &crate::tools::FileCall,
+        denied: Option<ToolResult>,
+        shell: &mut Shell,
+        turn: u64,
+    ) -> Result<Executed> {
+        let label = action.name();
+        let key = serde_json::to_string(action)?;
+        let result = if let Some(rejection) = denied {
+            rejection
+        } else {
+            progress::watch(
+                &format!("Turn {turn} | {label}"),
+                shell.file(action, &mut self.project, self.workspace.as_ref()),
+            )
+            .await
+            .context("sandbox file operation failed; last checkpoint retained")?
+        };
+        let status = if result.success { "ok" } else { "rejected" };
+        if !result.success || !progress::quiet() {
+            eprintln!(
+                "{} | {} B",
+                progress::accent(&format!("{label}: {status}")),
+                result.output.len()
+            );
+        }
+        Ok((id, key, label, result))
+    }
+
+    /// Handle a local REPL command for the open session. Exit and Resume change
+    /// which session the caller drives, so they never reach this method.
+    async fn local_command(
+        &mut self,
+        event: repl::Event,
+        host: &Host<'_>,
+        shell: &mut Shell,
+        limits: &Limits,
+        respond: impl AsyncFnMut(&Value) -> Result<api::Completion>,
+    ) -> Result<()> {
+        let Host {
+            dir,
+            cwd,
+            account,
+            http,
+            login,
+        } = *host;
+        match event {
+            repl::Event::Exit | repl::Event::Resume(..) => {
+                anyhow::bail!("session switches are handled by the REPL loop")
+            }
+            repl::Event::Checkpoints => {
+                if let Err(error) = self.checkpoints(dir) {
+                    eprintln!("CHECKPOINTS  {error:#}");
+                }
+            }
+            repl::Event::Preview(id, direction) => {
+                if let Err(error) = self.preview_history(dir, cwd, account, id, direction) {
+                    eprintln!("{}  {error:#}", direction.label());
+                }
+            }
+            repl::Event::Restore(id, apply) => {
+                if let Err(error) = self.restore_checkpoint(dir, cwd, account, id, apply).await {
+                    // Do not turn a piped confirmation into the next model prompt
+                    // when a preflight failure prevented the question.
+                    if apply && !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+                        return Err(error.context("RESTORE blocked"));
+                    }
+                    eprintln!("RESTORE  {error:#}");
+                }
+            }
+            repl::Event::Compact => {
+                if let Err(e) = self.manual_compact(dir, http, login, limits, respond).await {
+                    eprintln!("COMPACT  {e:#}; checkpoint retained");
+                }
+            }
+            repl::Event::Verify(command) => {
+                if let Err(e) = self.manual_check(dir, shell, limits, &command).await {
+                    eprintln!("{e:#}");
+                }
+            }
+            repl::Event::Tasks(tasks) => self.enqueue(tasks)?,
+        }
+        Ok(())
+    }
+}
+
+/// A tool call's result id, loop-guard key, display label and output.
+type Executed = (String, String, &'static str, ToolResult);
+
+/// Where the open session lives and how it reaches the model.
+#[derive(Clone, Copy)]
+struct Host<'a> {
+    dir: &'a Path,
+    cwd: &'a Path,
+    account: &'a Path,
+    http: &'a reqwest::Client,
+    login: &'a Login,
 }
 
 mod repl;
@@ -698,43 +801,6 @@ async fn run_session(
         }
         match repl::read(&name, &root, Some(&session), &limits).await? {
             repl::Event::Exit => break,
-            repl::Event::Checkpoints => {
-                if let Err(error) = session.checkpoints(&dir) {
-                    eprintln!("CHECKPOINTS  {error:#}");
-                }
-            }
-            repl::Event::Preview(id, direction) => {
-                if let Err(error) = session.preview_history(&dir, &cwd, account, id, direction) {
-                    eprintln!("{}  {error:#}", direction.label());
-                }
-            }
-            repl::Event::Restore(id, apply) => {
-                if let Err(error) = session
-                    .restore_checkpoint(&dir, &cwd, account, id, apply)
-                    .await
-                {
-                    // Do not turn a piped confirmation into the next model prompt
-                    // when a preflight failure prevented the question.
-                    if apply && !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
-                        return Err(error.context("RESTORE blocked"));
-                    }
-                    eprintln!("RESTORE  {error:#}");
-                }
-            }
-            repl::Event::Compact => {
-                if let Err(e) = session
-                    .manual_compact(&dir, http, login, &limits, respond)
-                    .await
-                {
-                    eprintln!("COMPACT  {e:#}; checkpoint retained");
-                }
-            }
-            repl::Event::Verify(command) => {
-                if let Err(e) = session.manual_check(&dir, shell, &limits, &command).await {
-                    eprintln!("{e:#}");
-                }
-            }
-            repl::Event::Tasks(tasks) => session.enqueue(tasks)?,
             repl::Event::Resume(next, saved, owner) => {
                 config.check(&saved)?;
                 _owner = owner;
@@ -746,6 +812,18 @@ async fn run_session(
                 );
                 saved.check_mode(Some(session.mode))?;
                 session = *saved;
+            }
+            event => {
+                let host = Host {
+                    dir: &dir,
+                    cwd: &cwd,
+                    account,
+                    http,
+                    login,
+                };
+                session
+                    .local_command(event, &host, shell, &limits, respond)
+                    .await?;
             }
         }
     }
