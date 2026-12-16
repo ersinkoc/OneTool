@@ -78,6 +78,86 @@ try {
     if ((Test-Path -LiteralPath $dir) -or $store.Path -cne 'C:\Existing' -or $env:Path -cne $beforePath) {
         throw 'Unsupported OS changed installation state'
     }
+
+    function Assert-ChangedDirectory([string]$Directory, [hashtable]$State, [scriptblock]$Wait) {
+        # NTFS may list a delete-pending image until the last external reader
+        # closes. An open error is NOT proof of deletion. Only a fresh, complete
+        # listing can pass. Never delete, rename or filter out extra entries.
+        $pending = $null
+        $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+        $invalid = [IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint
+        for ($attempt = 0; ; $attempt++) {
+            $State.phase = 'lock-changed-enumeration'
+            $entries = [IO.DirectoryInfo]::new($Directory).GetFileSystemInfos()
+            $original = @($entries | Where-Object Name -CEQ 'onetool.exe')
+            $State.phase = 'lock-changed-destination'
+            if ($original.Count -ne 1 -or ($original[0].Attributes -band $invalid) -or
+                $original[0].Length -ne 8 -or [IO.File]::ReadAllText($original[0].FullName) -cne 'previous') {
+                throw 'Expected the unchanged original executable'
+            }
+            if ($entries.Length -eq 1) { return }
+
+            $State.phase = 'lock-changed-unexpected-entry'
+            $extra = @($entries | Where-Object Name -CNE 'onetool.exe')
+            if ($extra.Count -ne 1 -or ($extra[0].Attributes -band $invalid) -or
+                ($pending -and $pending -cne $extra[0].Name)) { throw 'Unexpected staging entries' }
+            $pending = $extra[0].Name
+            try {
+                $stream = [IO.File]::Open($extra[0].FullName, 'Open', 'Read', $share)
+            } catch {
+                # Disappeared between listing and open, access denied, sharing
+                # violation, lock violation, or ERROR_DELETE_PENDING.
+                $cause = $_.Exception.GetBaseException()
+                if (($cause -isnot [IO.IOException] -and $cause -isnot [UnauthorizedAccessException]) -or
+                    ($cause.HResult -band 0xffff) -notin 2, 5, 32, 33, 303) { throw }
+                if ($attempt -ge 20) {
+                    $State.phase = 'lock-changed-pending-timeout'
+                    throw 'Inaccessible staging entry did not disappear'
+                }
+                & $Wait
+                continue
+            }
+            $stream.Dispose()
+            $State.phase = 'lock-changed-leftover'
+            throw 'Readable staging residue'
+        }
+    }
+
+    # Exercise the observer separately: never remove anything from the actual
+    # installer directory to make an assertion pass. Release on observation,
+    # not after a timer that could race the first directory scan.
+    $check.phase = 'residue-control'
+    & {
+        $probe = Join-Path $root 'residue control'
+        [void][IO.Directory]::CreateDirectory($probe)
+        $target = Join-Path $probe 'onetool.exe'
+        [IO.File]::WriteAllText($target, 'previous')
+        $extra = Join-Path $probe 'pending.tmp'
+        $state = @{}
+        $held = [IO.FileStream]::new($extra, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite,
+            [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+        try {
+            try {
+                Assert-ChangedDirectory $probe $state {}
+                throw 'Accepted an entry that remained locked'
+            } catch {
+                if ($state.phase -ne 'lock-changed-pending-timeout') { throw }
+            }
+            Assert-ChangedDirectory $probe $state { $held.Dispose() }
+            if ($held.CanRead) { throw 'Passed without observing pending deletion' }
+        } finally { $held.Dispose() }
+
+        [IO.File]::WriteAllText($extra, 'leftover')
+        [IO.File]::SetAttributes($extra, [IO.FileAttributes]::Hidden)
+        try {
+            Assert-ChangedDirectory $probe $state { throw 'Waited for a readable leftover' }
+            throw 'Accepted a hidden leftover'
+        } catch {
+            if ($state.phase -ne 'lock-changed-leftover' -or $_.Exception.Message -cne 'Readable staging residue') { throw }
+        }
+        if ([IO.File]::ReadAllText($extra) -cne 'leftover') { throw 'Observer modified residue' }
+    }
+
     # Hold a real read handle until the first failed rename. Coordinate the
     # release through the backoff point, not through a racing timer.
     & {
@@ -163,8 +243,11 @@ if ($case -eq 'changed') {
                         Fail-LockCheck 'reader' 'Expected a closed fixture reader at residue check'
                     }
                     $check.phase = 'lock-changed-residue'
-                }
-                if ($case -ne 'permanent' -and @(Get-ChildItem -LiteralPath $dest -Force).Count -ne 1) {
+                    if ($messages -match 'Could not remove staging file') { throw 'Installer cleanup failed' }
+                    Assert-ChangedDirectory $dest $check {
+                        Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds 100
+                    }
+                } elseif ($case -ne 'permanent' -and @(Get-ChildItem -LiteralPath $dest -Force).Count -ne 1) {
                     throw "Unexpected staging residue: $case"
                 }
             } finally {

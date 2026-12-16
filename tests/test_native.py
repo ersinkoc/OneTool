@@ -329,12 +329,15 @@ class HostedTests(unittest.TestCase):
                     '-Binary', Path('private path/onetool-windows-x86_64.exe'))
             end = f'Acceptance failed: {subprocess.CalledProcessError(1, args)}\r\n'.encode()
             for reason in ('launch', 'retry', 'swap', 'reader', 'accepted', 'output', 'user-path',
-                           'process-path', 'destination', 'rejection', 'residue'):
+                           'process-path', 'destination', 'rejection', 'residue', 'enumeration',
+                           'leftover', 'pending-timeout', 'unexpected-entry'):
                 marker = f'ONETOOL_INSTALL_PHASE=lock-changed-{reason}\r\n'.encode()
                 with self.subTest(reason=reason, shell=shell):
                     stream = io.BytesIO(marker + b'private detail\r\n' + end)
                     self.assertEqual(self_hosted.installer_stage(stream),
                                      f'installer/{shell}/lock-changed-{reason}')
+            control = io.BytesIO(b'ONETOOL_INSTALL_PHASE=residue-control\r\n' + end)
+            self.assertEqual(self_hosted.installer_stage(control), f'installer/{shell}/residue-control')
             for invalid in (b'lock-changed-unknown', b'lock-changed-residue::private',
                             b'lock-changed-reader\r\nONETOOL_INSTALL_PHASE=lock-changed-swap'):
                 stream = io.BytesIO(b'ONETOOL_INSTALL_PHASE=' + invalid + b'\r\n' + end)
