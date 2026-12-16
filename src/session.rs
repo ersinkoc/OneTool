@@ -519,6 +519,8 @@ fn recovery(name: &str) -> String {
     )
 }
 
+mod startup;
+
 async fn run_session(
     options: Options,
     http: &reqwest::Client,
@@ -529,25 +531,10 @@ async fn run_session(
         mut name,
         resume,
         prompt,
-        input,
+        mut input,
     } = options;
-    let Input {
-        non_interactive,
-        config,
-        json,
-        jsonl,
-        mode,
-        publish,
-        isolated,
-        interactive,
-        file,
-        export,
-        export_result,
-        model,
-        effort,
-        mut limits,
-        ..
-    } = input;
+    let (mode, publish, export) = (input.mode, input.publish, input.export.take());
+    let file = input.file.take();
     ensure!(valid_name(&name), "invalid session name");
     let root = login.session_root();
     let account = root.parent().context("missing account directory")?;
@@ -555,59 +542,40 @@ async fn run_session(
     let mut dir = root.join(format!("session-{name}"));
     let mut queue = cli::queue(file, prompt)?;
     let mut _owner = claim(&root, &name)?;
-    if let Some(format) = export_result {
+    if let Some(format) = input.export_result {
         return format.write(&dir, &name, &mut std::io::stdout().lock());
     }
-    let mut session = if resume {
-        let saved = Session::load(&dir)?;
-        saved.check_mode(mode)?;
-        if queue.is_empty()
-            && let Some(dest) = &export
-        {
-            return saved.project.export(dest);
-        }
-        Some(saved)
-    } else {
-        ensure!(
-            !dir.try_exists()?,
-            "session exists; use --resume {name} or choose another name"
-        );
-        ensure!(
-            !queue.is_empty() || export.is_none(),
-            "start with a prompt or --file before exporting"
-        );
-        None
-    };
-    config.apply(&mut limits, account, &cwd, session.as_ref())?;
-    let format = automation::Format::select(json, jsonl);
-    format.validate(
-        session.as_ref(),
-        queue.len(),
-        publish,
-        non_interactive,
+    let mut session = match startup::open(
+        &dir,
         &name,
-    )?;
-    // Preserve unattended resume: a paused chain exits after draining unless -i was given.
-    let chat = interactive
-        || (format.can_prompt(non_interactive)
-            && queue.is_empty()
-            && session
-                .as_ref()
-                .is_none_or(|s| !s.answer_pending && s.active.is_none() && s.pending.is_empty()));
-    let selected_mode = session
-        .as_ref()
-        .map_or_else(|| mode.unwrap_or_default(), |s| s.mode);
-    let policy = publish.unwrap_or_else(|| {
-        session
-            .as_ref()
-            .map_or_else(|| selected_mode.default_policy(), |s| s.policy)
-    });
-    let sync = session
-        .as_ref()
-        .map_or(!isolated, |s| s.workspace.is_some());
-    if sync {
-        selected_mode.check_policy(policy)?;
-    }
+        resume,
+        mode,
+        queue.is_empty(),
+        export.as_deref(),
+    )? {
+        startup::Opening::Exported => return Ok(()),
+        startup::Opening::New => None,
+        startup::Opening::Resume(saved) => Some(*saved),
+    };
+    input
+        .config
+        .apply(&mut input.limits, account, &cwd, session.as_ref())?;
+    let startup::Settings {
+        format,
+        chat,
+        selected_mode,
+        policy,
+        sync,
+    } = startup::validate(&input, session.as_ref(), queue.len(), &name)?;
+    let Input {
+        non_interactive,
+        config,
+        isolated,
+        model,
+        effort,
+        limits,
+        ..
+    } = input;
     if chat {
         repl::welcome(&cwd, sync, policy);
     }
@@ -632,24 +600,16 @@ async fn run_session(
     }
     let mut session = if let Some(mut saved) = session {
         saved.check_mode(mode)?;
-        if let Some(policy) = publish {
-            saved
-                .workspace
-                .as_ref()
-                .context("--publish requires a synchronized session")?
-                .check(&cwd, account)?;
-            ensure!(
-                queue.is_empty()
-                    || (saved.active.is_none() && saved.pending.is_empty() && !saved.held),
-                "resume without a new prompt before changing publication policy"
-            );
-            saved
-                .resume_policy(policy, &dir, format.can_prompt(non_interactive))
-                .await?;
-        }
-        if !queue.is_empty() {
-            saved.enqueue(queue)?;
-        }
+        saved
+            .resume_work(
+                queue,
+                publish,
+                &dir,
+                &cwd,
+                account,
+                format.can_prompt(non_interactive),
+            )
+            .await?;
         saved
     } else {
         let workspace = if isolated {
@@ -675,7 +635,7 @@ async fn run_session(
             workspace.begin(&mut state.project)?;
             state.review = None;
             state.agent.base["tools"][0]["description"] = json!(
-                "Offline Debian with Rust, Python 3 and GCC. /work is a filtered project copy. Inspect first. Eligible regular file creations and edits sync after your answer. No deletes, renames, dotfiles or secrets. Use target/ for build output. 8 MiB project limit. No network or new packages."
+                "Offline Debian with Rust, Python 3 and GCC. /work is a filtered project copy. Inspect first. Eligible regular file creations and edits are subject to the host publication policy. No deletes, renames, dotfiles or secrets. Use target/ for build output. 8 MiB project limit. No network or new packages."
             );
         }
         state.begin_context()?;

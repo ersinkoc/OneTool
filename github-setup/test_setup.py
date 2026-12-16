@@ -42,6 +42,7 @@ class SetupTest(unittest.TestCase):
         release = root / '.github/workflows/release.yml'
         release.parent.mkdir(parents=True)
         release.write_text('keep')
+        ci = release.with_name('ci.yml')
         repo = dict(s.SETTINGS, full_name=s.REPO, permissions={'admin': True},
                     default_branch='main', archived=False, description='old')
         run = {'head_sha': 'abc', 'id': 5, 'conclusion': 'failure'}
@@ -55,6 +56,9 @@ class SetupTest(unittest.TestCase):
         self.invoke()
         self.assertFalse(self.writes or (root / '.github/CODEOWNERS').exists())
         self.invoke('--apply')
+        self.assertFalse(ci.exists())
+        self.assertNotIn(b'![CI]', readme.read_bytes())
+        ci.write_text('name: OneTool CI')
         self.assertEqual(len(self.writes), 5)
         self.assertEqual(release.read_text(), 'keep')
         self.assertIn('other', self.db['/topics']['names'])

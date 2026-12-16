@@ -144,7 +144,8 @@ async fn publish_policy_never_survives_interruption_and_follow_up() -> Result<()
 #[tokio::test]
 async fn publish_policy_unverified_edits_and_recovery() -> Result<()> {
     for (policy, input, applies) in [
-        (None, "", true),
+        (None, "", false),
+        (None, "yes\n", true),
         (Some("always"), "", true),
         (Some("never"), "", false),
         (Some("verified"), "", false),

@@ -99,7 +99,7 @@ fi
 if grep -q '^Installed ' "$root/log"; then fail 'reported success before profile update'; fi
 
 # Run the documented bootstrap against a partial transfer, never the network.
-bootstrap=$(grep 'raw.githubusercontent.com/ersinkoc/OneTool/main/install.sh' "$(dirname "$installer")/README.md" | tr -d '\r')
+bootstrap=$(grep 'raw.githubusercontent.com/ersinkoc/OneTool/v0.0.11/install.sh' "$(dirname "$installer")/README.md" | tr -d '\r')
 [ -n "$bootstrap" ]
 printf '%s\n' '#!/bin/sh' 'echo "echo partial-script-ran"' 'exit 18' > "$root/old/curl"
 chmod +x "$root/old/curl"
@@ -121,6 +121,17 @@ while [ "$#" -gt 0 ]; do
 done
 exit 1
 CURL
+cat > "$root/old/gh" <<'GH'
+#!/bin/sh
+set -eu
+[ "$1 $2" = 'attestation verify' ] && cmp "$3" "$FIXTURE/$ASSET" || exit 2
+shift 3
+[ "$*" = '--repo ersinkoc/OneTool --signer-workflow ersinkoc/OneTool/.github/workflows/release.yml --source-ref refs/tags/v0.0.11 --deny-self-hosted-runners' ] || exit 3
+exit "${VERIFY_STATUS:-0}"
+GH
+chmod +x "$root/old/gh"
+if VERIFY_STATUS=1 HOME="$root/quick" PATH="$root/old:$PATH" sh -c "$bootstrap"; then fail 'unsigned release accepted'; fi
+[ ! -e "$root/quick/.onetool/bin/onetool" ] || exit 1
 HOME="$root/quick" SHELL=/bin/sh PATH="$root/old:$PATH" sh -c "$bootstrap"
 HOME="$root/quick" PATH="$root/old:$PATH" sh -ec '. "$HOME/.profile"; test "$(onetool --version)" = "onetool 0.0.11"'
 [ "$failed" = 0 ] || exit 1

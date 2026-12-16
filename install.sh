@@ -15,6 +15,7 @@ Install OneTool for Linux or macOS (x64 or ARM64) and add it to your PATH. No su
   release-directory  Use a local binary and SHA256SUMS instead of GitHub.
   -h, --help         Print help without downloading or installing anything.
 
+Downloads also require gh attestation verify. Local directories must be trusted.
 The SHA-256 and version are checked before replacement. Re-run to reinstall.
 Next: open a new terminal and run onetool login
 HELP
@@ -62,6 +63,13 @@ else
     actual=$(shasum -a 256 < "$file")
 fi
 [ "${actual%% *}" = "$expected" ] || die 'SHA-256 mismatch; existing installation unchanged.'
+if [ "$#" -ne 2 ]; then
+    command -v gh >/dev/null || die 'GitHub CLI (gh) is required to verify downloads.'
+    gh attestation verify "$file" --repo ersinkoc/OneTool \
+        --signer-workflow ersinkoc/OneTool/.github/workflows/release.yml \
+        --source-ref "refs/tags/v$version" --deny-self-hosted-runners ||
+        die 'Release attestation verification failed; existing installation unchanged.'
+fi
 chmod 755 "$file"
 result=$("$file" --version) || die 'Binary failed to start. Check the platform requirements in the README.'
 [ "$result" = "onetool $version" ] || die 'Unexpected binary version.'

@@ -343,6 +343,20 @@ class HostedTests(unittest.TestCase):
                 stream = io.BytesIO(b'ONETOOL_INSTALL_PHASE=' + invalid + b'\r\n' + end)
                 self.assertEqual(self_hosted.installer_stage(stream), f'installer/{shell}')
 
+    def test_readable_residue_reports_only_fixed_origin_labels(self):
+        for shell in ('pwsh', 'powershell.exe'):
+            args = (shell, '-NoProfile', '-NonInteractive', '-File', 'tests/install.ps1',
+                    '-Binary', Path('private path/onetool-windows-x86_64.exe'))
+            end = f'Acceptance failed: {subprocess.CalledProcessError(1, args)}\r\n'.encode()
+            for origin in ('stage', 'swap', 'image', 'other'):
+                phase = f'lock-changed-leftover-{origin}'
+                marker = f'ONETOOL_INSTALL_PHASE={phase}\r\n'.encode()
+                stream = io.BytesIO(marker + b'private path ::error::private\r\n' + end)
+                self.assertEqual(self_hosted.installer_stage(stream), f'installer/{shell}/{phase}')
+                for invalid in (marker + marker, marker.rstrip() + b'-private\r\n'):
+                    self.assertEqual(self_hosted.installer_stage(io.BytesIO(invalid + end)),
+                                     f'installer/{shell}')
+
     def test_windows_installer_diagnostic_does_not_publish_partial_evidence(self):
         row = dict(FullReportTests().report('windows-arm64'), revision=hosted.REVISION,
                    scope='host', installer='failed', cli='not_run', docker='not_run', tests={})
@@ -366,6 +380,10 @@ class HostedTests(unittest.TestCase):
                  b"Acceptance failed: Command '('pwsh', '-NoProfile', '-NonInteractive', '-File', "
                  b"'tests/install.ps1', '-Binary', 'private')' returned non-zero exit status 1.\r\n",
                  'installer/pwsh/lock-swap/file-lock'),
+                (b'ONETOOL_INSTALL_PHASE=lock-changed-leftover-image\n::error::private\n'
+                 b"Acceptance failed: Command '('pwsh', '-NoProfile', '-NonInteractive', '-File', "
+                 b"'tests/install.ps1', '-Binary', 'private')' returned non-zero exit status 1.\r\n",
+                 'installer/pwsh/lock-changed-leftover-image'),
                 (b'Acceptance failed: incomplete installer checks: pwsh\n', 'installer/pwsh'),
                 (b'Acceptance failed: incomplete installer checks: pwsh::private', 'installer'),
                 (b'::error::private', 'installer'),

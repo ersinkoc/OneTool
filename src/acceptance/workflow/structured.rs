@@ -13,7 +13,14 @@ async fn structured_evidence_expires_on_edit_and_host_import_after_resume() -> R
     let saved = || -> Result<Value> { Ok(serde_json::from_slice(&fs::read(&path)?)?) };
     let run = invoke(
         root,
-        &["--name", "facts", "-i", "Edit note\nDecision: keep Unicode"],
+        &[
+            "--name",
+            "facts",
+            "--mode",
+            "auto",
+            "-i",
+            "Edit note\nDecision: keep Unicode",
+        ],
         "/verify echo private-check\n/exit\n",
         &[bash("create", "printf one > 'not Ω.txt'"), answer("ok")],
         true,

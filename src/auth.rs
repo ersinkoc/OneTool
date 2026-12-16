@@ -17,6 +17,8 @@ use tokio::{
 };
 use uuid::Uuid;
 
+mod storage;
+
 const ISSUER: &str = "https://auth.openai.com";
 const RESOURCE: &str = "https://api.openai.com/v1";
 const NEW: &str = "dynamic_agent_client";
@@ -96,6 +98,7 @@ struct Account {
     _lock: File,
     dir: PathBuf,
     state: State,
+    protection: Option<storage::Protection>,
 }
 
 #[cfg(test)]
@@ -114,7 +117,6 @@ pub fn account_dir() -> Result<PathBuf> {
 
 // Diagnostics must not create storage, refresh a grant, or print account data.
 pub fn readiness(dir: &std::path::Path) -> Result<&'static str> {
-    use std::io::Read;
     let lock = dir.join("lock");
     let _guard = if lock.try_exists()? {
         let file = File::open(lock).context("check account lock permissions")?;
@@ -131,12 +133,7 @@ pub fn readiness(dir: &std::path::Path) -> Result<&'static str> {
         meta.is_file() && meta.len() <= 1024 * 1024,
         "check the local account file and run onetool login"
     );
-    let state: State =
-        serde_json::from_reader(File::open(record)?.take(1024 * 1024)).map_err(|_| {
-            anyhow::anyhow!(
-                "invalid account record; back up session.json, move it aside and run onetool login"
-            )
-        })?;
+    let (state, _) = storage::read(File::open(record)?)?;
     let grant = state.grant.context("not signed in; run onetool login")?;
     ensure!(
         state.client.is_some_and(|s| !s.trim().is_empty())
@@ -175,22 +172,27 @@ impl Login {
             .await.context("account storage busy or unavailable; finish authentication or close older OneTool versions and retry")?;
         // Read after acquisition: a concurrent refresh or logout may have just committed.
         let file = self.dir.join("session.json");
-        let state = if file.try_exists()? {
-            serde_json::from_reader(File::open(file)?)
-                .map_err(|_| anyhow::anyhow!("invalid OneTool account record"))?
+        let (state, protection) = if file.try_exists()? {
+            storage::read(File::open(file)?)?
         } else {
-            State {
-                host: Uuid::new_v4().urn().to_string(),
-                client: None,
-                subject: None,
-                grant: None,
-            }
+            (
+                State {
+                    host: Uuid::new_v4().urn().to_string(),
+                    client: None,
+                    subject: None,
+                    grant: None,
+                },
+                None,
+            )
         };
-        Ok(Account {
+        let mut account = Account {
             _lock: lock,
             dir: self.dir.clone(),
             state,
-        })
+            protection,
+        };
+        account.migrate()?;
+        Ok(account)
     }
 
     pub fn session_root(&self) -> PathBuf {
@@ -206,21 +208,11 @@ impl Login {
     }
 }
 
-impl Account {
-    fn save(&self) -> Result<()> {
-        let mut file = tempfile::NamedTempFile::new_in(&self.dir)?;
-        serde_json::to_writer(&mut file, &self.state)?;
-        file.as_file().sync_all()?;
-        file.persist(self.dir.join("session.json"))?;
-        Ok(())
-    }
-}
-
 impl Login {
     pub async fn sign_in(&self, http: &Client) -> Result<()> {
         // Do not block existing sessions while waiting for the browser.
         let initial = {
-            let account = self.account().await?;
+            let mut account = self.account().await?;
             account.save()?;
             account.state
         };

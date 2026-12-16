@@ -146,6 +146,52 @@ pub(super) fn command(line: &str, root: &Path, session: Option<&Session>) -> Res
     dispatch(line, root, session, None, "test")
 }
 
+struct Request<'a> {
+    root: &'a Path,
+    session: Option<&'a Session>,
+    limits: Option<&'a super::Limits>,
+    name: &'a str,
+    cmd: &'a str,
+    arg: &'a str,
+    budget: Option<usize>,
+}
+
+enum Arguments {
+    None,
+    Optional,
+    Required,
+}
+type Handler = fn(Request<'_>) -> Result<Option<Event>>;
+const COMMANDS: &[(&str, Arguments, Handler)] = &[
+    ("/exit", Arguments::None, handle_exit),
+    ("/quit", Arguments::None, handle_exit),
+    ("/help", Arguments::None, handle_help),
+    ("/budget", Arguments::None, handle_budget),
+    ("/plan", Arguments::None, handle_plan),
+    ("/checks", Arguments::None, handle_checks),
+    ("/map", Arguments::Optional, handle_map),
+    ("/context", Arguments::None, handle_context),
+    ("/compact", Arguments::None, handle_compact),
+    ("/memory", Arguments::Optional, handle_memory),
+    ("/verify", Arguments::Optional, handle_verify),
+    ("/last", Arguments::None, handle_last),
+    ("/usage", Arguments::None, handle_usage),
+    ("/status", Arguments::None, handle_status),
+    ("/changes", Arguments::None, handle_changes),
+    ("/diff", Arguments::Optional, handle_changes),
+    ("/history", Arguments::Optional, handle_history),
+    ("/output", Arguments::Optional, handle_output),
+    ("/storage", Arguments::Optional, handle_storage),
+    ("/checkpoints", Arguments::None, handle_checkpoints),
+    ("/restore", Arguments::Optional, handle_restore),
+    ("/undo", Arguments::Optional, handle_restore),
+    ("/redo", Arguments::Optional, handle_restore),
+    ("/sessions", Arguments::None, handle_sessions),
+    ("/resume", Arguments::Optional, handle_resume),
+    ("/tasks", Arguments::Required, handle_tasks),
+    ("/export", Arguments::Required, handle_export),
+];
+
 fn dispatch(
     line: &str,
     root: &Path,
@@ -158,198 +204,310 @@ fn dispatch(
     let (cmd, arg) = line
         .split_once(char::is_whitespace)
         .map_or((line, ""), |(c, a)| (c, a.trim()));
-    match (cmd, arg) {
-        ("", _) => (),
-        ("/exit" | "/quit", "") => return Ok(Some(Event::Exit)),
-        ("/help", "") => eprintln!("{HELP}"),
-        ("/budget", "") => limits.context("missing invocation limits")?.show(session),
-        ("/plan", "") => session.context("No task yet.")?.show_plan()?,
-        ("/checks", "") => session.context("No task yet.")?.show_checks()?,
-        ("/map", words) => {
-            let s = session.context("No snapshot yet. Submit a task first.")?;
-            let query = if words.is_empty() {
-                s.active
-                    .as_deref()
-                    .or_else(|| s.plan.as_ref().map(|plan| plan.goal.as_str()))
-                    .unwrap_or_default()
-            } else {
-                words
-            };
-            eprint!("{}", s.project.project_map(query)?);
+    if cmd.is_empty() {
+        return Ok(None);
+    }
+    if !cmd.starts_with('/') || cmd.starts_with("//") {
+        let prompt = line.strip_prefix("//").map_or(line, |_| &line[1..]);
+        validate(prompt)?;
+        return Ok(Some(Event::Tasks([prompt.to_owned()].into())));
+    }
+    let Some((_, _, handle)) = COMMANDS.iter().find(|(key, args, _)| {
+        *key == cmd
+            && match args {
+                Arguments::None => arg.is_empty(),
+                Arguments::Optional => true,
+                Arguments::Required => !arg.is_empty(),
+            }
+    }) else {
+        bail!("unknown or incomplete command; type /help")
+    };
+    handle(Request {
+        root,
+        session,
+        limits,
+        name,
+        cmd,
+        arg,
+        budget,
+    })
+}
+
+fn handle_exit(_: Request<'_>) -> Result<Option<Event>> {
+    Ok(Some(Event::Exit))
+}
+
+fn handle_help(_: Request<'_>) -> Result<Option<Event>> {
+    eprintln!("{HELP}");
+    Ok(None)
+}
+
+fn handle_budget(req: Request<'_>) -> Result<Option<Event>> {
+    let Request {
+        session, limits, ..
+    } = req;
+    limits.context("missing invocation limits")?.show(session);
+    Ok(None)
+}
+
+fn handle_plan(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { session, .. } = req;
+    session.context("No task yet.")?.show_plan()?;
+    Ok(None)
+}
+
+fn handle_checks(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { session, .. } = req;
+    session.context("No task yet.")?.show_checks()?;
+    Ok(None)
+}
+
+fn handle_map(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { session, arg, .. } = req;
+    let s = session.context("No snapshot yet. Submit a task first.")?;
+    let query = if arg.is_empty() {
+        s.active
+            .as_deref()
+            .or_else(|| s.plan.as_ref().map(|plan| plan.goal.as_str()))
+            .unwrap_or_default()
+    } else {
+        arg
+    };
+    eprint!("{}", s.project.project_map(query)?);
+    Ok(None)
+}
+
+fn handle_context(req: Request<'_>) -> Result<Option<Event>> {
+    let Request {
+        session, budget, ..
+    } = req;
+    let s = session.context("No task yet.")?;
+    let used = serde_json::to_vec(&s.agent.assembled()?)?.len();
+    let limit = budget.map_or_else(|| "unknown budget".into(), |n| format!("{n} bytes"));
+    eprintln!(
+        "CONTEXT  {used} bytes / {limit} | {} retained groups | {} compactions",
+        s.agent.turns.len(),
+        s.compactions
+    );
+    if let Some(facts) = &s.structured {
+        facts.show();
+    };
+    Ok(None)
+}
+
+fn handle_compact(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { session, .. } = req;
+    let saved = session.context("No task yet.")?;
+    ensure!(
+        saved.agent.coding_tools(),
+        "/compact requires a four-tool session"
+    );
+    if saved.agent.turns.len() <= super::compact::KEEP_RECENT {
+        eprintln!("COMPACT  Nothing to compact; keeping the two newest groups.");
+    } else {
+        return Ok(Some(Event::Compact));
+    };
+    Ok(None)
+}
+
+fn handle_memory(req: Request<'_>) -> Result<Option<Event>> {
+    let Request {
+        session,
+        root,
+        name,
+        arg,
+        ..
+    } = req;
+    super::memory::command(root, name, session, arg)
+}
+
+fn handle_verify(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { session, arg, .. } = req;
+    session.context("No snapshot yet. Submit a task first.")?;
+    Ok(Some(Event::Verify(arg.to_owned())))
+}
+
+fn handle_last(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { session, .. } = req;
+    session
+        .context("no completed answer yet")?
+        .print_last(&mut io::stdout())?;
+    Ok(None)
+}
+
+fn handle_usage(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { session, .. } = req;
+    match session {
+        None => eprintln!("No task yet. Submit a task to see token usage."),
+        Some(s) => {
+            let task = s.task_usage.as_ref().map_or_else(
+                || "TASK     Unavailable for this checkpoint; starts with the next task.".into(),
+                |usage| usage.line("TASK"),
+            );
+            eprintln!("{task}\n{}", s.usage.line("SESSION"));
         }
-        ("/context", "") => {
-            let s = session.context("No task yet.")?;
-            let used = serde_json::to_vec(&s.agent.assembled()?)?.len();
-            let limit = budget.map_or_else(|| "unknown budget".into(), |n| format!("{n} bytes"));
+    };
+    Ok(None)
+}
+
+fn handle_status(req: Request<'_>) -> Result<Option<Event>> {
+    let Request {
+        session, budget, ..
+    } = req;
+    match session {
+        Some(s) => {
+            let model = s.agent.base["model"]
+                .as_str()
+                .filter(|id| crate::api::valid_slug(id))
+                .unwrap_or("unknown");
+            let mode = if s.workspace.is_some() {
+                "sync"
+            } else {
+                "isolated"
+            };
+            eprintln!("SESSION  {model}  |  {mode}  |  Offline Docker");
+            if !s.policy.automatic() {
+                eprintln!("SYNC     --publish {}", s.policy.name());
+            }
+            let names = if s.agent.coding_tools() {
+                "bash  read_file  search  apply_patch"
+            } else {
+                "bash (legacy)"
+            };
+            eprintln!("TOOLS    {names}");
             eprintln!(
-                "CONTEXT  {used} bytes / {limit} | {} retained groups | {} compactions",
-                s.agent.turns.len(),
+                "TASKS    Answered: {}  |  Queued: {}  |  Compactions: {}",
+                s.completed,
+                s.pending.len(),
                 s.compactions
             );
-            if let Some(facts) = &s.structured {
-                facts.show();
+            s.report_outcome()?;
+            eprintln!("{}", s.usage.summary());
+            eprintln!("{}", context(s, budget)?);
+        }
+        None => eprintln!(
+            "SESSION  New  |  no checkpoint yet\nMODEL    Selected on the first task\nTASKS    Answered: 0  |  Queued: 0"
+        ),
+    };
+    Ok(None)
+}
+
+fn handle_changes(req: Request<'_>) -> Result<Option<Event>> {
+    let Request {
+        session, cmd, arg, ..
+    } = req;
+    let saved = session.context("No task yet. Send a task before reviewing changes.")?;
+    let preview = (cmd == "/diff").then_some(arg);
+    saved.review_preserved()?;
+    if saved.held {
+        eprint!("{}", saved.pending_preview(preview)?);
+        return Ok(None);
+    }
+    let review = saved
+        .review
+        .as_ref()
+        .context("No baseline saved for this task. Review is available after the next task.")?;
+    eprint!("{}", review.render(&saved.project, preview)?);
+    Ok(None)
+}
+
+fn handle_history(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { session, arg, .. } = req;
+    super::activity::history(session, arg, &mut io::stderr())?;
+    Ok(None)
+}
+
+fn handle_output(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { session, arg, .. } = req;
+    show_output(session, arg, &mut io::stderr())?;
+    Ok(None)
+}
+
+fn handle_storage(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { root, arg, .. } = req;
+    storage::report(root, arg, &mut io::stderr())?;
+    Ok(None)
+}
+
+fn handle_checkpoints(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { session, .. } = req;
+    if session.is_some() {
+        return Ok(Some(Event::Checkpoints));
+    }
+    eprintln!("CHECKPOINTS  No saved session yet.");
+    Ok(None)
+}
+
+fn handle_restore(req: Request<'_>) -> Result<Option<Event>> {
+    let Request {
+        session, cmd, arg, ..
+    } = req;
+    session.context("No saved session yet.")?;
+    let usage = match cmd {
+        "/undo" => "usage: /undo N",
+        "/redo" => "usage: /redo N",
+        _ => "usage: /restore N [apply]",
+    };
+    let mut words = arg.split_whitespace();
+    let raw = words.next().context(usage)?;
+    let id = raw
+        .parse::<u64>()
+        .ok()
+        .filter(|n| *n > 0 && n.to_string() == raw)
+        .context(usage)?;
+    let event = match (cmd, words.next()) {
+        ("/undo", None) => Event::Preview(id, Direction::Undo),
+        ("/redo", None) => Event::Preview(id, Direction::Redo),
+        ("/restore", None) => Event::Restore(id, false),
+        ("/restore", Some("apply")) if words.next().is_none() => Event::Restore(id, true),
+        _ => anyhow::bail!(usage),
+    };
+    Ok(Some(event))
+}
+
+fn handle_sessions(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { root, .. } = req;
+    let mut names = Vec::new();
+    if root.try_exists()? {
+        for entry in fs::read_dir(root)? {
+            let entry = entry?;
+            if let Some(name) = entry
+                .file_name()
+                .to_str()
+                .and_then(|n| n.strip_prefix("session-"))
+                && valid_name(name)
+                && entry.file_type()?.is_dir()
+                && entry.path().join("state.json").is_file()
+            {
+                names.push(name.to_owned());
             }
-        }
-        ("/compact", "") => {
-            let saved = session.context("No task yet.")?;
-            ensure!(
-                saved.agent.coding_tools(),
-                "/compact requires a four-tool session"
-            );
-            if saved.agent.turns.len() <= super::compact::KEEP_RECENT {
-                eprintln!("COMPACT  Nothing to compact; keeping the two newest groups.");
-            } else {
-                return Ok(Some(Event::Compact));
-            }
-        }
-        ("/memory", args) => {
-            return super::memory::command(root, name, session, args);
-        }
-        ("/verify", command) => {
-            session.context("No snapshot yet. Submit a task first.")?;
-            return Ok(Some(Event::Verify(command.to_owned())));
-        }
-        ("/last", "") => session
-            .context("no completed answer yet")?
-            .print_last(&mut io::stdout())?,
-        ("/usage", "") => match session {
-            None => eprintln!("No task yet. Submit a task to see token usage."),
-            Some(s) => {
-                let task = s.task_usage.as_ref().map_or_else(
-                    || {
-                        "TASK     Unavailable for this checkpoint; starts with the next task."
-                            .into()
-                    },
-                    |usage| usage.line("TASK"),
-                );
-                eprintln!("{task}\n{}", s.usage.line("SESSION"));
-            }
-        },
-        ("/status", "") => match session {
-            Some(s) => {
-                let model = s.agent.base["model"]
-                    .as_str()
-                    .filter(|id| crate::api::valid_slug(id))
-                    .unwrap_or("unknown");
-                let mode = if s.workspace.is_some() {
-                    "sync"
-                } else {
-                    "isolated"
-                };
-                eprintln!("SESSION  {model}  |  {mode}  |  Offline Docker");
-                if !s.policy.automatic() {
-                    eprintln!("SYNC     --publish {}", s.policy.name());
-                }
-                let names = if s.agent.coding_tools() {
-                    "bash  read_file  search  apply_patch"
-                } else {
-                    "bash (legacy)"
-                };
-                eprintln!("TOOLS    {names}");
-                eprintln!(
-                    "TASKS    Answered: {}  |  Queued: {}  |  Compactions: {}",
-                    s.completed,
-                    s.pending.len(),
-                    s.compactions
-                );
-                s.report_outcome()?;
-                eprintln!("{}", s.usage.summary());
-                eprintln!("{}", context(s, budget)?);
-            }
-            None => eprintln!(
-                "SESSION  New  |  no checkpoint yet\nMODEL    Selected on the first task\nTASKS    Answered: 0  |  Queued: 0"
-            ),
-        },
-        ("/changes", "") | ("/diff", _) => {
-            let saved = session.context("No task yet. Send a task before reviewing changes.")?;
-            let preview = (cmd == "/diff").then_some(arg);
-            saved.review_preserved()?;
-            if saved.held {
-                eprint!("{}", saved.pending_preview(preview)?);
-                return Ok(None);
-            }
-            let review = saved.review.as_ref().context(
-                "No baseline saved for this task. Review is available after the next task.",
-            )?;
-            eprint!("{}", review.render(&saved.project, preview)?);
-        }
-        ("/history", arg) => super::activity::history(session, arg, &mut io::stderr())?,
-        ("/output", arg) => show_output(session, arg, &mut io::stderr())?,
-        ("/storage", name) => storage::report(root, name, &mut io::stderr())?,
-        ("/checkpoints", "") => {
-            if session.is_some() {
-                return Ok(Some(Event::Checkpoints));
-            }
-            eprintln!("CHECKPOINTS  No saved session yet.");
-        }
-        ("/restore" | "/undo" | "/redo", args) => {
-            session.context("No saved session yet.")?;
-            let usage = match cmd {
-                "/undo" => "usage: /undo N",
-                "/redo" => "usage: /redo N",
-                _ => "usage: /restore N [apply]",
-            };
-            let mut words = args.split_whitespace();
-            let raw = words.next().context(usage)?;
-            let id = raw
-                .parse::<u64>()
-                .ok()
-                .filter(|n| *n > 0 && n.to_string() == raw)
-                .context(usage)?;
-            let event = match (cmd, words.next()) {
-                ("/undo", None) => Event::Preview(id, Direction::Undo),
-                ("/redo", None) => Event::Preview(id, Direction::Redo),
-                ("/restore", None) => Event::Restore(id, false),
-                ("/restore", Some("apply")) if words.next().is_none() => Event::Restore(id, true),
-                _ => anyhow::bail!(usage),
-            };
-            return Ok(Some(event));
-        }
-        ("/sessions", "") => {
-            let mut names = Vec::new();
-            if root.try_exists()? {
-                for entry in fs::read_dir(root)? {
-                    let entry = entry?;
-                    if let Some(name) = entry
-                        .file_name()
-                        .to_str()
-                        .and_then(|n| n.strip_prefix("session-"))
-                        && valid_name(name)
-                        && entry.file_type()?.is_dir()
-                        && entry.path().join("state.json").is_file()
-                    {
-                        names.push(name.to_owned());
-                    }
-                }
-            }
-            names.sort();
-            eprintln!("Saved sessions ({}): {}", names.len(), names.join(", "));
-        }
-        ("/resume", name) => {
-            ensure!(valid_name(name), "usage: /resume NAME");
-            let owner = super::claim(root, name)?;
-            let saved = Session::load(&root.join(format!("session-{name}")))?;
-            return Ok(Some(Event::Resume(name.into(), Box::new(saved), owner)));
-        }
-        ("/tasks", file) if !file.is_empty() => {
-            return Ok(Some(Event::Tasks(chain(Path::new(file))?)));
-        }
-        ("/export", dest) if !dest.is_empty() => {
-            session
-                .context("no project yet")?
-                .project
-                .export(Path::new(dest))?;
-            eprintln!("Project exported.");
-        }
-        _ if cmd.starts_with('/') && !cmd.starts_with("//") => {
-            bail!("unknown or incomplete command; type /help")
-        }
-        _ => {
-            let prompt = line.strip_prefix("//").map_or(line, |_| &line[1..]);
-            validate(prompt)?;
-            return Ok(Some(Event::Tasks([prompt.to_owned()].into())));
         }
     }
+    names.sort();
+    eprintln!("Saved sessions ({}): {}", names.len(), names.join(", "));
+    Ok(None)
+}
+
+fn handle_resume(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { root, arg, .. } = req;
+    ensure!(valid_name(arg), "usage: /resume NAME");
+    let owner = super::claim(root, arg)?;
+    let saved = Session::load(&root.join(format!("session-{arg}")))?;
+    Ok(Some(Event::Resume(arg.into(), Box::new(saved), owner)))
+}
+
+fn handle_tasks(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { arg, .. } = req;
+    Ok(Some(Event::Tasks(chain(Path::new(arg))?)))
+}
+
+fn handle_export(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { session, arg, .. } = req;
+    session
+        .context("no project yet")?
+        .project
+        .export(Path::new(arg))?;
+    eprintln!("Project exported.");
     Ok(None)
 }
 

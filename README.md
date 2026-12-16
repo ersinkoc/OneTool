@@ -9,24 +9,24 @@ OneTool is a terminal coding agent written in Rust. Ask ChatGPT to inspect a pro
 
 [Quick start](#quick-start) · [CLI reference](docs/cli.md) · [Changelog](CHANGELOG.md) · [Roadmap](roadmap.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 
-> **Before you run:** `onetool` automatically writes eligible changes to the current directory after each answer. Bash runs without approval. The tools run offline, but prompts and tool results go to OpenAI. Start with `--isolated` for an empty workspace without write-back.
+> **Before you run:** New synchronized sessions in this checkout ask before writing changes to your project. **v0.0.11 still syncs automatically** unless you choose `--mode edit`. Resuming keeps the saved policy. Bash runs without approval. The tools run offline, but prompts and tool results go to OpenAI. Start with `--isolated` for an empty workspace without write-back.
 
 ## Install v0.0.11
 
 You need [eligible ChatGPT access](https://developers.openai.com/siwc/token-sharing-open-source), a local browser and Docker running **Linux containers**. No API key, host Bash for tool execution or Rust toolchain is required for the release.
 
-Download a [release binary and SHA256SUMS](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.11) or review and run the [Windows](install.ps1) or [Unix](install.sh) installer from `main`. It checks the checksum and version, installs to `~/.onetool/bin` and updates your user PATH without administrator rights.
+Download a [release binary and SHA256SUMS](https://github.com/ersinkoc/OneTool/releases/tag/v0.0.11) or review and run the tag-pinned installer below. **v0.0.11 predates artifact attestations**: its installer checks the checksum and version but not publisher identity. It installs to `~/.onetool/bin` and updates your user PATH without administrator rights.
 
 **Windows PowerShell** — use `onetool` immediately in the same window.
 
 ```powershell
-irm https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/ersinkoc/OneTool/v0.0.11/install.ps1 | iex
 ```
 
 **Linux or macOS** — open a new terminal after installation.
 
 ```sh
-sh -c 'installer=$(curl -qfsSL https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.sh) && sh -c "$installer"'
+sh -c 'installer=$(curl -qfsSL https://raw.githubusercontent.com/ersinkoc/OneTool/v0.0.11/install.sh) && sh -c "$installer"'
 ```
 
 Pinned v0.0.11 installers: [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.0.11/install.ps1) · [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.0.11/install.sh). See [platform requirements, offline installs, source builds and troubleshooting](docs/installation.md)
@@ -83,7 +83,7 @@ To queue work, separate prompts with `---` on its own line and run `onetool --fi
 
 1. Before each new prompt, OneTool copies eligible files, including uncommitted edits, into a private `/work` directory. The host project is not mounted. The limit is **4,096 files and 8 MiB total**.
 2. Tools share that copy. `SANDBOX` reports changes there. A completed answer does not prove that tests passed.
-3. After the answer, OneTool checks for conflicts, backs up the starting snapshot and applies eligible additions and edits. Only `Synced` confirms local writes. Deletions and renames block sync. Writes are atomic per file, not per batch.
+3. After the answer and any required approval, OneTool checks for conflicts, backs up the starting snapshot and applies eligible additions and edits. Only `Synced` confirms local writes. Deletions and renames block sync. Writes are atomic per file, not per batch.
 
 Exclude sensitive files with `.onetoolignore` **before** starting. Filters cannot detect every secret. Use version control and review edits before running them locally.
 
@@ -101,7 +101,7 @@ Exclude sensitive files with `.onetoolignore` **before** starting. Filters canno
 
 **New in v0.0.11:** Use [`--mode review`](docs/cli.md#working-modes) for read-only inspection or `--mode edit` for approval before sync. [Export a saved result](docs/cli.md#export-a-saved-task-result) or stream [JSONL events](docs/cli.md#machine-output). With `--non-interactive`, pending approval stops the queue with exit code `3`.
 
-**Session controls:** Review saved decisions with `/context`, find relevant files with `/map`, inspect verification with `/checks` and shorten older history with `/compact`. Use [publication policies](docs/cli.md#publish-policies) to require passing checks or approval before writing edits back. Guarded automatic sync remains the default. Close older processes before upgrading; do not resume restricted sessions with older binaries.
+**Session controls:** Review saved decisions with `/context`, find relevant files with `/map`, inspect verification with `/checks` and shorten older history with `/compact`. Use [publication policies](docs/cli.md#publish-policies) to require passing checks or approval before writing edits back. Use `--mode auto` to opt into automatic sync even if checks fail. Close older processes before upgrading; do not resume restricted sessions with older binaries.
 
 **Long tasks:** Coding prompts have no default turn limit. Set `--turns N` to cap usage per prompt. Use `/history` to inspect recent tool calls or `--tool-details off` to hide automatic previews. Disposable `run` is unchanged.
 

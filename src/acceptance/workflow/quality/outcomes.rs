@@ -51,7 +51,15 @@ async fn equivalent_reads_after_edit_are_not_a_stall() -> Result<()> {
     // deliberately at the turn cap so a loop stop is observable independently.
     let run = invoke(
         root,
-        &["--name", "rerun", "--turns", "4", "Edit value.py"],
+        &[
+            "--name",
+            "rerun",
+            "--mode",
+            "auto",
+            "--turns",
+            "4",
+            "Edit value.py",
+        ],
         "",
         &[
             bash("one", "cat note.txt"),

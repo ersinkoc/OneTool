@@ -11,9 +11,9 @@ const modes = [
     guide: '/docs/workspace/', labels: ['No project files', 'Empty workspace', 'Local checkpoint'],
   },
   {
-    name: 'Synced', command: 'onetool', input: 'Filtered snapshot', output: 'Automatic sync',
+    name: 'Synced', command: 'onetool', input: 'Filtered snapshot', output: 'Guarded sync',
     headline: 'Work in an existing project.',
-    detail: 'By default, OneTool checks for conflicts and writes eligible additions and edits. Deletions and renames block sync. Use --publish ask to review changes first.',
+    detail: 'Source builds ask before syncing. For v0.0.11, use --mode edit to review changes first. Conflicts, deletions and renames block sync.',
     guide: '/docs/workspace/#automatic-synchronization', labels: ['Project snapshot', 'Private working copy', 'Check & sync'],
   },
   {

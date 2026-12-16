@@ -5,11 +5,10 @@
     "dev": "next dev",
     "build": "next build",
     "build:pages": "node scripts/pages.mjs",
-    "setup:pages": "node scripts/install-pages.mjs",
     "start": "next start",
     "typecheck": "tsc --noEmit"
   },
-  "engines": { "node": ">=20.9.0" },
+  "engines": { "node": ">=22" },
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.0",
     "@fontsource-variable/geist-mono": "^5.2.0",

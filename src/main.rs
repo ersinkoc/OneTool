@@ -28,7 +28,7 @@ use tokio::time::timeout;
   onetool --resume calc 'Add tests'         Continue a saved project
   onetool --file tasks.md                  Run prompts separated by --- lines
 
-New sessions sync eligible files here after each answer. Use --isolated for an
+New sessions ask before syncing eligible files here. Use --isolated for an
 empty project without write-back. Bash runs without approvals. Prompts and tool
 results go to OpenAI. For disposable tasks or read-only sharing see run --help."
 )]

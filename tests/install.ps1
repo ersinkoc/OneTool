@@ -29,7 +29,7 @@ try {
     $check.phase = 'quick-start'
     # Exercise the documented pipeline with a temporary home and local downloads.
     & {
-        $url = 'https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1'
+        $url = 'https://raw.githubusercontent.com/ersinkoc/OneTool/v0.0.11/install.ps1'
         $line = "irm $url | iex"
         if ((Get-Content (Join-Path $PSScriptRoot '..\README.md')) -cnotcontains $line) {
             throw 'Windows quick start no longer matches the tested pipeline'
@@ -51,8 +51,25 @@ try {
             if ($Uri -cne "$base/$asset") { throw 'Unexpected release URL' }
             Copy-Item -LiteralPath $Binary -Destination $OutFile
         }
+        function gh {
+            if ($args[0..1] -join ' ' -cne 'attestation verify' -or
+                (Get-FileHash -LiteralPath $args[2]).Hash -ne $hash -or
+                $args[3..9] -join ' ' -cne '--repo ersinkoc/OneTool --signer-workflow ersinkoc/OneTool/.github/workflows/release.yml --source-ref refs/tags/v0.0.11 --deny-self-hosted-runners') {
+                throw 'Unexpected attestation parameters'
+            }
+            Set-Variable LASTEXITCODE $verifyStatus -Scope 1
+        }
+        $verifyStatus = 1
+        try {
+            & ([scriptblock]::Create($payload))
+            throw 'Unsigned release accepted'
+        } catch {
+            if ($_.Exception.Message -notlike '*attestation verification failed*') { throw }
+        }
+        if (Test-Path (Join-Path $root '.onetool\bin\onetool.exe')) { throw 'Unsigned installation published' }
+        $verifyStatus = 0
         $ProgressPreference = 'Continue'
-        irm https://raw.githubusercontent.com/ersinkoc/OneTool/main/install.ps1 | iex
+        irm https://raw.githubusercontent.com/ersinkoc/OneTool/v0.0.11/install.ps1 | iex
         $bin = [IO.Path]::GetFullPath((Join-Path $root '.onetool\bin'))
         if ((Get-Command onetool).Source -ne "$bin\onetool.exe" -or $store.Path -cne "$bin;C:\Existing") {
             throw 'Quick start did not install on PATH'
@@ -79,7 +96,8 @@ try {
         throw 'Unsupported OS changed installation state'
     }
 
-    function Assert-ChangedDirectory([string]$Directory, [hashtable]$State, [scriptblock]$Wait) {
+    function Assert-ChangedDirectory([string]$Directory, [hashtable]$State, [scriptblock]$Wait,
+                                     [hashtable]$Identity) {
         # NTFS may list a delete-pending image until the last external reader
         # closes. An open error is NOT proof of deletion. Only a fresh, complete
         # listing can pass. Never delete, rename or filter out extra entries.
@@ -117,8 +135,21 @@ try {
                 & $Wait
                 continue
             }
-            $stream.Dispose()
+            # Classify only the already opened file. No filename or digest leaves
+            # the fixture, and a matching image is still a failure.
             $State.phase = 'lock-changed-leftover'
+            try {
+                if ($Identity) {
+                    $origin = 'other'
+                    if ($pending -ceq $Identity.stage) { $origin = 'stage' }
+                    elseif ($pending -ceq $Identity.swap) { $origin = 'swap' }
+                    elseif ($stream.Length -eq $Identity.size -and
+                            (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -eq $Identity.digest) {
+                        $origin = 'image'
+                    }
+                    $State.phase = "lock-changed-leftover-$origin"
+                }
+            } finally { $stream.Dispose() }
             throw 'Readable staging residue'
         }
     }
@@ -156,6 +187,26 @@ try {
             if ($state.phase -ne 'lock-changed-leftover' -or $_.Exception.Message -cne 'Readable staging residue') { throw }
         }
         if ([IO.File]::ReadAllText($extra) -cne 'leftover') { throw 'Observer modified residue' }
+
+        # All origins must fail, even an exact copy of the verified executable.
+        $identity = @{ stage = 'stage.exe'; swap = 'different.tmp'; digest = $hash; size = (Get-Item -LiteralPath $Binary).Length }
+        foreach ($origin in 'stage', 'swap', 'other', 'image') {
+            $name = if ($origin -in 'stage', 'swap') { $identity[$origin] } else { "$origin.tmp" }
+            $next = Join-Path $probe $name
+            [IO.File]::Move($extra, $next)
+            $extra = $next
+            if ($origin -eq 'image') {
+                [IO.File]::SetAttributes($extra, [IO.FileAttributes]::Normal)
+                [IO.File]::Copy((Join-Path $root $asset), $extra, $true)
+            }
+            try {
+                Assert-ChangedDirectory $probe $state { throw 'Unexpected wait' } $identity
+                throw 'Accepted readable staging residue'
+            } catch {
+                if ($state.phase -cne "lock-changed-leftover-$origin" -or
+                    $_.Exception.Message -cne 'Readable staging residue') { throw }
+            }
+        }
     }
 
     # Hold a real read handle until the first failed rename. Coordinate the
@@ -183,11 +234,24 @@ if ($case -eq 'changed') {
                     $check.phase = 'lock-swap'
                     $swap = Join-Path $dest 'different.tmp'
                     [IO.File]::WriteAllText($swap, 'changed')
-                    [IO.File]::Replace($swap, $stage, [System.Management.Automation.Language.NullString]::Value)
+                    # A null backup can leave a renamed image beside the stage
+                    # while the executable is mapped. Give the fixture its own
+                    # backup in the private test root, removed by teardown.
+                    $displaced = Join-Path $root 'displaced.tmp'
+                    $fixture.identity = @{
+                        stage = [IO.Path]::GetFileName($stage)
+                        swap = [IO.Path]::GetFileName($swap)
+                        digest = $hash
+                        size = $fixture.reader.Length
+                    }
+                    [IO.File]::Replace($swap, $stage, $displaced)
                     if ([IO.File]::ReadAllText($stage) -cne 'changed') { throw 'Fixture swap failed' }
+                    $check.phase = 'lock-displaced'
+                    if (([IO.File]::GetAttributes($displaced) -band [IO.FileAttributes]::ReparsePoint) -or
+                        (Get-FileHash -LiteralPath $displaced -Algorithm SHA256).Hash -ne $hash) {
+                        throw 'Expected the original verified image in fixture storage'
+                    }
                     $fixture.swapped = $true
-                    # The reader pins only the displaced image. Let Windows finish
-                    # deleting it before checking what the installer left behind.
                     $check.phase = 'lock-changed-reader'
                     $fixture.reader.Dispose()
                     $check.phase = 'lock-changed'
@@ -215,7 +279,7 @@ if ($case -eq 'changed') {
                 try {
                     & $locked -InstallDir $dest -ReleaseDir $root 3>&1 | ForEach-Object { $messages += $_ }
                 } catch { $failure = $_ }
-                if ($failure -and $check.phase -in 'lock-swap', 'lock-changed-reader') { throw $failure }
+                if ($failure -and $check.phase -in 'lock-swap', 'lock-displaced', 'lock-changed-reader') { throw $failure }
                 if ($fixture.launches -ne 1) { Fail-LockCheck 'launch' "Expected one launch: $case" }
                 if ($fixture.pauses -lt 1) { Fail-LockCheck 'retry' "Lock not exercised: $case" }
                 if ($case -in 'first', 'replace') {
@@ -246,7 +310,7 @@ if ($case -eq 'changed') {
                     if ($messages -match 'Could not remove staging file') { throw 'Installer cleanup failed' }
                     Assert-ChangedDirectory $dest $check {
                         Microsoft.PowerShell.Utility\Start-Sleep -Milliseconds 100
-                    }
+                    } $fixture.identity
                 } elseif ($case -ne 'permanent' -and @(Get-ChildItem -LiteralPath $dest -Force).Count -ne 1) {
                     throw "Unexpected staging residue: $case"
                 }

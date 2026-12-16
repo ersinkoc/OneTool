@@ -235,7 +235,15 @@ async fn retries_compaction_and_delivery_across_resume() -> Result<()> {
     ];
     let paused = invoke(
         root,
-        &["--name", "counts", "--context-kib", "64", "Edit trace.txt"],
+        &[
+            "--name",
+            "counts",
+            "--mode",
+            "auto",
+            "--context-kib",
+            "64",
+            "Edit trace.txt",
+        ],
         "",
         &replies,
         false,

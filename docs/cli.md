@@ -24,7 +24,7 @@ onetool --resume fixes --jsonl
 - `--jsonl` writes one flushed [v1 event](schemas/event-v1.schema.json) per line. Keep both schema files together. After startup, `session.started` or `session.resumed` precedes each invocation's `task.started` / `task.result` pairs. Each result contains the same object as `--json`. `session.finished` ends a successful invocation. An execution error emits `session.failed` when possible. Startup errors, cancellation and broken pipes may leave empty or incomplete output. Check the process exit code and keep stderr separate.
 - `seq` starts at 1 per invocation. `task` is the one-based session task number, not an attempt number. An interrupted task starts again with the same number. If output or acknowledgement fails, resume can deliver that task again without re-running it. Deduplicate results by session and task within the same local session history.
 - `verification` describes required suites for the saved project (`snapshot` is its Base64 SHA-256 digest). `checks` lists required suites only; missing current evidence has null outcome and counts. `changes` counts saved changes, not actual host writes. `usage` is per task: `reported` and `missing` count responses. Input/output are subtotals if reports are missing; cached and reasoning are reported subsets. Unknown counts are `null`, not zero. Older checkpoints can lack entire sections.
-- Neither format enters the REPL, accepts `-i` or `--export`, or reads approval from stdin. Supply a prompt, task file or unfinished session. The normal default **can write to the project**. `--publish ask` holds edits without showing a diff; reopen in text mode with `--resume NAME --publish ask` to review. A successful exit alone does not mean tests passed or changes synced. Check `verification` and `publication` separately. Answers and stderr can contain private text.
+- Neither format enters the REPL, accepts `-i` or `--export`, or reads approval from stdin. Supply a prompt, task file or unfinished session. New synchronized sessions hold edits by default; explicit automatic policies and old checkpoints **can write to the project**. `--publish ask` holds edits without showing a diff; reopen in text mode with `--resume NAME --publish ask` to review. A successful exit alone does not mean tests passed or changes synced. Check `verification` and `publication` separately. Answers and stderr can contain private text.
 
 ## Export a saved task result
 
@@ -41,7 +41,7 @@ A held result can be exported with later tasks still queued. An active task, pen
 
 ## Exit codes and non-interactive sessions
 
-Use `--non-interactive` for coding sessions, including `--resume`, with text, `--json` or `--jsonl`. It applies to this invocation only. Supply a prompt, `--file` or unfinished work. In text mode, `--resume NAME --non-interactive --publish POLICY` can also reconsider held edits without another task. The saved mode still limits the policy: `edit` rejects `always` and `verified`. The CLI never enters chat or reads approval from stdin. It rejects `-i`. **This does not disable host writes**: the default `always` policy still applies unless the session uses another policy.
+Use `--non-interactive` for coding sessions, including `--resume`, with text, `--json` or `--jsonl`. It applies to this invocation only. Supply a prompt, `--file` or unfinished work. In text mode, `--resume NAME --non-interactive --publish POLICY` can also reconsider held edits without another task. The saved mode still limits the policy: `edit` rejects `always` and `verified`. The CLI never enters chat or reads approval from stdin. It rejects `-i`. **This does not disable host writes**: saved or explicitly selected automatic policies still apply.
 
 | Code | Meaning |
 | --- | --- |
@@ -80,11 +80,11 @@ onetool --resume calc
 
 ## Working modes
 
-Choose a mode when starting a session, for example `onetool --mode plan 'Refactor the parser'` or `onetool session fix --mode edit 'Fix the failing tests'`.
+New synchronized sessions in this checkout default to `edit`. Isolated sessions, v0.0.11 and new sessions with an explicit `--publish` policy default to `auto`. An explicit mode always takes precedence. Choose a mode when starting a session, for example `onetool --mode plan 'Refactor the parser'` or `onetool session fix --mode edit 'Fix the failing tests'`.
 
 | `--mode` | Behavior |
 | --- | --- |
-| `auto` (default) | Infer the workflow from each prompt and use the normal publication policy. |
+| `auto` | Infer the workflow from each prompt and use the normal publication policy. |
 | `ask` | Explain the answer using project evidence. |
 | `plan` | Outline ordered steps, prerequisites and acceptance checks without implementing them. |
 | `review` | Report findings by severity and location. |
@@ -139,7 +139,7 @@ Write a README. Run each example and report the results.
 onetool --name totals --file tasks.md
 ```
 
-OneTool queues up to 128 tasks locally (16 KiB per task, 1 MiB per file). It sends them in order, sharing the project and conversation. By default, each final answer triggers synchronization before the next task, **even if the model reports a blocker**. Ask for test evidence; reaching the end is not proof that every test passed.
+OneTool queues up to 128 tasks locally (16 KiB per task, 1 MiB per file). It sends them in order, sharing the project and conversation. By default you review pending changes before sync. With `--mode auto`, each answer can trigger sync **even if the model reports a blocker**. Ask for test evidence; reaching the end is not proof that every test passed.
 
 - **Stay interactive:** add `-i` to keep the prompt open after the queue finishes. From an open prompt, use `/tasks tasks.md`.
 - **After interruption:** run `onetool --resume totals` without another prompt or file. It finishes the saved queue and exits. Add `-i` to keep chatting afterward.
@@ -263,7 +263,7 @@ Automatic checks at changed milestones and before answering share evidence for t
 
 JSON, JSONL `task.result` and JSON result export share this optional v1 field. Absent or `null` means no recorded assessment, not success. The `checks` array and counts still describe current suites only. Markdown export includes a recorded assessment. Consumers validating against a closed schema should update to the [current result schema](schemas/result-v1.schema.json); it also accepts old records. No new approval prompt or exit code is introduced.
 
-For repairable failures OneTool withholds the proposed answer and sends a bounded diagnostic back to the model. It reruns the selected suites after edits. The engine allows at most two rounds, one per distinct failing snapshot, with a shared budget of eight tool calls and ten minutes since the first repair request, checked between turns and preserved on resume. Missing tools or dependencies require local action; run `onetool doctor`. `TASK` reports verification, publication and delivery separately. **Even unverified edits can sync by default.** Use `--isolated` to start empty or see [publish policies](#publish-policies) for a project copy.
+For repairable failures OneTool withholds the proposed answer and sends a bounded diagnostic back to the model. It reruns the selected suites after edits. The engine allows at most two rounds, one per distinct failing snapshot, with a shared budget of eight tool calls and ten minutes since the first repair request, checked between turns and preserved on resume. Missing tools or dependencies require local action; run `onetool doctor`. `TASK` reports verification, publication and delivery separately. **Even unverified edits can sync with `--publish always`.** Use `--isolated` to start empty or see [publish policies](#publish-policies) for a project copy.
 
 ## Manual compaction
 

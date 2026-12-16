@@ -21,6 +21,7 @@ Windows on Arm requires x64 emulation. No administrator required.
   -ReleaseDir  Use a local binary and SHA256SUMS instead of GitHub.
   -Help        Print this help without downloading or installing anything.
 
+Downloads also require gh attestation verify. Local directories must be trusted.
 The SHA-256 and version are checked before replacement. Re-run to reinstall.
 Next: onetool login
 '@
@@ -103,6 +104,12 @@ try {
     $entries = @($manifest | Where-Object { $_.TrimEnd().EndsWith("  $asset") })
     if ($entries.Count -ne 1 -or $entries[0].TrimEnd() -ne "$hash  $asset") {
         throw 'SHA-256 mismatch; existing installation unchanged.'
+    }
+    if (!$ReleaseDir) {
+        gh attestation verify $stage --repo ersinkoc/OneTool `
+            --signer-workflow ersinkoc/OneTool/.github/workflows/release.yml `
+            --source-ref "refs/tags/v$version" --deny-self-hosted-runners
+        if ($LASTEXITCODE -ne 0) { throw 'Release attestation verification failed; existing installation unchanged.' }
     }
     # The OS architecture label alone cannot tell us whether x64 emulation works.
     try {

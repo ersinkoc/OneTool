@@ -27,7 +27,15 @@ async fn read_references_refresh_after_resume_patch_bash_and_import() -> Result<
     };
     let start = invoke(
         root,
-        &["--name", "reads", "--turns", "2", "Edit the second line"],
+        &[
+            "--name",
+            "reads",
+            "--mode",
+            "auto",
+            "--turns",
+            "2",
+            "Edit the second line",
+        ],
         "",
         &[read("first"), read("again")],
         false,

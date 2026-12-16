@@ -14,10 +14,12 @@ Include the affected version or commit, operating system, impact and a minimal e
 
 ## What stays on disk
 
-`~/.onetool/session.json` contains account data. Checkpoints, pre-edit backups and archives under `~/.onetool/sessions/session-NAME/` can include project contents and conversation history. These files are **unencrypted**. Keep the directory private. `onetool logout` removes local tokens and revokes the refresh grant, not the client registration or saved projects.
+In this checkout, OneTool encrypts signed-in `~/.onetool/session.json` records with AES-256-GCM and stores the random key in the OS keychain (Windows Credential Manager, macOS Keychain or Linux Secret Service). Existing plaintext grants migrate on the next account transaction. Close older clients first; they cannot read migrated records. If the keychain is unavailable, existing **plaintext** records remain unchanged on read. OneTool warns when it must save tokens in plaintext and retries migration on subsequent account transactions. Restrict access to your profile, especially on shared machines. An encrypted record requires its key: unlock the keychain and retry. If permanently lost, move the record aside and sign in again. v0.0.11 stores plaintext.
+
+Checkpoints, pre-edit backups and archives under `~/.onetool/sessions/session-NAME/` can include project contents and conversation history. These files are **unencrypted**. Keep the directory private. `onetool logout` removes local tokens and revokes the refresh grant, not the client registration or saved projects.
 
 ## Working with projects
 
-Bash runs without approval in Linux Docker. The host CLI applies eligible additions and edits automatically after each answer in a synced session. Use version control, review the [import filters and recovery rules](docs/workspace.md) and inspect changes before running them locally. Ignore rules are not a secret scanner.
+Bash runs without approval in Linux Docker. New synchronized sessions ask before writing. Explicit auto mode, older checkpoints and v0.0.11 can write even when checks fail. Use version control, review the [import filters and recovery rules](docs/workspace.md) and inspect changes before running them locally. Ignore rules are not a secret scanner.
 
 Use `onetool --isolated` for a blank project without automatic publication. `onetool run --source DIR` shares a read-only copy, not a confidential one. Share only files you intend to expose to the model.

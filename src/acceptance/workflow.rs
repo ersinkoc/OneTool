@@ -9,7 +9,7 @@ async fn test_review_warns_before_approval_and_survives_local_resume() -> Result
     fs::write(&file, original)?;
     let result = invoke(
         root,
-        &["--name", "math", "--mode", "edit", "Edit test_math.py"],
+        &["--name", "math", "Edit test_math.py"],
         "no\n",
         &[
             bash(
@@ -51,7 +51,15 @@ async fn task_status_survives_conflict_retry_and_local_review() -> Result<()> {
     turns::scenario(root, "conflict")?;
     let paused = invoke(
         root,
-        &["--name", "report", "--turns", "1", "Edit note.txt"],
+        &[
+            "--mode",
+            "auto",
+            "--name",
+            "report",
+            "--turns",
+            "1",
+            "Edit note.txt",
+        ],
         "",
         &[bash("edit", "printf after > note.txt")],
         false,
@@ -106,6 +114,8 @@ async fn refactor_distinguishes_existing_failures_and_tracks_milestones() -> Res
         &[
             "--name",
             "baseline",
+            "--mode",
+            "auto",
             "-i",
             "Refactor module\nConstraints: no downloads\nAcceptance: preserve the API",
         ],
@@ -145,7 +155,7 @@ async fn old_four_tool_edit_without_plan_still_runs_checks() -> Result<()> {
     )?;
     invoke(
         root,
-        &["--name", "old", "--turns", "1", "Edit"],
+        &["--mode", "auto", "--name", "old", "--turns", "1", "Edit"],
         "",
         &[bash("create", "echo once >> edits.txt")],
         false,
@@ -331,7 +341,7 @@ async fn mixed_checks_rerun_regressions_and_never_promote_a_partial_pass() -> Re
     )?;
     let fixed = invoke(
         root,
-        &["--name", "mixed", "Edit value"],
+        &["--mode", "auto", "--name", "mixed", "Edit value"],
         "",
         &[
             bash("start", "echo 'number = 1' > value.py"),
@@ -467,7 +477,7 @@ async fn bug_without_initial_suite_reproduces_before_fixing() -> Result<()> {
     fs::write(host.join("value.py"), "value = 0")?;
     let run = invoke(
         root,
-        &["--name", "regression", "Fix value and add a regression test"],
+        &["--mode", "auto", "--name", "regression", "Fix value and add a regression test"],
         "",
         &[
             bash("case", "printf 'import unittest, value\\nclass Test(unittest.TestCase):\\n def test_value(self): self.assertEqual(value.value, 42)\\n' > test_value.py"),
@@ -504,7 +514,15 @@ async fn repair_survives_interruption_and_rechecks_snapshot() -> Result<()> {
     )?;
     let paused = invoke(
         root,
-        &["--name", "repair", "--turns", "3", "Fix value"],
+        &[
+            "--mode",
+            "auto",
+            "--name",
+            "repair",
+            "--turns",
+            "3",
+            "Fix value",
+        ],
         "",
         &[
             replace("first", "0", "41"),
@@ -581,6 +599,8 @@ async fn repair_failing_rust_build() -> Result<()> {
         &[
             "--name",
             "build",
+            "--mode",
+            "auto",
             "--turns",
             "2",
             "Fix the Rust compilation error in value(). Keep the test intact.",
@@ -664,7 +684,14 @@ async fn failure_comparison_recognizes_the_same_cargo_target_after_repair() -> R
     )?;
     let run = invoke(
         root,
-        &["--name", "rust-compare", "-i", "Fix value()"],
+        &[
+            "--mode",
+            "auto",
+            "--name",
+            "rust-compare",
+            "-i",
+            "Fix value()",
+        ],
         "/plan\n/exit\n",
         &[
             file_call(

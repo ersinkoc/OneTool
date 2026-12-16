@@ -3,9 +3,9 @@ use super::*;
 // Unlike invoke(), keep the write end of stdin open, without sending even EOF.
 // A prompt would block forever in a runner with a live but unattended pipe.
 async fn hold_edit(root: &Path, jsonl: bool) -> Result<String> {
-    let mut args = vec!["--name", "demo", "--mode", "edit", "--non-interactive"];
+    let mut args = vec!["--name", "demo", "--non-interactive"];
     if jsonl {
-        args.push("--jsonl");
+        args.extend(["--mode", "edit", "--jsonl"]);
     }
     args.push("Edit note.txt");
     let socket = TcpListener::bind("127.0.0.1:0").await?;

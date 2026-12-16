@@ -19,7 +19,7 @@ pub(super) fn validate(prompt: &str) -> Result<()> {
   session trial --isolated --file tasks.md --export ./trial
 
 No prompt: interactive, one prompt per line, /exit to save and quit.
-By default, sessions sync eligible files here after each answer. See --publish.
+New synchronized sessions ask before writing here. See --mode and --publish.
 Use --isolated for a blank project. Code runs offline in Docker. Prompts, results
 and files are saved locally. Never include secrets. Export only to a new directory.")]
 pub struct Options {
@@ -125,10 +125,10 @@ pub(super) struct Input {
     /// Ordered v1 session events on stdout (queues allowed; ask holds edits without prompting)
     #[arg(long, conflicts_with_all = ["interactive", "export"])]
     pub(super) jsonl: bool,
-    /// Saved mode: auto (default), read-only ask/plan/review, or edit with approval before sync
+    /// Saved mode: edit (default, asks before sync), read-only ask/plan/review, or auto
     #[arg(long, value_enum)]
     pub(super) mode: Option<WorkingMode>,
-    /// Host sync policy (default: ask in edit mode, otherwise always). Saved across resume; use never for a project copy without write-back.
+    /// Explicit policy selects auto unless --mode is given. Edit permits ask or never. Saved across resume; use never for a project copy without write-back.
     #[arg(long, value_enum, conflicts_with = "isolated")]
     pub(super) publish: Option<Policy>,
     /// Start empty and never sync to this directory. Use --export for a copy.

@@ -29,6 +29,8 @@ async fn evaluate(
         &[
             "--name",
             name,
+            "--mode",
+            "auto",
             "--turns",
             &budget,
             "--command-seconds",

@@ -1,6 +1,6 @@
 # GitHub setup for ersinkoc/OneTool
 
-Run from a full clone with a clean working tree, Python 3.9+ and GitHub CLI signed in to github.com as a repository admin. No extra Python packages. Review `setup.py` and `templates/` first. The tool checks `origin`, repository identity, admin permission and the default branch (`main`). API access to security settings may require additional account permissions.
+Run from a full clone with a clean working tree, Python 3.9+ and GitHub CLI signed in to github.com as a repository admin. No extra Python packages. Review `setup.py` and the tracked `.github/` files first. The tool checks `origin`, repository identity, admin permission and the default branch (`main`). API access to security settings may require additional account permissions.
 
 | Action | PowerShell | Linux / macOS |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Run from a full clone with a clean working tree, Python 3.9+ and GitHub CLI sign
 ## First pass
 
 - **Remote, immediate:** updates the description, merges topics, enables issues, discussions, squash merging, automatic deletion of merged branches, private vulnerability reporting, Dependabot alerts and automated security fixes. Other merge methods and the wiki are unchanged. Edit `SETTINGS` or `TOPICS` before preview to change the defaults. GitHub allows 20 topics; exceeding this stops setup.
-- **Local only:** creates missing files in `.github/` and adds CI, release, download and license badges to a standard OneTool README without existing image markup. Existing files are kept, including any release workflow. Compare `KEEP` entries manually. Also check for similar workflows with other names to avoid duplicate builds. The root PR template remains in use.
+- **Local only:** never seeds `.github/`; restore missing files from Git. If CI exists, adds CI, release, download and license badges to a standard OneTool README without existing image markup. Existing files are kept, including any release workflow. Also check for similar workflows with other names to avoid duplicate builds. The root PR template remains in use.
 - **After merge:** CI runs formatting, Clippy, tests with Docker and three native builds with installer checks. Dependabot checks Cargo and Actions weekly. Issue forms, generated release note categories and CODEOWNERS become active on the default branch. The optional manual `release.yml` creates five candidate artifacts and checksums, **not** a public release. Review runner availability and the Rust version before enabling. Downloaded artifacts may need executable permissions restored.
 
 Inspect `git status --short --untracked-files=all`, review new files and `git diff -- README.md`, then commit the intended changes on a branch and open a PR. If a scope or repository policy blocks an operation, resolve it and preview again. Never share credentials or private logs.

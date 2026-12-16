@@ -242,7 +242,15 @@ async fn task_budget_repair_pause_withholds_answer_and_publication() -> Result<(
     fs::write(&file, "n=42\n")?;
     let first = invoke(
         root,
-        &["--name", "meter", "--repairs", "0", "Edit value.py"],
+        &[
+            "--mode",
+            "auto",
+            "--name",
+            "meter",
+            "--repairs",
+            "0",
+            "Edit value.py",
+        ],
         "",
         &[bash("edit", "echo n=41 > value.py"), answer("premature")],
         false,

@@ -162,7 +162,8 @@ def installer_stage(stream):
         markers = [line[len(prefix):] for line in lines if line.startswith(prefix)]
         if len(markers) == 1 and re.fullmatch(
                 rb'setup|quick-start|preflight|install|reinstall|path-denied|checksum|cleanup|'
-                rb'lock-(?:first|replace|changed|appeared|permanent|swap)|'
+                rb'lock-(?:first|replace|changed|appeared|permanent|swap|displaced)|'
+                rb'lock-changed-leftover-(?:stage|swap|image|other)|'
                 rb'lock-changed-(?:launch|retry|swap|reader|accepted|output|user-path|process-path|'
                 rb'destination|rejection|residue|enumeration|leftover|pending-timeout|unexpected-entry)|'
                 rb'residue-control', markers[0]):

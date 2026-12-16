@@ -62,24 +62,11 @@ def checked(path):
 
 def files():
     planned = {}
-    base = HERE / 'templates'
-    for source in sorted(base.rglob('*')):
-        if not checked(source).is_file():
-            continue
-        relative = source.relative_to(base)
-        target = checked(ROOT / '.github' / relative)
-        if target.exists():
-            same = target.is_file() and target.read_text(encoding='utf-8') == source.read_text(encoding='utf-8')
-            print('UNCHANGED' if same else 'KEEP existing; review manually:', target.relative_to(ROOT))
-        elif relative.name == 'CODEOWNERS' and any((ROOT / x).exists() for x in ('CODEOWNERS', 'docs/CODEOWNERS')):
-            print('KEEP existing CODEOWNERS')
-        else:
-            planned[target] = source.read_bytes()
     readme = checked(ROOT / 'README.md')
     raw = readme.read_bytes()
-    ci = ROOT / '.github/workflows/ci.yml'
-    if ci not in planned and ci.read_text(encoding='utf-8') != (base / 'workflows/ci.yml').read_text(encoding='utf-8'):
-        print('SKIP badges: existing CI differs')
+    ci = checked(ROOT / '.github/workflows/ci.yml')
+    if not ci.is_file():
+        print('SKIP badges: restore the tracked CI workflow from Git first')
     elif b'![' not in raw and raw.startswith((b'# OneTool\n', b'# OneTool\r\n')):
         nl = b'\r\n' if raw.startswith(b'# OneTool\r') else b'\n'
         planned[readme] = raw.replace(b'# OneTool' + nl, b'# OneTool' + nl + nl + BADGES.encode().replace(b'\n', nl) + nl, 1)

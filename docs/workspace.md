@@ -6,7 +6,7 @@
 
 ## Automatic synchronization
 
-The steps below describe the default. [`--publish`](cli.md#publish-policies) can instead hold changes for verification, confirmation or export. Held changes retain the original baseline for conflict detection; they are not a failed sync or a pending answer.
+New synchronized sessions in this checkout require approval before step 3. The steps below describe `--mode auto`, the default in v0.0.11. [`--publish`](cli.md#publish-policies) can instead hold changes for verification, confirmation or export. Held changes retain the original baseline for conflict detection; they are not a failed sync or a pending answer.
 
 1. Before each new prompt, Rust snapshots eligible files from the directory where you started OneTool, including uncommitted edits. This is not a Git checkout. A paused prompt keeps its original snapshot on resume.
 2. The tools share a private copy in `/work` inside offline Docker. The host project is never mounted. Changes are not visible in your editor during a command.

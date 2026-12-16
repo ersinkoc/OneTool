@@ -82,7 +82,7 @@ export default function Home() {
           <h2 id="publish-title">Review first or sync automatically.</h2>
           <p>Choose a working mode when you start a session. Use <code>ask</code> for explanations, <code>plan</code> for a step-by-step proposal or <code>review</code> for findings by file and severity. All three allow search and file reads but block Bash and patches.</p>
           <a className="inline" href={sitePath('/docs/cli/#working-modes')}>Compare working modes →</a>
-          <p>In the default <code>auto</code> mode, OneTool syncs eligible changes even if tests fail or don’t run. Every sync checks for conflicts. Nothing is committed to Git.</p>
+          <p>New source builds default to <code>edit</code> for synchronized sessions. The v0.0.11 default, <code>auto</code>, can sync even if tests fail. Every sync checks for conflicts. Nothing is committed to Git.</p>
           <a className="inline" href={sitePath('/docs/cli/#publish-policies')}>Compare all four publish policies →</a>
         </div>
         <div className="installer">
@@ -122,7 +122,7 @@ export default function Home() {
           <a className="inline" href={sitePath('/docs/cli/#machine-output')}>Explore the result and event schemas →</a>
         </div>
         <div className="installer">
-          <p>Run tasks from <code>tasks.md</code> without reading input. Use <code>--publish ask</code> to hold edits for review. Non-interactive mode alone still allows automatic sync.</p>
+          <p>Run tasks from <code>tasks.md</code> without reading input. Use <code>--publish ask</code> to hold edits for review. Saved automatic policies still apply.</p>
           <Snippet text="onetool --name fixes --non-interactive --publish ask --jsonl --file tasks.md"/>
           <p>When approval is needed, OneTool delivers the current answer, saves the remaining queue and stops with <a href={sitePath('/docs/cli/#exit-codes-and-non-interactive-sessions')}>exit code 3</a>.</p>
           <p>Export the <a href={sitePath('/docs/cli/#export-a-saved-task-result')}>latest delivered result</a> as Markdown without calling the model or continuing the queue.</p>

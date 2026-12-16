@@ -57,7 +57,7 @@ Start a normal synchronized session **in the prepared directory**. It owns its o
 
 ## Context and compaction
 
-**Context windows.** OneTool uses **828,000 tokens** for `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6.1-sol`. This local override takes precedence over the catalog window in `onetool models`, `run`, and new or resumed coding sessions. It does not change server-side limits. For other models, OneTool uses the [OpenAI model catalog](https://developers.openai.com/api/reference/resources/models/methods/list) and displays `context unknown` when no window is available.
+**Context windows.** OneTool prefers a positive catalog window. Only if none is available does it use **828,000 tokens** for `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6.1-sol`. This fallback applies in `onetool models`, `run`, and new or resumed coding sessions. It does not change server-side limits. For other models, OneTool uses the [OpenAI model catalog](https://developers.openai.com/api/reference/resources/models/methods/list) and displays `context unknown` when no window is available.
 
 **Local budgets.** These are conservative serialized-byte limits, not exact token counts. OneTool honors a reported effective percentage and automatic compaction limit, allows one serialized byte per available token up to 2 MiB, and targets 80% of that budget. If metadata is unavailable, the default fallback is 96 KiB. `--context-kib` can lower a known session budget or set a limit when the window is unknown.
 

@@ -289,7 +289,7 @@ async fn local_review_uses_last_task_not_live_files() -> Result<()> {
     fs::write(&file, "unchanged\nold line\n")?;
     let run = invoke(
         root,
-        &["--name", "review", "Edit"],
+        &["--mode", "auto", "--name", "review", "Edit"],
         "",
         &[
             file_call(
@@ -416,7 +416,7 @@ async fn four_tools_share_sandbox_and_resume_once() -> Result<()> {
             json!({"path":path,"old_text":old,"new_text":"value = 42"}),
         )
     };
-    let first = invoke(root, &["--name","four","Fix and test"], "", &[
+    let first = invoke(root, &["--mode", "auto", "--name", "four","Fix and test"], "", &[
         bash("seed", r#"mkdir src && printf '# value\nvalue = 41\nassert value == 42\n' > 'src/Ω test.py' && echo 'value = 41' > ignored.txt && printf '\000' > binary.dat && ln -s 'src/Ω test.py' link.py && touch /tmp/same-container"#),
         search("find", "value = 41"), read("inspect"), patch("ambiguous", "value"), patch("stale", "value = 40"),
         file_call("link","apply_patch",json!({"path":"link.py","old_text":"41","new_text":"42"})),
@@ -511,7 +511,7 @@ async fn coding_workflow() -> Result<()> {
         "grant":{"access":"local-only","refresh":"local-only","scope":"chatgpt.tokens.use.direct","expires":u64::MAX}}).to_string())?;
     fs::write(host.join(".env"), "not shared")?;
     let source = host.join("src/lib.rs");
-    let first = invoke(root, &["--name", "calc"], "/status\nCreate and test a library\n", &[
+    let first = invoke(root, &["--mode", "auto", "--name", "calc"], "/status\nCreate and test a library\n", &[
         bash("create", "test ! -e .env && cargo init --lib --name calc && echo 'pub fn value()->i32 { 41 } #[test] fn check(){assert_eq!(value(),42)}' > src/lib.rs && cargo test"),
         Value::Null, Value::Null, Value::Null,
     ], false).await?;
@@ -705,7 +705,7 @@ async fn coding_workflow() -> Result<()> {
         "keep\n"
     );
     fs::write(host.join(".onetoolignore"), "local-cache/\n")?;
-    let filtered = invoke(root, &["--name", "filter", "Save just the source"], "", &[
+    let filtered = invoke(root, &["--mode", "auto", "--name", "filter", "Save just the source"], "", &[
         bash("build", "mkdir -p local-cache Dist src/build && truncate -s 9000000 local-cache/large && echo skip > Dist/file && echo skip > src/build/file && echo skip > .hidden && echo skip > credentials.txt && echo keep > keep.txt"),
         answer("Saved")
     ], true).await?;

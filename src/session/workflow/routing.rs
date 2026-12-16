@@ -15,15 +15,30 @@ impl Mode {
             .to_lowercase()
             .replace("i\u{307}", "i")
             .replace('’', "'");
-        let words = |s: &str| {
-            s.split(|c: char| !c.is_alphanumeric() && c != '\'')
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
+        if Self::constrained(&Self::words(&text)) {
+            return Self::Inspect;
+        }
+        // A pasted plan, example or acceptance criterion is not a request to edit.
+        let first = text.trim().lines().next().unwrap_or_default();
+        let request = Self::words(first);
+        let mut action = request.as_str();
+        let prefixes = ["please ", "can you ", "could you ", "would you ", "lütfen "];
+        while let Some(rest) = prefixes.iter().find_map(|p| action.strip_prefix(p)) {
+            action = rest;
+        }
+        Self::hint(action)
+    }
+
+    fn words(s: &str) -> String {
+        s.split(|c: char| !c.is_alphanumeric() && c != '\'')
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn constrained(all: &str) -> bool {
         // Constraints apply even on subsequent lines, including after Edit:.
-        let all = words(&text);
-        if [
+        [
             "read only",
             "do not edit",
             "don't edit",
@@ -67,24 +82,9 @@ impl Mode {
         ]
         .iter()
         .any(|constraint| all.contains(constraint))
-        {
-            return Self::Inspect;
-        }
+    }
 
-        // A pasted plan, example or acceptance criterion is not a request to edit.
-        let first = text.trim().lines().next().unwrap_or_default();
-        let request = words(first);
-        let mut action = request.as_str();
-        for prefix in [
-            "please ",
-            "can you ",
-            "could you ",
-            "would you ",
-            "please ",
-            "lütfen ",
-        ] {
-            action = action.strip_prefix(prefix).unwrap_or(action);
-        }
+    fn hint(action: &str) -> Self {
         let verb = action.split_whitespace().next().unwrap_or_default();
         // Requesting a plan is not the same as asking to implement it.
         let asks_for_plan = matches!(verb, "create" | "write" | "build" | "make" | "draft")
@@ -153,6 +153,10 @@ impl Mode {
             | "modify" | "continue" | "remove" => return Self::Edit,
             _ => (),
         }
+        Self::trailing_action(action)
+    }
+
+    fn trailing_action(action: &str) -> Self {
         // Turkish requests usually put the action last, before an optional question particle.
         let mut tail = action.split_whitespace().rev();
         let mut last = tail.next().unwrap_or_default();
@@ -191,5 +195,22 @@ impl Mode {
     // Complexity controls when to check the project, never whether writes are allowed.
     pub(super) fn needs_milestones(self) -> bool {
         matches!(self, Self::Bug | Self::Feature)
+    }
+}
+
+#[test]
+fn constraints_precede_request_hints() {
+    for (prompt, expected) in [
+        ("Please could you please fix the broken parser?", Mode::Bug),
+        ("Read-only: implement a parser", Mode::Inspect),
+        ("Edit: change parser.rs\nDon't modify files", Mode::Inspect),
+        ("Could you write a plan to fix the tests?", Mode::Inspect),
+        ("Lütfen hatayı düzeltir misin?", Mode::Bug),
+        ("Dosyalara yazmadan testleri çalıştır", Mode::Inspect),
+        ("Run the tests and report failures", Mode::Verify),
+        ("How would you implement this?", Mode::Inspect),
+        ("Update the changelog", Mode::Edit),
+    ] {
+        assert!(Mode::select(prompt) == expected, "{prompt}");
     }
 }

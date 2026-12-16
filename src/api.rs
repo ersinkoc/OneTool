@@ -21,14 +21,14 @@ pub struct Model {
 impl Model {
     fn from_metadata(slug: &str, row: &Value) -> Self {
         let positive = |key: &str| row[key].as_u64().filter(|n| *n > 0);
-        let window = match slug {
-            "gpt-6.3-astra" | "gpt-6.2-sol" | "gpt-6.2-astra" | "gpt-6.1-terra" | "gpt-6.1-sol" => {
-                Some(828_000)
-            }
-            _ => positive("context_window")
-                .or_else(|| positive("context_window_size"))
-                .or_else(|| positive("context_length")),
-        };
+        let window = positive("context_window")
+            .or_else(|| positive("context_window_size"))
+            .or_else(|| positive("context_length"))
+            .or(match slug {
+                "gpt-6.3-astra" | "gpt-6.2-sol" | "gpt-6.2-astra" | "gpt-6.1-terra"
+                | "gpt-6.1-sol" => Some(828_000),
+                _ => None,
+            });
         let budget = window.map(|n| {
             let percent = positive("effective_context_window_percent")
                 .filter(|p| *p <= 100)
@@ -132,7 +132,7 @@ pub async fn select_model(http: &Client, bearer: &str, requested: Option<&str>) 
 }
 
 #[test]
-fn corrected_windows_drive_display_and_budget() -> Result<()> {
+fn positive_catalog_windows_precede_fallbacks() -> Result<()> {
     let rows = catalog(&serde_json::json!({"models":[
         {"slug":"gpt-6.3-astra","context_window":272000},
         {"slug":"gpt-6.2-sol","context_window":500000},
@@ -142,9 +142,15 @@ fn corrected_windows_drive_display_and_budget() -> Result<()> {
         {"slug":"gpt-6.2-sol-preview","context_window":500000}
     ]}))?;
     assert_eq!(rows.len(), 6);
-    for model in &rows[..5] {
-        assert_eq!(model.describe(), format!("{}\t828000 tokens", model.slug));
-        assert_eq!(model.budget, Some(828_000));
+    for (model, expected) in rows
+        .iter()
+        .zip([272_000, 500_000, 272_000, 500_000, 828_000, 500_000])
+    {
+        assert_eq!(
+            model.describe(),
+            format!("{}\t{expected} tokens", model.slug)
+        );
+        assert_eq!(model.budget, Some(expected));
     }
     assert_eq!(rows[5].window, Some(500_000));
     Ok(())

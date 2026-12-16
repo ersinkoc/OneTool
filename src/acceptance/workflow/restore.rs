@@ -214,7 +214,7 @@ async fn restore_checkpoint_refuses_deletion_and_truncation_before_any_write() -
         }
         invoke(
             root,
-            &["--name", "demo", "Edit files"],
+            &["--name", "demo", "--mode", "auto", "Edit files"],
             "",
             &[
                 bash("change", "printf new > a; printf new > z"),
