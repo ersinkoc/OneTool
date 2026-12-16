@@ -1,0 +1,35 @@
+name: Windows ARM64 capability probe (not acceptance)
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    if: github.repository == 'ersinkoc/OneTool' && !github.event.repository.fork && github.ref == 'refs/heads/main'
+    runs-on: windows-11-arm
+    timeout-minutes: 5
+    steps:
+      - name: Require GitHub-hosted Windows ARM64 before checkout
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or !$IsWindows -or
+              $env:RUNNER_ARCH -cne 'ARM64' -or
+              [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -cne 'Arm64') {
+            throw 'Unexpected runner'
+          }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/windows-arm64-probe.yml
+            /tests/windows-arm64-probe.tests.ps1
+            /tests/windows-arm64-probe.ps1
+      - name: Check offline diagnostic contracts
+        shell: pwsh
+        run: ./tests/windows-arm64-probe.tests.ps1
+      - name: Report passive observations only
+        shell: pwsh
+        run: ./tests/windows-arm64-probe.ps1

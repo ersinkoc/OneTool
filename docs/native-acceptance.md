@@ -36,6 +36,17 @@ python3 -B tests/test_native.py && python3 -B tests/native.py --expect onetool-l
 
 Use `--host-only` only to collect partial evidence without a Linux Docker engine. Omit `--expect` for supplemental WSL runs. WSL is flagged separately even when Linux and CPU target match. Do not count it as a native Linux host, a Windows Docker engine as a Linux host, or a translated process as native macOS.
 
+## Windows ARM64 capability probe
+
+The [manual diagnostic](../.github/workflows/windows-arm64-probe.yml) is separate from acceptance. Once it is on upstream `main`, run `gh workflow run windows-arm64-probe.yml --ref main`. The five-minute job checks out only its workflow and two PowerShell scripts at the dispatch SHA, runs the offline contract, then prints one `windows-arm64-probe/v1` JSON line in **Report passive observations only**. No secrets, downloads of provisioning tools, installs, feature changes, daemon connections or VM launches are needed. No report artifact is uploaded.
+
+- WSL: launcher discovery, the Windows subsystem and Virtual Machine Platform optional features, and whether the runner user has a version-2 distribution registered. A registration does not prove WSL can boot.
+- Virtualization: hypervisor presence, firmware virtualization, VM monitor extensions and second-level address translation are separate observations. None proves nested virtualization is available.
+- Docker: CLI discovery and presence of the two allowed local pipe names only. The probe does not run Docker or establish engine health, platform, images or bind-mount support.
+- Capacity: process-visible logical CPU count, total and free physical memory, and free space on the checkout drive (MiB rounded down).
+
+A missing or unreadable optional observation is `null`, not a positive result. Invalid runner identity or required OS/CPU/memory data fails the job. A successful probe means only that measurements were collected (`acceptance: not_run`); never use it as `native/v1` evidence. Run the synthetic tests offline with `pwsh -NoProfile -File ./tests/windows-arm64-probe.tests.ps1`.
+
 ## GitHub-hosted follow-up for db9d966
 
 [Hosted acceptance](../.github/workflows/native-hosted.yml) is a manual experiment separate from normal CI. No personal hardware, external engine, runner registration, account secrets or deployment permissions are needed. It cannot guarantee full coverage on today's images.
