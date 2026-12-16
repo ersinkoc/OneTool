@@ -167,6 +167,14 @@ def installer_stage(stream):
             (rb'Access to the path|Access is denied', 'access'),
         ):
             if re.search(pattern, detail, re.I):
+                if reason in ('access', 'file-lock'):
+                    # Disambiguate fixture teardown from staging or replacement.
+                    for token, operation in ((b'Remove-Item', 'cleanup'), (b'Copy-Item', 'copy'),
+                                             (b'Set-Content', 'write'), (b'New-Item', 'create'),
+                                             (b'CreateDirectory', 'mkdir'), (b'Get-Content', 'read'),
+                                             (b'Replace', 'replace'), (b'Move', 'move'), (b'Delete', 'delete')):
+                        if token in detail:
+                            return f'{stage}/{reason}/{operation}'
                 return f'{stage}/{reason}'
         return stage
     return 'installer'

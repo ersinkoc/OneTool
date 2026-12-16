@@ -296,6 +296,11 @@ class HostedTests(unittest.TestCase):
             for detail, suffix in [(b'PSSecurityException', '/policy'),
                                    (b'Could not start the verified x64 binary', '/startup'),
                                    (b'SHA-256 mismatch', '/checksum'),
+                                   (b'132 | Remove-Item -LiteralPath $root\nAccess to the path private is denied',
+                                    '/access/cleanup'),
+                                   (b'Exception calling "Replace" with "3" argument(s): Access is denied',
+                                    '/access/replace'),
+                                   (b'Access to the path ::error::private is denied', '/access'),
                                    (b'::error::private', '')]:
                 with self.subTest(shell=shell, detail=detail):
                     stream = io.BytesIO(detail + f'\r\nAcceptance failed: {error}\r\n'.encode())

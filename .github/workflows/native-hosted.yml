@@ -107,6 +107,8 @@ jobs:
           SHARED_TEMP: ${{ steps.vm.outputs.share }}
         run: |
           if ($IsWindows) {
+            $volume = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($PWD.Path))
+            Write-Host "Installer fixture filesystem: $($volume.DriveFormat)"
             python -B ../driver/tests/hosted.py $env:CASE $env:SCOPE
           } else {
             if (-not $env:SHARED_TEMP) { throw 'Missing read-only test share' }
