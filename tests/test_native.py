@@ -287,6 +287,20 @@ class HostedTests(unittest.TestCase):
             record = json.dumps(dict(row, tests=counts)).encode()
             self.assertEqual(self_hosted.failure_stage(record, hosted.REVISION, False), expected)
 
+    def test_installer_reports_candidate_tuple_and_fixed_reason_only(self):
+        # native.run(*args) passes a tuple to subprocess.run, including a Path.
+        for shell in ('pwsh', 'powershell.exe'):
+            args = (shell, '-NoProfile', '-NonInteractive', '-File', 'tests/install.ps1',
+                    '-Binary', Path('private path/onetool-windows-x86_64.exe'))
+            error = subprocess.CalledProcessError(1, args)
+            for detail, suffix in [(b'PSSecurityException', '/policy'),
+                                   (b'Could not start the verified x64 binary', '/startup'),
+                                   (b'SHA-256 mismatch', '/checksum'),
+                                   (b'::error::private', '')]:
+                with self.subTest(shell=shell, detail=detail):
+                    stream = io.BytesIO(detail + f'\r\nAcceptance failed: {error}\r\n'.encode())
+                    self.assertEqual(self_hosted.installer_stage(stream), f'installer/{shell}{suffix}')
+
     def test_windows_installer_diagnostic_does_not_publish_partial_evidence(self):
         row = dict(FullReportTests().report('windows-arm64'), revision=hosted.REVISION,
                    scope='host', installer='failed', cli='not_run', docker='not_run', tests={})

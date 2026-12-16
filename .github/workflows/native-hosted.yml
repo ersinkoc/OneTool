@@ -2,6 +2,10 @@ name: Hosted acceptance for db9d966
 on:
   workflow_dispatch:
     inputs:
+      windows_only:
+        description: Run only the Windows Arm row (same acceptance checks)
+        type: boolean
+        default: false
       windows_full:
         description: Require local Linux ARM64 Docker on Windows (absent on current images)
         type: boolean
@@ -16,30 +20,20 @@ concurrency:
 jobs:
   acceptance:
     if: github.repository == 'ersinkoc/OneTool' && !github.event.repository.fork && github.ref == 'refs/heads/main'
-    name: ${{ matrix.case }} / ${{ matrix.scope }} / db9d966
+    name: ${{ matrix.case }} / ${{ matrix.case == 'windows-arm64' && !inputs.windows_full && 'host' || 'full' }} / db9d966
     strategy:
       max-parallel: 1
       fail-fast: false
       matrix:
-        include:
-          - os: windows-11-arm
-            case: windows-arm64
-            scope: ${{ inputs.windows_full && 'full' || 'host' }}
-            toolchain: 1.99.1-x86_64-pc-windows-msvc
-          - os: macos-15-intel
-            case: macos-intel
-            scope: full
-            toolchain: 1.99.1-x86_64-apple-darwin
-          - os: macos-15
-            case: macos-arm64
-            scope: full
-            toolchain: 1.99.1-aarch64-apple-darwin
-    runs-on: ${{ matrix.os }}
+        case: ${{ fromJSON(inputs.windows_only && '["windows-arm64"]' || '["windows-arm64","macos-intel","macos-arm64"]') }}
+    runs-on: >-
+      ${{ fromJSON('{"windows-arm64":"windows-11-arm","macos-intel":"macos-15-intel","macos-arm64":"macos-15"}')[matrix.case] }}
     timeout-minutes: 115
     env:
       CASE: ${{ matrix.case }}
-      SCOPE: ${{ matrix.scope }}
-      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
+      SCOPE: ${{ matrix.case == 'windows-arm64' && !inputs.windows_full && 'host' || 'full' }}
+      RUSTUP_TOOLCHAIN: >-
+        ${{ fromJSON('{"windows-arm64":"1.99.1-x86_64-pc-windows-msvc","macos-intel":"1.99.1-x86_64-apple-darwin","macos-arm64":"1.99.1-aarch64-apple-darwin"}')[matrix.case] }}
       CARGO_BUILD_JOBS: '1'
     steps:
       - name: Require GitHub-hosted runner
@@ -127,7 +121,7 @@ jobs:
         run: colima delete --force
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: native-db9d966-${{ matrix.case }}-${{ matrix.scope }}-${{ github.run_attempt }}
+          name: native-db9d966-${{ matrix.case }}-${{ env.SCOPE }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native.json
           if-no-files-found: error
           retention-days: 7

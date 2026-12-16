@@ -141,12 +141,34 @@ def installer_stage(stream):
     size = stream.seek(0, os.SEEK_END)
     stream.seek(max(0, size - limit))
     lines = stream.read(limit).splitlines()
+    if not lines:
+        return 'installer'
+    error = lines.pop()
     for shell in ('pwsh', 'powershell.exe'):
-        prefix = (f"Acceptance failed: Command '['{shell}', '-NoProfile', '-NonInteractive', "
-                  "'-File', 'tests/install.ps1', '-Binary', ")
-        if lines and (lines[-1] == f'Acceptance failed: incomplete installer checks: {shell}'.encode()
-                      or lines[-1].startswith(prefix.encode())):
+        if error == f'Acceptance failed: incomplete installer checks: {shell}'.encode():
             return f'installer/{shell}'
+        # native.run(*args) passes a tuple. Python versions differ on whether
+        # the command repr itself is quoted. Also accept the earlier list form.
+        command = (f"'{shell}', '-NoProfile', '-NonInteractive', '-File', "
+                   "'tests/install.ps1', '-Binary', ").encode()
+        if not re.match(rb"Acceptance failed: Command '?[\[(]" + re.escape(command), error):
+            continue
+        stage = f'installer/{shell}'
+        if b'timed out after' in error:
+            return stage + '/timeout'
+        detail = re.sub(rb'\x1b\[[0-9;]*m', b'', b' '.join(lines))
+        for pattern, reason in (
+            (rb'PSSecurityException|running scripts is disabled', 'policy'),
+            (rb'Could not start the verified x64 binary|Unexpected binary version', 'startup'),
+            (rb'SHA-256 mismatch', 'checksum'),
+            (rb'Get-FileHash|Import-Module', 'module'),
+            (rb'Quick start|Incorrect PATH|Old copy wins|first and unique|Not discoverable', 'path'),
+            (rb'used by another process|sharing violation', 'file-lock'),
+            (rb'Access to the path|Access is denied', 'access'),
+        ):
+            if re.search(pattern, detail, re.I):
+                return f'{stage}/{reason}'
+        return stage
     return 'installer'
 
 
