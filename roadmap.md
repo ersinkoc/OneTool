@@ -131,6 +131,8 @@ Windows 11, Rust 1.99.1 test profile, Docker 29.10.1 linux/amd64, working tree b
 
 The other ten attempts were controls, not checkable tasks. Read-only inspection rejected ten attempted writes with no project changes. All five later edits invalidated the earlier pass; five unsuccessful repairs produced zero false passes. Automatic sync still published the failing edits to temporary projects. Broader workloads and phase timings remain in §§5.2–5.3.
 
+**Environment drift (2026-12-17).** On the same machine, the v0.1.0 candidate (`99941fb`) and the baseline's commit (`ab910c0`) both ran about 1.5–2× slower than the table above, with identical outcomes. Back-to-back old/new/old warm medians in ms: calculator 5,998 / 4,675 / 5,002, offline 2,071 / 1,551 / 1,453, architecture 1,513 / 1,713 / 1,615, later edit 7,442 / 6,931 / 7,602. The candidate stays within the old commit's spread, so the gap is environmental, not a code regression. Compare timings only within one session, never against this table.
+
 **Exit criteria:** Reproduce the baseline without an account, explain elapsed time and reconcile usage after retry and resume. Demonstrate all three expected outcomes, zero false passes and zero unrequested project writes in the read-only fixture. Resume committed work without repeating a completed model task.
 
 ## v0.0.6 — Adaptive & Verified Agent
