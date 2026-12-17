@@ -13,23 +13,26 @@ const entries = [
   ['changelog', 'Changelog', 'CHANGELOG.md'],
 ];
 
-function sections(text: string) {
-  const result: { id: string; name: string; line: number }[] = [];
+// Level 2 and 3 headings get ids so repository links such as cli.md#preserved-regressions resolve.
+function headings(text: string) {
+  const result: { id: string; name: string; line: number; level: number }[] = [];
   let fenced = false;
   text.split(/\r?\n/).forEach((line, index) => {
     if (line.startsWith('```')) fenced = !fenced;
-    if (fenced || !line.startsWith('## ')) return;
-    const name = line.slice(3).replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replaceAll('`','').trim();
-    const version = name.match(/^(\d+\.\d+\.\d+)\b/);
+    const level = line.startsWith('## ') ? 2 : line.startsWith('### ') ? 3 : 0;
+    if (fenced || !level) return;
+    const name = line.slice(level + 1).replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replaceAll('`','').trim();
+    const version = level === 2 && name.match(/^(\d+\.\d+\.\d+)\b/);
     const id = version ? `v${version[1]}` : name.toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-');
-    result.push({ name, id, line: index + 1 });
+    result.push({ name, id, line: index + 1, level });
   });
   return result;
 }
 
 export const library = entries.map(([slug, title, file]) => {
   const text = readFileSync(`../${file}`, 'utf8');
-  return { slug, title, file, text, sections: sections(text),
+  const anchors = headings(text);
+  return { slug, title, file, text, anchors, sections: anchors.filter(h => h.level === 2),
     href: sitePath(slug === 'changelog' ? '/changelog/' : `/docs/${slug}/`) };
 });
 export type Guide = (typeof library)[number];

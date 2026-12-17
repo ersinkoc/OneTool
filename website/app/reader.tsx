@@ -19,8 +19,12 @@ export function Reader({ guide }: { guide: Guide }) {
       <Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
         a: ({href, children}) => <a href={linkFor(guide.file, href ?? '')}>{children}</a>,
         h2: ({node, children}) => {
-          const id = guide.sections.find(s => s.line === node?.position?.start.line)?.id;
+          const id = guide.anchors.find(s => s.line === node?.position?.start.line)?.id;
           return <h2 id={id}>{children}{id && <a className="anchor" aria-label="Section permalink" href={`#${id}`}>#</a>}</h2>;
+        },
+        h3: ({node, children}) => {
+          const id = guide.anchors.find(s => s.line === node?.position?.start.line)?.id;
+          return <h3 id={id}>{children}</h3>;
         },
         pre: ({node, children}) => {
           const code = node?.children[0];
