@@ -16,6 +16,7 @@ const entries = [
 // Level 2 and 3 headings get ids so repository links such as cli.md#preserved-regressions resolve.
 function headings(text: string) {
   const result: { id: string; name: string; line: number; level: number }[] = [];
+  const seen = new Map<string, number>();
   let fenced = false;
   text.split(/\r?\n/).forEach((line, index) => {
     if (line.startsWith('```')) fenced = !fenced;
@@ -23,7 +24,11 @@ function headings(text: string) {
     if (fenced || !level) return;
     const name = line.slice(level + 1).replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replaceAll('`','').trim();
     const version = level === 2 && name.match(/^(\d+\.\d+\.\d+)\b/);
-    const id = version ? `v${version[1]}` : name.toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-');
+    const base = version ? `v${version[1]}` : name.toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-');
+    // Repeated names (Added, Fixed under each release) get -1, -2 suffixes, as on GitHub.
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    const id = count ? `${base}-${count}` : base;
     result.push({ name, id, line: index + 1, level });
   });
   return result;
@@ -38,7 +43,9 @@ export const library = entries.map(([slug, title, file]) => {
 export type Guide = (typeof library)[number];
 
 export function release() {
-  const latest = library.find(g => g.slug === 'changelog')?.sections.find(s => /^v\d/.test(s.id));
+  // Only dated headings are published; "0.1.0 - Release candidate" has no tag or binaries yet.
+  const latest = library.find(g => g.slug === 'changelog')?.sections
+    .find(s => /^v\d/.test(s.id) && /\d{4}-\d{2}-\d{2}$/.test(s.name));
   if (!latest) throw new Error('No published release in CHANGELOG.md');
   return latest.id.slice(1);
 }
