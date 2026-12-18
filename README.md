@@ -15,7 +15,7 @@ OneTool is a terminal coding agent written in Rust. Ask ChatGPT to inspect a pro
 
 You need [eligible ChatGPT access](https://developers.openai.com/siwc/token-sharing-open-source), a local browser and Docker running **Linux containers**. No API key, host Bash for tool execution or Rust toolchain is required for the release.
 
-Use these commands only once the [v0.1.0 binaries and SHA256SUMS](https://github.com/ersinkoc/OneTool/releases/tag/v0.1.0) are available. Until then, [build from source](docs/installation.md#build-from-source) or use the [v0.0.11 instructions](https://github.com/ersinkoc/OneTool/blob/v0.0.11/README.md).
+The [v0.1.0 release](https://github.com/ersinkoc/OneTool/releases/tag/v0.1.0) has native binaries for Windows x64, Linux x64 and ARM64, and macOS Intel and Apple Silicon, plus `SHA256SUMS`. Windows 11 ARM64 is experimental: it runs the Windows x64 binary under emulation. To install an older version, use the [v0.0.11 instructions](https://github.com/ersinkoc/OneTool/blob/v0.0.11/README.md) or [build from source](docs/installation.md#build-from-source).
 
 The tag-pinned installers require a recent, authenticated GitHub CLI (`gh attestation verify`). They check the binary’s checksum, provenance and version, install to `~/.onetool/bin` and update your user PATH without administrator rights.
 

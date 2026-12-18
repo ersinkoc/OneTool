@@ -2,6 +2,8 @@
 
 **v0.1.0 goal:** qualify one clean commit for six environments, recovery and capacity before distributing five binaries. [Roadmap](../roadmap.md#v010--core-release) · [Reliability and evaluation](#reliability-and-evaluation) · [Later decisions](#later-decisions)
 
+**Released 2026-12-17:** [v0.1.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.1.0) was published from `99941fb` with Windows 11 ARM64 marked experimental. The board below shows the pre-release state and was not updated card by card; the [release notes](https://github.com/ersinkoc/OneTool/releases/tag/v0.1.0) and [roadmap](../roadmap.md#v010--core-release) are the record of what shipped. OT-Core-06 stays open for Windows 11 ARM64.
+
 **Pull one card at a time.** Take the first ready P0; skip external blockers, never their checks. Move its row to In progress, then record the checks, revision or working tree, result and limits before moving to Done. Source completion is not release sign-off. Apply the [definition of done](../roadmap.md#definition-of-done) to every change. Cards do not authorize remote runs, paid inference, tags, commits or publication.
 
 | State | Core card (P0) | Needs / unblock condition |
