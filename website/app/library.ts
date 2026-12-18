@@ -43,7 +43,7 @@ export const library = entries.map(([slug, title, file]) => {
 export type Guide = (typeof library)[number];
 
 export function release() {
-  // Only dated headings are published; "0.1.0 - Release candidate" has no tag or binaries yet.
+  // Only dated headings are published; undated candidate headings have no tag or binaries yet.
   const latest = library.find(g => g.slug === 'changelog')?.sections
     .find(s => /^v\d/.test(s.id) && /\d{4}-\d{2}-\d{2}$/.test(s.name));
   if (!latest) throw new Error('No published release in CHANGELOG.md');

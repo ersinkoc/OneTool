@@ -60,7 +60,7 @@ export default function Home() {
           <p>You’ll need an <a href="https://developers.openai.com/siwc/token-sharing-open-source">eligible ChatGPT account</a>, a local browser and Docker running Linux containers.</p>
           <a className="inline" href={`${repo}/releases/tag/v${version}`}>Download v{version} binaries ↗</a>
         </div>
-        <Install/>
+        <Install version={version}/>
       </section>
       <section id="first-task" className="wrap block split" aria-labelledby="task-title">
         <div><div className="label">04 / First task</div>
@@ -82,7 +82,7 @@ export default function Home() {
           <h2 id="publish-title">Review first or sync automatically.</h2>
           <p>Choose a working mode when you start a session. Use <code>ask</code> for explanations, <code>plan</code> for a step-by-step proposal or <code>review</code> for findings by file and severity. All three allow search and file reads but block Bash and patches.</p>
           <a className="inline" href={sitePath('/docs/cli/#working-modes')}>Compare working modes →</a>
-          <p>New source builds default to <code>edit</code> for synchronized sessions. The v0.0.11 default, <code>auto</code>, can sync even if tests fail. Every sync checks for conflicts. Nothing is committed to Git.</p>
+          <p>New synchronized sessions default to <code>edit</code> and ask before syncing. The v0.0.11 default, <code>auto</code>, can sync even if tests fail. Every sync checks for conflicts. Nothing is committed to Git.</p>
           <a className="inline" href={sitePath('/docs/cli/#publish-policies')}>Compare all four publish policies →</a>
         </div>
         <div className="installer">

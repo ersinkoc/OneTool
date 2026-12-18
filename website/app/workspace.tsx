@@ -13,7 +13,7 @@ const modes = [
   {
     name: 'Synced', command: 'onetool', input: 'Filtered snapshot', output: 'Guarded sync',
     headline: 'Work in an existing project.',
-    detail: 'Source builds ask before syncing. For v0.0.11, use --mode edit to review changes first. Conflicts, deletions and renames block sync.',
+    detail: 'Synced sessions ask before syncing by default. Use --mode auto to sync without asking. Conflicts, deletions and renames block sync.',
     guide: '/docs/workspace/#automatic-synchronization', labels: ['Project snapshot', 'Private working copy', 'Check & sync'],
   },
   {

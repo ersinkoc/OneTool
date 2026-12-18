@@ -4,7 +4,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
-## [0.1.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.1.0) - Release candidate
+## [0.1.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.1.0) - 2026-12-17
 
 **Core.** The tag-pinned download installers now require an authenticated GitHub CLI to verify binary provenance before execution. See [installation and offline options](docs/installation.md#prebuilt-binaries).
 
