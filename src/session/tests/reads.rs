@@ -14,17 +14,55 @@ fn read(s: &mut Session, id: &str, path: &str, end: u32, text: &str) -> Result<(
 async fn read_references_rebase_after_compaction_and_resume() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path();
-    let mut s = Session::new("demo".into(), None, ["Inspect".into()].into())?;
+    let mut s = Session::new(
+        "demo".into(),
+        None,
+        [
+            "Inspect".into(),
+            "Requirement: keep UTF-8".into(),
+            "Review a.txt".into(),
+        ]
+        .into(),
+    )?;
+    s.begin_context()?;
+    for reply in ["started", "noted"] {
+        s.complete(dir, reply.into())?;
+        s.publish(dir, &mut Vec::new()).await?;
+        assert!(s.next(dir)?);
+    }
     let text = format!("1: {}", "A".repeat(6000));
     for i in 0..10 {
         read(&mut s, &format!("r{i}"), "a.txt", 1, &text)?;
     }
+    let compare = |stage: &str, request: &serde_json::Value| -> Result<usize> {
+        let input = &request["input"];
+        assert!(input.to_string().contains("keep UTF-8"), "{stage}");
+        let reads: Vec<_> = input
+            .as_array()
+            .context("input")?
+            .iter()
+            .filter(|item| item["type"] == "function_call_output")
+            .collect();
+        assert_eq!(reads.iter().filter(|r| r["output"] == text).count(), 1);
+        let bytes = serde_json::to_vec(request)?.len();
+        eprintln!(
+            "{stage}: {} read results, one full copy, {bytes} bytes",
+            reads.len()
+        );
+        Ok(bytes)
+    };
+    let before = s
+        .request(dir, 131072, async |_| anyhow::bail!("unexpected summary"))
+        .await?;
+    let before_bytes = compare("original", &before)?;
     let req = s
         .request(dir, 65536, async |_| {
             Ok(answer("summary without file contents"))
         })
         .await?;
     assert_eq!(s.compactions, 1);
+    let after_bytes = compare("compacted", &req)?;
+    assert!(after_bytes < before_bytes);
     let outputs: Vec<_> = req["input"]
         .as_array()
         .context("input")?
@@ -46,13 +84,24 @@ async fn read_references_rebase_after_compaction_and_resume() -> Result<()> {
             .await?,
         req
     );
-    assert!(
-        loaded
-            .agent
-            .turns
-            .iter()
-            .all(|group| group[1]["output"] == text)
-    );
+    let stored: Vec<_> = loaded
+        .agent
+        .turns
+        .iter()
+        .filter_map(|group| group.get(1))
+        .filter(|item| item["type"] == "function_call_output")
+        .collect();
+    assert!(!stored.is_empty() && stored.iter().all(|item| item["output"] == text));
+    read(&mut loaded, "resumed", "a.txt", 1, &text)?;
+    let resumed = loaded
+        .request(dir, 65536, async |_| anyhow::bail!("extra summary"))
+        .await?;
+    compare("resumed", &resumed)?;
+    let input = resumed["input"].as_array().context("resumed input")?;
+    let last = input.last().context("resumed result")?;
+    assert_eq!(last["call_id"], "resumed");
+    let reference = last["output"].as_str().context("resumed reference")?;
+    assert!(reference.contains(anchor) && reference.len() < 100);
     Ok(())
 }
 

@@ -227,7 +227,7 @@ As in §5.5, 5 of 10 warm checkable tasks verified on the first attempt and 5 re
 - [ ] For dependent milestones only, persist prerequisites, acceptance checks and attempts. Resume at the first unmet prerequisite. Keep simple edits on the direct path.
 - [ ] Compare failure identities across repair rounds. Test decreasing, unchanged and growing failure sets under the same hard time and call limits. Track false stops and wasted calls.
 - [x] **v0.0.9:** Expose ranking via [`/map [WORDS]`](docs/cli.md#project-map) and retained evidence via `/context`. [Reopened CLI](src/acceptance/workflow/results.rs): two queries change the ranking, ignore later host edits, make zero model requests and leave the checkpoint byte-identical. Windows / Rust 1.99.1: 20 focused tests passed including map, compaction and resume.
-- [ ] Compare repeated reads and requirement retention after compaction and restart.
+- [ ] Compare repeated reads and requirement retention after compaction and restart. **v0.1.0 fixture:** [Three-stage fixture](src/session/tests/reads.rs#L14) checks one full copy, a middle-task requirement omitted by the summary and a fresh read after reload. `cargo test --locked --bin onetool read_references_rebase -- --nocapture` on Windows / Rust 1.100.1 (2026-12-18): 10 read results in 13,281 request bytes before compaction, 5 in 12,238 after, 6 in 12,495 after resume, one full copy and the requirement kept at each stage. This compares serialized requests, not live model behavior.
 
 ### Four-tool regression cases
 
