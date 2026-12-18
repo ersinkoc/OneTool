@@ -19,8 +19,8 @@ mod routing;
 use routing::Access;
 
 pub(super) const MAX_REPAIRS: u8 = 2;
-const REPAIR_CALLS: u8 = 8;
-const REPAIR_SECONDS: u64 = 600;
+pub(super) const REPAIR_CALLS: u8 = 8;
+pub(super) const REPAIR_SECONDS: u64 = 600;
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Copy, Debug)]
 enum Mode {

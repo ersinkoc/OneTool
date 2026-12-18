@@ -29,6 +29,58 @@ impl Comparison {
     }
 }
 
+/// How one check's identified failures moved between two repair rounds.
+/// `confirmed_passes` only covers baseline failures, so rounds compare
+/// identity sets directly and refuse when the suite may have shrunk.
+/// Measurement only: repair decisions still use snapshot freshness.
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub(in crate::session) enum Trend {
+    /// Strictly fewer failures, all of them already failing before. Not
+    /// pass evidence: a renamed or replaced failing test also disappears.
+    Decreasing,
+    /// Same tests failing with the same normalized diagnostics.
+    Unchanged,
+    /// Same tests failing, at least one with a different diagnostic.
+    Changed,
+    /// New failures and none gone.
+    Growing,
+    /// Some failures gone and others new.
+    Mixed,
+    /// Missing, ambiguous or incomplete evidence, a different check or scope,
+    /// or fewer tests run. Never counts as progress or as a stall.
+    Unknown,
+}
+
+#[cfg(test)]
+impl Evidence {
+    pub(in crate::session) fn trend(&self, previous: &Self) -> Trend {
+        let (Some(a), Some(b)) = (&previous.report, &self.report) else {
+            return Trend::Unknown;
+        };
+        let ran = |r: &Report| r.counts.as_ref().map(|c| c.passed.saturating_add(c.failed));
+        if previous.check != self.check
+            || a.scope != b.scope
+            || !a.scope.is_some_and(|s| s.reason() == self.check)
+            || ran(b) < ran(a)
+        {
+            return Trend::Unknown;
+        }
+        let (Some(before), Some(after)) = (a.identified(), b.identified()) else {
+            return Trend::Unknown;
+        };
+        let added = after.keys().filter(|id| !before.contains_key(*id)).count();
+        let gone = before.keys().filter(|id| !after.contains_key(*id)).count();
+        match (added, gone) {
+            (0, 0) if after == before && previous.outcome == self.outcome => Trend::Unchanged,
+            (0, 0) => Trend::Changed,
+            (0, _) => Trend::Decreasing,
+            (_, 0) => Trend::Growing,
+            _ => Trend::Mixed,
+        }
+    }
+}
+
 impl Evidence {
     pub(in crate::session) fn compare(&self, baseline: &[Self]) -> Comparison {
         let mut candidates = baseline.iter().filter(|e| e.check == self.check);

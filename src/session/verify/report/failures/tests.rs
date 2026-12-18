@@ -123,3 +123,193 @@ fn unittest_rejects_ambiguous_incomplete_or_legacy_matches() {
         2
     );
 }
+
+// A cargo run of tests a, b and c where `failing` lists (name, assertion).
+fn round(failing: &[(&str, &str)]) -> Evidence {
+    run_of(&["a", "b", "c"], failing)
+}
+
+fn run_of(tests: &[&str], failing: &[(&str, &str)]) -> Evidence {
+    let total = tests.len();
+    let mut rows = String::new();
+    let mut blocks = String::new();
+    let mut names = String::new();
+    for &test in tests {
+        match failing.iter().find(|(name, _)| *name == test) {
+            Some((_, reason)) => {
+                rows.push_str(&format!("test {test} ... FAILED\n"));
+                blocks.push_str(&format!(
+                    "\n---- {test} stdout ----\n\nthread '{test}' (7) panicked at src/lib.rs:3:2:\nassertion failed: {reason}\n"
+                ));
+                names.push_str(&format!("    {test}\n"));
+            }
+            None => rows.push_str(&format!("test {test} ... ok\n")),
+        }
+    }
+    let failed = failing.len();
+    let log = if failed == 0 {
+        format!(
+            "running {total} tests\n{rows}\ntest result: ok. {total} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
+        )
+    } else {
+        format!(
+            "running {total} tests\n{rows}\nfailures:\n{blocks}\nfailures:\n{names}\ntest result: FAILED. {} passed; {failed} failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+            total - failed
+        )
+    };
+    evidence(Suite::Cargo, &log, TARGET)
+}
+
+#[test]
+fn repair_round_trends_compare_identities_not_counts() {
+    let a = ("a", "x");
+    let b = ("b", "x");
+    let c = ("c", "x");
+    let cases = [
+        (vec![a, b], vec![a], Trend::Decreasing),
+        (vec![a], vec![], Trend::Decreasing),
+        (vec![a], vec![a], Trend::Unchanged),
+        (vec![a], vec![("a", "y")], Trend::Changed),
+        (vec![a], vec![a, b], Trend::Growing),
+        // One fixed, one broken: same count, but not "no progress".
+        (vec![a, b], vec![a, c], Trend::Mixed),
+        (vec![b], vec![c], Trend::Mixed),
+    ];
+    for (before, after, expected) in cases {
+        assert_eq!(
+            round(&after).trend(&round(&before)),
+            expected,
+            "{before:?} -> {after:?}"
+        );
+    }
+    // Evidence that cannot be compared is never progress or a stall.
+    let previous = round(&[a, b]);
+    let mut truncated = round(&[a]);
+    truncated.report.as_mut().unwrap().truncated = true;
+    let mut legacy = round(&[a]);
+    legacy.report.as_mut().unwrap().failures = None;
+    let mut other_scope = round(&[a]);
+    other_scope.report.as_mut().unwrap().scope = Some(Suite::Unittest);
+    let mut other_check = round(&[a]);
+    other_check.check = "manual".into();
+    // A deleted test also leaves fewer failures.
+    let mut shrunk = round(&[a]);
+    shrunk
+        .report
+        .as_mut()
+        .unwrap()
+        .counts
+        .as_mut()
+        .unwrap()
+        .passed = 0;
+    for current in [truncated, legacy, other_scope, other_check] {
+        assert_eq!(current.trend(&previous), Trend::Unknown);
+        assert_eq!(previous.trend(&current), Trend::Unknown);
+    }
+    // Running more tests than before is comparable; running fewer is not.
+    assert_eq!(shrunk.trend(&previous), Trend::Unknown);
+    assert_eq!(previous.trend(&shrunk), Trend::Growing);
+    // Known limit: no pass evidence backs a disappearance, so renaming a
+    // failing test (b to d) while the run count stays equal reads as progress.
+    assert_eq!(
+        run_of(&["a", "c", "d"], &[a]).trend(&previous),
+        Trend::Decreasing
+    );
+}
+
+#[test]
+fn identity_stop_trades_late_fixes_for_repair_calls() {
+    use crate::session::workflow::{MAX_REPAIRS, REPAIR_CALLS, REPAIR_SECONDS};
+    // Both policies get the same hard limits: MAX_REPAIRS rounds, each using
+    // an equal share of REPAIR_CALLS and REPAIR_SECONDS. trace[0] is the first
+    // verification; trace[n] follows repair n on a new snapshot.
+    let rounds = usize::from(MAX_REPAIRS);
+    let calls = REPAIR_CALLS / MAX_REPAIRS;
+    let seconds = REPAIR_SECONDS / u64::from(MAX_REPAIRS);
+    // Returns (verified, false stop, repair calls spent, wasted calls).
+    // Wasted calls are repair calls in a task that ends unverified. A false
+    // stop ends unverified although a later round within the limits passes.
+    let run = |trace: &[Evidence], identity: bool| {
+        assert_eq!(trace.len(), rounds + 1);
+        let passed = |e: &Evidence| e.outcome == Outcome::Passed;
+        let (mut spent, mut time) = (0, 0);
+        let mut n = 0;
+        while !passed(&trace[n]) && n < rounds {
+            let stalled = n > 0
+                && matches!(
+                    trace[n].trend(&trace[n - 1]),
+                    Trend::Unchanged | Trend::Growing
+                );
+            if identity && stalled {
+                break;
+            }
+            n += 1;
+            spent += calls;
+            time += seconds;
+        }
+        assert!(spent <= REPAIR_CALLS && time <= REPAIR_SECONDS);
+        let verified = passed(&trace[n]);
+        let false_stop = !verified && trace[n..].iter().any(passed);
+        (
+            verified,
+            false_stop,
+            spent,
+            if verified { 0 } else { spent },
+        )
+    };
+    let (a, a2, b, c) = (("a", "x"), ("a", "y"), ("b", "x"), ("c", "x"));
+    type Sets<'a> = [&'a [(&'a str, &'a str)]; 3];
+    let traces: [(&str, Sets, _, _); 7] = [
+        (
+            "decreasing",
+            [&[a, b, c], &[a], &[]],
+            (true, false, 8, 0),
+            (true, false, 8, 0),
+        ),
+        (
+            "fixed first",
+            [&[a], &[], &[]],
+            (true, false, 4, 0),
+            (true, false, 4, 0),
+        ),
+        (
+            "unchanged",
+            [&[a], &[a], &[a]],
+            (false, false, 8, 8),
+            (false, false, 4, 4),
+        ),
+        (
+            "growing",
+            [&[a], &[a, b], &[a, b, c]],
+            (false, false, 8, 8),
+            (false, false, 4, 4),
+        ),
+        (
+            "unchanged, then fixed",
+            [&[a], &[a], &[]],
+            (true, false, 8, 0),
+            (false, true, 4, 4),
+        ),
+        (
+            "growing, then fixed",
+            [&[a], &[a, b], &[]],
+            (true, false, 8, 0),
+            (false, true, 4, 4),
+        ),
+        (
+            "changed, then fixed",
+            [&[a], &[a2], &[]],
+            (true, false, 8, 0),
+            (true, false, 8, 0),
+        ),
+    ];
+    for (name, sets, snapshot, identity) in traces {
+        let trace: Vec<_> = sets.iter().map(|s| round(s)).collect();
+        assert_eq!(run(&trace, false), snapshot, "snapshot policy: {name}");
+        assert_eq!(run(&trace, true), identity, "identity policy: {name}");
+    }
+    // An incomparable middle round never stops the identity policy.
+    let mut trace: Vec<_> = [&[a][..], &[a], &[]].iter().map(|s| round(s)).collect();
+    trace[1].report.as_mut().unwrap().truncated = true;
+    assert_eq!(run(&trace, true), (true, false, 8, 0));
+}
