@@ -5,10 +5,17 @@
 .vendor.rust { --icon: url('https://cdn.jsdelivr.net/npm/simple-icons@13.0.0/icons/rust.svg') }
 .vendor.docker { --icon: url('https://cdn.jsdelivr.net/npm/simple-icons@13.0.0/icons/docker.svg') }
 .intro strong { font-weight: 540; color: var(--paper) }
-.login-link,.login-step,.access-heading,.stack-note,.stack-note span { display: flex; align-items: center; gap: 12px }
+.login-link,.access-heading,.stack-note,.stack-note span { display: flex; align-items: center; gap: 12px }
 .login-link { width: fit-content; margin-top: 26px; font-size: 14px; color: #ccd3ce }
 .login-link span:last-child { color: var(--lime) }
-.login-step { margin: 30px 0 12px; font-size: 18px; font-weight: 550; letter-spacing: -.025em }
+.login-flow .snippet { margin-bottom: 0; flex-wrap: wrap; padding: 12px }
+.questions details { border-bottom: 1px solid var(--line); padding-block: 20px }
+.questions details:first-child { padding-top: 0 }
+.questions summary { cursor: pointer; font-size: 19px; font-weight: 500; letter-spacing: -.025em }
+.questions summary::marker,.questions summary:hover,.questions details[open] summary { color: var(--lime) }
+.questions p { margin-top: 12px; font-size: 16px; overflow-wrap: anywhere }
+.closing .actions { margin-top: 28px }
+.closing .actions,.hero .actions { flex-wrap: wrap }
 .access { border-top: 1px solid var(--line); padding-block: 70px; scroll-margin-top: 16px }
 .access-heading { gap: 24px }
 .access-heading .vendor { width: 53px; height: 53px }

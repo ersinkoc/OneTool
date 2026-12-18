@@ -13,8 +13,8 @@ const art = {
   '--loop': `url("${sitePath('/loop.svg')}")`,
 } as React.CSSProperties;
 
-const title = 'OneTool — Four tools. One coding agent.';
-const description = 'Review code, edit files and run tests from your terminal with OneTool. Tools run in offline Docker. Sign in with ChatGPT, resume sessions and control when edits sync.';
+const title = 'OneTool — Open-source terminal coding agent for Docker';
+const description = 'Review code, apply patches and run tests in isolated Docker workspaces. Sign in with ChatGPT and review changes before syncing them to your project.';
 export const metadata: Metadata = {
   title, description, icons: { icon: sitePath('/mark.svg') },
   openGraph: { title, description, type: 'website', siteName: 'OneTool' },

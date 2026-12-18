@@ -62,6 +62,7 @@ export function destinations(): Destination[] {
     { name: 'Publish policies · --publish always, verified, ask, never', group: 'OneTool', href: sitePath('/#publish') },
     { name: 'Saved sessions · /status /map /context /checks /compact /usage /budget /checkpoints', group: 'OneTool', href: sitePath('/#session') },
     { name: 'Automation · --non-interactive --json --jsonl --export-result', group: 'OneTool', href: sitePath('/#automation') },
+    { name: 'FAQ · API keys, offline use, privacy and failed tests', group: 'OneTool', href: sitePath('/#faq') },
     ...library.flatMap(g => [
       { name: g.title, group: 'Reference', href: g.href },
       ...g.sections.map(s => ({ name: s.name, group: g.title, href: `${g.href}#${s.id}` })),

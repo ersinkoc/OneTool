@@ -7,18 +7,18 @@ const modes = [
   {
     name: 'Isolated', command: 'onetool --isolated', input: 'Empty /work', output: 'Explicit export',
     headline: 'Start with a blank canvas.',
-    detail: 'Build a prototype without importing your project. Resume from a local checkpoint and export the files when you’re ready.',
+    detail: 'Try a prototype without importing project files. Resume from a local checkpoint or export the result to a new folder.',
     guide: '/docs/workspace/', labels: ['No project files', 'Empty workspace', 'Local checkpoint'],
   },
   {
     name: 'Synced', command: 'onetool', input: 'Filtered snapshot', output: 'Guarded sync',
     headline: 'Work in an existing project.',
-    detail: 'Synced sessions ask before syncing by default. Use --mode auto to sync without asking. Conflicts, deletions and renames block sync.',
+    detail: 'OneTool edits a filtered copy. By default, you review the diff before syncing changes back. Conflicts, deletions and renames block sync.',
     guide: '/docs/workspace/#automatic-synchronization', labels: ['Project snapshot', 'Private working copy', 'Check & sync'],
   },
   {
     name: 'One-shot', command: `onetool run --source ./src 'Count files by extension in /input.'`, input: 'Read-only /input', output: 'Answer only',
-    headline: 'Ask once. Keep no session.',
+    headline: 'Get an answer without saving a session.',
     detail: 'Start without sharing files, or use --source to give Bash a read-only copy at /input. The workspace lasts one task. There’s no checkpoint or write-back.',
     guide: '/docs/cli/#disposable-tasks', labels: ['Read-only snapshot', 'Temporary workspace', 'Terminal output'],
   },

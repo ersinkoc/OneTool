@@ -23,7 +23,7 @@ export function Menu() {
 const steps = [
   { tool: 'search', title: 'Find the code', command: 'query: "def add("', output: 'src/calc.py:1: def add(a, b):' },
   { tool: 'read_file', title: 'Inspect the function', command: 'src/calc.py   lines 1–2', output: '1  def add(a, b):\n2      return a - b' },
-  { tool: 'apply_patch', title: 'Replace one match', command: 'src/calc.py', output: '−     return a - b\n+     return a + b' },
+  { tool: 'apply_patch', title: 'Fix the operator', command: 'src/calc.py', output: '−     return a - b\n+     return a + b' },
   { tool: 'bash', title: 'Run the tests', command: 'python3 -m unittest discover -s tests', output: '...\nRan 3 tests in 0.001s\n\nOK' },
 ];
 
@@ -129,13 +129,6 @@ export function Install({ version }: { version: string }) {
     <p>{win ? 'Windows x64, including x64 emulation on Windows 11 Arm. Use PowerShell 5.1 or 7.' : platform === 'Linux' ? 'Linux x64 or ARM64 with glibc, OpenSSL 3, curl and sha256sum or shasum.' : 'Apple Silicon or Intel Mac with curl and shasum.'}</p>
     <p>Review the <a href={`https://github.com/ersinkoc/OneTool/blob/v${version}/install.${win ? 'ps1' : 'sh'}`}>v{version} installer</a> before running it. It checks the checksum and version, installs OneTool and updates PATH.</p>
     <Snippet key={platform} text={win ? windows : unix}/>
-    <div className="login-step"><span className="vendor openai" aria-hidden="true"/>Sign in with ChatGPT</div>
-    <p>{win ? 'In the same PowerShell window, run' : 'Open a new terminal and run'} the command below. Complete sign-in in your browser before continuing.</p>
-    <Snippet text="onetool login"/>
-    <p>Start Docker, then check your local login, Linux container support, cached images and project dependencies. This check doesn’t pull images or run project code.</p>
-    <Snippet text="onetool doctor"/>
-    <p>Start with an empty workspace. The first task may need to download a Docker image.</p>
-    <Snippet text="onetool --isolated"/>
-    <p>v{version} asks before syncing by default. <a href="#publish">Choose a publish policy</a> to control write-back. Bash runs in Docker without approval. <a href={sitePath('/docs/installation/')}>Installation guide ↗</a></p>
+    <p>Need help with PATH or Docker? See the <a href={sitePath('/docs/installation/')}>installation guide</a>.</p>
   </div>;
 }
