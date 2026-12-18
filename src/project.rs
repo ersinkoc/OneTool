@@ -106,6 +106,14 @@ impl Project {
             .transpose()
     }
 
+    /// Exact saved bytes; callers decide how to treat invalid UTF-8.
+    pub(crate) fn bytes(&self, path: &str) -> Result<Option<Vec<u8>>> {
+        self.0
+            .get(path)
+            .map(|(data, _)| Ok(STANDARD.decode(data)?))
+            .transpose()
+    }
+
     pub fn file_digest(&self, path: &str) -> Result<Option<String>> {
         use sha2::{Digest, Sha256};
         self.0

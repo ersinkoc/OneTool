@@ -4,7 +4,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::fs;
 
-fn answer(text: &str) -> crate::api::Completion {
+pub(super) fn answer(text: &str) -> crate::api::Completion {
     crate::api::Completion {
         items: vec![
             json!({"role":"assistant","type":"message","content":[{"type":"output_text","text":text}]}),
@@ -144,6 +144,8 @@ fn session_cli_rejects_ambiguous_or_invalid_limits() {
         "demo --turns 0",
         "demo --context-kib 0",
         "demo --command-seconds 601",
+        "demo --isolated --agents-md",
+        "demo --resume --export-result json --agents-md",
     ] {
         assert!(
             crate::Cli::try_parse_from(
@@ -154,6 +156,16 @@ fn session_cli_rejects_ambiguous_or_invalid_limits() {
             .is_err(),
             "{args}"
         );
+    }
+    // The last two conflicts come from --agents-md, not from the base arguments.
+    for args in ["demo --isolated x", "demo --resume --export-result json"] {
+        if let Err(error) = crate::Cli::try_parse_from(
+            ["onetool", "session"]
+                .into_iter()
+                .chain(args.split_whitespace()),
+        ) {
+            panic!("{args}: {error}");
+        }
     }
 }
 
@@ -168,6 +180,7 @@ async fn chain_resumes_failed_test_fixes_build_and_exports() -> Result<()> {
     let mut limits = Limits {
         turns: Some(1),
         memory: false,
+        agents_md: false,
         caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
@@ -330,6 +343,7 @@ async fn repl_resumes_paused_queue_then_accepts_follow_ups() -> Result<()> {
     let limits = Limits {
         turns: Some(2),
         memory: false,
+        agents_md: false,
         caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
@@ -425,9 +439,13 @@ fn repl_commands_stay_local() -> Result<()> {
         "/tasks",
         "/typo",
         "/export somewhere",
+        "/instructions",
     ] {
         assert!(command(input, root, None).is_err());
     }
+    let saved = Session::new("demo".into(), None, ["Explain".into()].into())?;
+    assert!(command("/instructions", root, Some(&saved))?.is_none());
+    assert!(command("/instructions all", root, Some(&saved)).is_err());
     assert!(matches!(command("/exit", root, None)?, Some(Event::Exit)));
     assert!(
         matches!(command("//work is empty",root,None)?, Some(Event::Tasks(tasks)) if tasks == ["/work is empty"])
@@ -461,6 +479,7 @@ async fn cargo_init_publishes_a_tested_library_without_touching_host_git_files()
     let limits = Limits {
         turns: Some(2),
         memory: false,
+        agents_md: false,
         caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
@@ -516,6 +535,7 @@ async fn synced_docker_task_survives_interruption_then_publishes_and_refreshes()
     let mut limits = Limits {
         turns: Some(1),
         memory: false,
+        agents_md: false,
         caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
@@ -603,6 +623,7 @@ async fn sync_conflict_keeps_answer_and_queue_for_publish_only_retry() -> Result
     let limits = Limits {
         turns: Some(1),
         memory: false,
+        agents_md: false,
         caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
@@ -683,6 +704,7 @@ fn context_cap_never_enlarges_reported_model_budget() {
     let mut limits = Limits {
         turns: Some(2),
         memory: false,
+        agents_md: false,
         caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,
@@ -745,6 +767,7 @@ async fn failed_output_resumes_once_without_inference_and_last_is_local() -> Res
     let limits = Limits {
         turns: Some(1),
         memory: false,
+        agents_md: false,
         caps: Default::default(),
         tool_details: super::activity::Details::Auto,
         command_seconds: 30,

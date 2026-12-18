@@ -25,6 +25,7 @@ const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /plan          Show saved workflow, criteria and checks
   /checks        Review required and manual checks (commands may be private)
   /context       Inspect budget and sourced notes (may show private text)
+  /instructions  Show AGENTS.md sources and scopes (--agents-md sends them)
   /compact       Summarize older history with the model (uses session tokens)
   /map [WORDS]   Rank saved paths by task or keywords (paths may be private)
   /verify [CMD]  Run offline checks or a Bash command on a disposable snapshot copy
@@ -174,6 +175,7 @@ const COMMANDS: &[(&str, Arguments, Handler)] = &[
     ("/checks", Arguments::None, handle_checks),
     ("/map", Arguments::Optional, handle_map),
     ("/context", Arguments::None, handle_context),
+    ("/instructions", Arguments::None, handle_instructions),
     ("/compact", Arguments::None, handle_compact),
     ("/memory", Arguments::Optional, handle_memory),
     ("/verify", Arguments::Optional, handle_verify),
@@ -295,6 +297,18 @@ fn handle_context(req: Request<'_>) -> Result<Option<Event>> {
     if let Some(facts) = &s.structured {
         facts.show();
     };
+    Ok(None)
+}
+
+fn handle_instructions(req: Request<'_>) -> Result<Option<Event>> {
+    let Request {
+        session, limits, ..
+    } = req;
+    let s = session.context("No task yet.")?;
+    eprint!(
+        "{}",
+        super::guidance::report(s, limits.is_some_and(|l| l.agents_md))?
+    );
     Ok(None)
 }
 

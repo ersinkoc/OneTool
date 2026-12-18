@@ -10,6 +10,9 @@ pub(super) struct Limits {
     /// Send fresh user-saved project notes to the model for this invocation only
     #[arg(long, conflicts_with_all = ["isolated", "export_result"])]
     pub(super) memory: bool,
+    /// Send AGENTS.md files from the synchronized project for this invocation only
+    #[arg(long, conflicts_with_all = ["isolated", "export_result"])]
+    pub(super) agents_md: bool,
     /// Optional turn cap per prompt for this invocation (default: until answered)
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
     pub(super) turns: Option<u64>,
@@ -75,6 +78,15 @@ impl fmt::Display for Stop {
 impl std::error::Error for Stop {}
 
 impl Limits {
+    /// Refuse an opt-in that this saved session could never honor.
+    pub(super) fn check(&self, saved: &Session) -> Result<()> {
+        ensure!(
+            !self.agents_md || (saved.workspace.is_some() && saved.agent.coding_tools()),
+            "--agents-md requires a synchronized four-tool session"
+        );
+        Ok(())
+    }
+
     pub(super) fn budget(&self, model: Option<usize>) -> usize {
         let cap = self.context_kib.map(|n| n as usize * 1024);
         match (model, cap) {

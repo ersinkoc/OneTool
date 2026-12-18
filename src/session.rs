@@ -23,6 +23,7 @@ mod activity;
 mod automation;
 pub(crate) use automation::ApprovalRequired;
 mod compact;
+mod guidance;
 mod memory;
 mod metrics;
 mod publication;
@@ -302,6 +303,9 @@ impl Session {
                 }
                 if limits.memory {
                     memory::recall(self, dir, &mut request, budget)?;
+                }
+                if limits.agents_md {
+                    guidance::attach(self, &mut request, budget)?;
                 }
                 limits.caps.check(self)?;
                 respond(&request).await
@@ -663,6 +667,9 @@ async fn run_session(
     input
         .config
         .apply(&mut input.limits, account, &cwd, session.as_ref())?;
+    if let Some(saved) = &session {
+        input.limits.check(saved)?;
+    }
     let startup::Settings {
         format,
         chat,
@@ -694,6 +701,7 @@ async fn run_session(
             repl::Event::Tasks(tasks) => queue = tasks,
             repl::Event::Resume(next, saved, owner) => {
                 config.check(&saved)?;
+                limits.check(&saved)?;
                 _owner = owner;
                 name = next;
                 dir = root.join(format!("session-{name}"));
@@ -803,6 +811,7 @@ async fn run_session(
             repl::Event::Exit => break,
             repl::Event::Resume(next, saved, owner) => {
                 config.check(&saved)?;
+                limits.check(&saved)?;
                 _owner = owner;
                 name = next;
                 dir = root.join(format!("session-{name}"));

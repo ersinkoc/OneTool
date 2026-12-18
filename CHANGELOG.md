@@ -4,6 +4,8 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Add opt-in [`AGENTS.md` project guidance](docs/cli.md#project-guidance). `--agents-md` sends root and nested `AGENTS.md` files from the task-start snapshot for one invocation, whole and bounded, as untrusted text beside the conversation, never as system instructions or saved state. `/instructions` shows each file's scope, overlaps and skips without a model request.
+
 ## [0.1.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.1.0) - 2026-12-17
 
 **Core.** The tag-pinned download installers now require an authenticated GitHub CLI to verify binary provenance before execution. See [installation and offline options](docs/installation.md#prebuilt-binaries).

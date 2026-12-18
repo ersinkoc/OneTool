@@ -236,6 +236,7 @@ async fn cancelled_after_compaction_keeps_only_durable_task_state() -> Result<()
         context_kib: Some(64),
         tool_details: activity::Details::Off,
         memory: false,
+        agents_md: false,
         caps: Default::default(),
     };
     let mut shell = Shell::default();

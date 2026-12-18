@@ -173,6 +173,7 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 | `/plan` | Show the saved workflow, steps, criteria, milestone and check results. |
 | `/checks` | Show the saved task card and baseline, required and manual checks. Command previews may contain private text. |
 | `/context` | Show assembled bytes, the local budget, retained groups, compactions and [sourced notes](#structured-context). May show private text. |
+| `/instructions` | Show [`AGENTS.md` guidance](#project-guidance) files, their scopes, overlaps and skipped files on stderr. Local only; says whether `--agents-md` sends them. |
 | `/compact` | [Summarize earlier history](#manual-compaction) with the model between tasks. Uses session tokens. |
 | `/map [WORDS]` | [Rank saved files](#project-map) by task or keywords. May show private paths. |
 | `/memory` | Show [project memory](#project-memory) commands. Notes stay local by default. |
@@ -327,6 +328,16 @@ Save a convention or name a built-in check after a task in a synchronized four-t
 Notes stay local by default. **`onetool --resume demo --memory 'Explain this API'` sends current notes to the model** for this invocation only. OneTool includes whole notes in key order as untrusted history, within 4 KiB of spare request space. It does not insert them into saved prompts or summaries. The model may repeat shared text in answers or tools. Suite entries, local paths and source metadata are not added to requests. Without the flag, normal tasks do not read project memory.
 
 The local store is `~/.onetool/sessions/memory-<root-hash>.json` (plaintext, format v1, 64 KiB maximum). It is shared by sessions using the same local storage and canonical project directory, not by repository name or Git remote. Moving a project changes its key. A separate lock serializes updates; retry a busy edit. Isolated and Bash-only sessions cannot use this store.
+
+## Project guidance
+
+OneTool reads `AGENTS.md` files only when you ask. **`onetool --agents-md 'Fix the parser'` sends them to the model** for this invocation only; the flag is not saved, so resume with it again to keep sending them. It needs a synchronized four-tool session: it cannot be combined with `--isolated`, and resuming an isolated or Bash-only session with it is an error. No configuration file can turn it on, including `.onetool.json`.
+
+- OneTool sends every eligible file named exactly `AGENTS.md`, at the root and in subdirectories, from the snapshot taken when the task started. Edits made during the task, including the model's, are not sent until a later task rescans the project.
+- A file applies to its directory and below. Files go shallowest first, then by path. Up to 16 files of at most 8 KiB each and 24 KiB in all are sent whole. Larger, extra or non-UTF-8 files are skipped whole. If the request has no room, the deepest files are left out first.
+- The files go beside the conversation in one block marked as untrusted repository text, each as a quoted string. They never become system instructions, tool definitions, saved history or checkpoint fields, and compaction requests do not include them. The model may still repeat their text in answers, which are saved. The block says that application rules and your requests take precedence, and that a deeper file refines a shallower one. OneTool does not check whether the model follows that order.
+
+`/instructions` lists each file with its scope, size and status: included, refines another file, or skipped with the reason. It reads the saved snapshot, makes no model request and writes nothing. OneTool does not detect conflicting wording between files; overlapping scopes are shown so you can review them.
 
 ## Project map
 

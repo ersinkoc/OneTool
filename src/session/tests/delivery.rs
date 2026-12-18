@@ -43,6 +43,7 @@ async fn failed_ack_replays_only_the_answer_after_sync() -> Result<()> {
         command_seconds: 30,
         context_kib: None,
         memory: false,
+        agents_md: false,
         caps: Default::default(),
     };
     let mut shell = Shell::default();

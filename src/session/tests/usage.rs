@@ -14,6 +14,7 @@ async fn task_usage_reconciles_with_session_after_resume() -> Result<()> {
         command_seconds: 30,
         context_kib: None,
         memory: false,
+        agents_md: false,
         caps: Default::default(),
     };
     let mut shell = Shell::default();

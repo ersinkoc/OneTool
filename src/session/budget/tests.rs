@@ -6,6 +6,7 @@ fn limits(caps: Caps) -> Limits {
     Limits {
         turns: None,
         memory: false,
+        agents_md: false,
         caps,
         command_seconds: 30,
         context_kib: Some(64),
