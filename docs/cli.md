@@ -233,7 +233,7 @@ Put the request on the first line. Unrecognized requests and requests for a plan
 
 - **Inspection** (questions and reviews): the engine rejects Bash and patches. Search and file reads remain available. **Verification** (`Verify this project`) rejects patches and discards Bash writes.
 - **Edits** check changed projects before delivering an answer. **Bug fixes, features and refactors** also check the starting project and changed milestones. Ask for a regression test before the fix to capture a failing result. A matching baseline failure is reported separately; bug repair can target it.
-- `/plan` shows the saved goal, steps, milestone, constraints, check results and last pause. Include `Constraints:` and `Acceptance:` lines in the task to highlight requirements. Only executable checks are scored, not arbitrary prose.
+- `/plan` shows the saved goal, steps, milestone, constraints, check results and last pause. Include `Constraints:` and `Acceptance:` lines in the task to highlight requirements. Only executable checks are scored, not arbitrary prose. For ordered work, add [dependent milestones](#dependent-milestones).
 
 A root `Cargo.toml` selects `cargo test --offline --workspace`. Root `test*.py` files select Python `unittest` discovery. `tests/test*.py` also selects discovery in `tests/` unless root discovery already covers that package. Each check starts from the saved snapshot in a fresh offline container, not from live host files. Changes invalidate earlier results. An empty, skipped or incomplete suite cannot establish a pass.
 
@@ -248,6 +248,23 @@ A root `Cargo.toml` selects `cargo test --offline --workspace`. Root `test*.py` 
 For each required suite, `/plan` compares the latest check with the starting baseline. An **existing** failure matches the same runner, scope, test and diagnostic. A different diagnostic is **new**, even if the last 2 KiB look identical. **Resolved** requires the original test to pass; a missing or renamed test is **unknown**. Missing baselines, ambiguous identities and incomplete reports cannot prove a match. The checkpoint stores hashes for comparison, not longer failure logs.
 
 `/verify` reruns selected suites and applicable preserved regressions. `/verify COMMAND` runs the supplied Bash command separately; success does not replace either kind of required evidence. Both record evidence in the checkpoint without inference, project writes or automatic repair. Failure previews can show private text.
+
+### Dependent milestones
+
+For an edit, bug fix, feature or refactor, write one `Milestone:` line per step, in order. Each line names the step, optionally lists earlier steps after `after`, and ends with the check that proves it:
+
+```text
+Add CSV export
+Milestone: parser check: cargo test --offline parser
+Milestone: writer after parser check: cargo test --offline writer
+Milestone: docs after writer check: grep -q CSV README.md
+```
+
+- Up to 8 milestones are read. Names have 1 to 64 bytes without commas, must be unique, and `after` may name only earlier lines, so cycles cannot occur. At least one line must name a prerequisite. Otherwise OneTool prints `MILESTONE ignored: REASON; direct path` and runs the task without milestones. Prompts without `Milestone:` lines, inspections and verification tasks are unchanged.
+- Only the check marks a milestone met. After each project change, OneTool runs, in a fresh offline copy of the saved snapshot, the check of each milestone whose prerequisites are met on that snapshot. A check that exits 0 marks its milestone met; the model's own account never does. A change makes earlier results stale, so the checks run again in order.
+- The checkpoint keeps each milestone's prerequisites, check, attempt count and last result. On resume, OneTool prints the first unmet milestone and starts there. The instructions sent to the model contain only counts and the line number of the next milestone, not your text.
+- Verification passes only when the required suites pass and every milestone is met on the final snapshot. A failing check goes through the same repair rounds and budgets as a failing suite; attempts are records and never add repair rounds. An `Edit:` task with milestones is checked even when it changed nothing. Without a supported suite, verification stays `unavailable` even when every milestone is met. `/plan` lists each milestone with its state, attempts and check.
+- v0.1.0 ignores saved milestones: rolled back to that build, such a task resumes without them.
 
 ### Preserved regressions
 

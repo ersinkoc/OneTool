@@ -4,6 +4,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Add [dependent milestones](docs/cli.md#dependent-milestones). `Milestone: NAME [after EARLIER, …] check: COMMAND` lines in an edit, bug, feature or refactor task are saved with their prerequisites, check and attempts. After each change, the check of each ready milestone runs in an offline copy, and only an exit of 0 on the current snapshot marks it met. Resume starts at the first unmet milestone, and verification passes only when all are met. Failing checks use the existing repair budget. Tasks without dependent milestone lines keep the direct path and the earlier checkpoint shape.
 - Add opt-in [`AGENTS.md` project guidance](docs/cli.md#project-guidance). `--agents-md` sends root and nested `AGENTS.md` files from the task-start snapshot for one invocation, whole and bounded, as untrusted text beside the conversation, never as system instructions or saved state. `/instructions` shows each file's scope, overlaps and skips without a model request.
 
 ## [0.1.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.1.0) - 2026-12-17

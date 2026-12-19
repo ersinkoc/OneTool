@@ -135,12 +135,12 @@ pub(super) async fn run(
     project: &Project,
     seconds: u64,
     suite: Option<Suite>,
-    custom: &str,
+    (custom, name): (&str, &str),
     baseline: &[Evidence],
 ) -> Result<Evidence> {
     let (command, label) = match suite {
         Some(s) => (s.command(), s.reason()),
-        None => (custom, "user command"),
+        None => (custom, name),
     };
     let prior = baseline
         .iter()
@@ -200,7 +200,7 @@ pub(super) async fn suites(
 ) -> Result<Vec<Evidence>> {
     let mut checks = Vec::new();
     for suite in suites {
-        checks.push(run(shell, project, seconds, Some(*suite), "", baseline).await?);
+        checks.push(run(shell, project, seconds, Some(*suite), ("", ""), baseline).await?);
     }
     Ok(checks)
 }
@@ -217,7 +217,7 @@ async fn different_failures_with_identical_previews_are_not_existing() -> Result
         let project = serde_json::from_value(
             serde_json::json!({"test_case.py": [STANDARD.encode(source), false]}),
         )?;
-        run(shell, &project, 30, Some(Suite::Unittest), "", &[]).await
+        run(shell, &project, 30, Some(Suite::Unittest), ("", ""), &[]).await
     };
     let result = async {
         let before = check(&mut shell, "old").await?;

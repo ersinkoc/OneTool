@@ -721,6 +721,7 @@ mod diagnostics;
 mod exits;
 mod manual_compact;
 mod memory;
+mod milestones;
 mod modes;
 mod publication;
 mod quality;

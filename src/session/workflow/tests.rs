@@ -288,3 +288,177 @@ fn repair_budgets_survive_reload() -> Result<()> {
     }
     Ok(())
 }
+
+fn evidence(snapshot: &str, outcome: Outcome) -> Evidence {
+    Evidence {
+        snapshot: snapshot.into(),
+        check: "milestone".into(),
+        outcome,
+        report: None,
+        diagnostic: String::new(),
+    }
+}
+
+#[test]
+fn milestone_lines_are_bounded_ordered_and_never_widen_access() {
+    let ok = "Add CSV export\nMilestone: parser check: cargo test parser\nmilestone: writer after parser check: test -f out.csv\nMILESTONE: docs after parser, writer, parser check: grep -q CSV README.md";
+    let plan = Plan::new(ok, &Project::default());
+    assert_eq!(plan.mode, Mode::Feature);
+    assert!(plan.milestone_note.is_none());
+    let names: Vec<_> = plan.milestones.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["parser", "writer", "docs"]);
+    assert_eq!(plan.milestones[2].after, ["parser", "writer"]);
+    assert_eq!(plan.milestones[1].check, "test -f out.csv");
+
+    let many = (1..=milestones::MAX)
+        .map(|i| format!("Milestone: m{i} after m0 check: true"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let long = "n".repeat(milestones::NAME_BYTES + 1);
+    for (body, reason) in [
+        (
+            "Milestone: a check: true\nMilestone: b check: true",
+            "no milestone names a prerequisite",
+        ),
+        (
+            "Milestone: a check: true\nMilestone: b after c check: true",
+            "earlier milestone, not `c`",
+        ),
+        (
+            "Milestone: a after a check: true",
+            "earlier milestone, not `a`",
+        ),
+        (
+            "Milestone: a after b check: true\nMilestone: b check: true",
+            "earlier milestone, not `b`",
+        ),
+        (
+            "Milestone: a check: true\nMilestone: a after a check: true",
+            "duplicate",
+        ),
+        (
+            "Milestone: a\nMilestone: b after a check: true",
+            "no `check:`",
+        ),
+        (
+            "Milestone: a check:  \nMilestone: b after a check: true",
+            "empty or oversized",
+        ),
+        ("Milestone:  after a check: true", "needs a name"),
+        (&format!("Milestone: {long} check: true"), "needs a name"),
+        (&format!("Milestone: m0 check: true\n{many}"), "more than"),
+    ] {
+        let plan = Plan::new(&format!("Add a feature\n{body}"), &Project::default());
+        assert!(plan.milestones.is_empty(), "{body}");
+        assert!(
+            plan.milestone_note
+                .as_deref()
+                .is_some_and(|n| n.contains(reason)),
+            "{body}: {:?}",
+            plan.milestone_note
+        );
+    }
+
+    // Read-only and disposable tasks never carry milestones, and a write-like
+    // milestone line cannot turn an inspection into an edit.
+    for goal in [
+        format!("Analyze the project\n{}", ok.split_once('\n').unwrap_or_default().1),
+        format!("Run the tests\n{}", ok.split_once('\n').unwrap_or_default().1),
+        "Add CSV export\nDon't modify files\nMilestone: a check: true\nMilestone: b after a check: true".into(),
+    ] {
+        let plan = Plan::new(&goal, &Project::default());
+        assert!(plan.mode.access() != Access::Workspace, "{goal}");
+        assert!(plan.milestones.is_empty() && plan.milestone_note.is_none());
+    }
+    let plain = Plan::new("Add CSV export", &Project::default());
+    assert!(plain.milestones.is_empty() && plain.milestone_note.is_none());
+}
+
+#[test]
+fn milestones_resume_at_the_first_unmet_and_gate_verification() -> Result<()> {
+    let project: Project = serde_json::from_value(json!({"Cargo.toml":["",false]}))?;
+    let goal = "Edit: split it\nMilestone: a check: true\nMilestone: b after a check: true\nMilestone: c check: true";
+    let mut plan = Plan::new(goal, &project);
+    assert_eq!(plan.mode, Mode::Edit);
+    plan.invalidate(&project);
+    assert_eq!(
+        plan.phase,
+        Phase::Milestone,
+        "an edit with milestones is checked"
+    );
+    let list = |p: &Plan| milestones::due(&p.milestones, "one");
+    // b waits for a; a failing a is not rerun on the same snapshot, but c,
+    // which depends on nothing, is still due.
+    assert_eq!(list(&plan), Some(0));
+    plan.milestones[0].last = Some(evidence("one", Outcome::Failed));
+    assert_eq!(list(&plan), Some(2));
+    plan.milestones[2].last = Some(evidence("one", Outcome::Passed));
+    assert_eq!(list(&plan), None);
+    assert_eq!(milestones::first_unmet(&plan.milestones, "one"), Some(0));
+    assert!(
+        plan.instructions(&project)
+            .contains("Dependent milestones:")
+    );
+
+    plan.suites = vec![Suite::Cargo];
+    let pass: Evidence = serde_json::from_value(json!({
+        "snapshot": "one", "check": Suite::Cargo.reason(), "outcome":"passed", "diagnostic":"",
+        "report": {"scope":Suite::Cargo, "exit_code":0, "duration_ms":1,"complete":true,
+            "truncated":false, "counts":{"passed":1,"failed":0,"skipped":0}}
+    }))?;
+    plan.checks = vec![pass];
+    assert_eq!(plan.status("one"), "failed");
+    plan.milestones[0].last = Some(evidence("one", Outcome::Dependency));
+    assert_eq!(plan.status("one"), "partial");
+    assert!(!plan.verified_for_publication(&project, "one"));
+    plan.milestones[0].last = Some(evidence("one", Outcome::Passed));
+    assert_eq!(list(&plan), Some(1));
+    plan.milestones[1].last = Some(evidence("one", Outcome::Passed));
+    assert_eq!(plan.status("one"), "passed");
+    assert!(plan.verified_for_publication(&project, "one"));
+
+    // A save keeps attempts and evidence; a new snapshot makes all of it stale
+    // and work resumes at the first milestone again.
+    plan.milestones[1].attempts = 2;
+    let restored: Plan = serde_json::from_slice(&serde_json::to_vec(&plan)?)?;
+    assert_eq!(restored.milestones[1].attempts, 2);
+    assert_eq!(milestones::met(&restored.milestones, "one"), 3);
+    assert_eq!(
+        milestones::first_unmet(&restored.milestones, "two"),
+        Some(0)
+    );
+    assert_eq!(milestones::due(&restored.milestones, "two"), Some(0));
+    assert_eq!(restored.status("two"), "stale");
+    Ok(())
+}
+
+#[test]
+fn direct_tasks_keep_the_checkpoint_and_instruction_shape() -> Result<()> {
+    let project = Project::default();
+    let plan = Plan::new("Add CSV export", &project);
+    let saved = serde_json::to_value(&plan)?;
+    assert!(saved.get("milestones").is_none() && saved.get("milestone_note").is_none());
+    let mut old = saved.clone();
+    old.as_object_mut()
+        .context("plan object")?
+        .remove("preserved");
+    let restored: Plan = serde_json::from_value(old)?;
+    assert!(restored.milestones.is_empty());
+    assert_eq!(restored.instructions(&project), plan.instructions(&project));
+    assert!(!plan.instructions(&project).contains("Dependent milestones"));
+    let mut edit = Plan::new("Edit: rename", &project);
+    edit.invalidate(&project);
+    assert_eq!(edit.phase, Phase::Verify);
+    Ok(())
+}
+
+#[test]
+fn documented_milestone_limits_match_enforcement() {
+    let docs = include_str!("../../../docs/cli.md");
+    assert!(docs.contains(&format!(
+        "Up to {} milestones are read. Names have 1 to {} bytes",
+        milestones::MAX,
+        milestones::NAME_BYTES
+    )));
+    assert!(docs.contains("MILESTONE ignored: REASON; direct path"));
+}

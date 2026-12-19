@@ -286,7 +286,7 @@ impl Session {
             let mut workflow = self
                 .plan
                 .as_ref()
-                .map(workflow::Plan::instructions)
+                .map(|plan| plan.instructions(&self.project))
                 .unwrap_or_default();
             workflow.push_str(self.mode.directive());
             let budget = limits.budget(self.agent.budget);

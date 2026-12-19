@@ -13,9 +13,11 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod milestones;
 mod regressions;
 mod results;
 mod routing;
+use milestones::Milestone;
 use routing::Access;
 
 pub(super) const MAX_REPAIRS: u8 = 2;
@@ -92,6 +94,12 @@ pub(super) struct Plan {
     repair_started: Option<u64>,
     attempted: Vec<String>,
     stop: Option<String>,
+    // Absent unless the task wrote dependent `Milestone:` lines, so direct
+    // tasks keep the earlier checkpoint shape.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    milestones: Vec<Milestone>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    milestone_note: Option<String>,
 }
 
 fn now() -> u64 {
@@ -110,6 +118,14 @@ impl Plan {
             Access::Disposable => Phase::Verify,
             Access::Workspace => Phase::Work,
         };
+        let (milestones, milestone_note) = if mode.access() == Access::Workspace {
+            match milestones::parse(goal) {
+                Ok(list) => (list, None),
+                Err(reason) => (Vec::new(), Some(progress::snippet(&reason, 160))),
+            }
+        } else {
+            (Vec::new(), None)
+        };
         Self {
             goal: goal.into(),
             mode,
@@ -126,10 +142,36 @@ impl Plan {
             repair_started: None,
             attempted: Vec::new(),
             stop: None,
+            milestones,
+            milestone_note,
         }
     }
 
-    pub(super) fn instructions(&self) -> String {
+    fn report_next(&self, hash: &str) {
+        if let Some(i) = milestones::first_unmet(&self.milestones, hash) {
+            progress::routine(format_args!(
+                "MILESTONE next {} ({}/{} met)",
+                self.milestones[i].label(i),
+                milestones::met(&self.milestones, hash),
+                self.milestones.len()
+            ));
+        }
+    }
+
+    fn milestones_met(&self, hash: &str) -> bool {
+        milestones::first_unmet(&self.milestones, hash).is_none()
+    }
+
+    // The first unmet milestone's evidence on this snapshot, if it has run.
+    fn milestone_failure(&self, hash: &str) -> Option<&Evidence> {
+        let i = milestones::first_unmet(&self.milestones, hash)?;
+        self.milestones[i]
+            .last
+            .as_ref()
+            .filter(|e| e.snapshot == hash)
+    }
+
+    pub(super) fn instructions(&self, project: &Project) -> String {
         let mut text = format!(
             "\nWorkflow: {}. {} Phase: {:?}. Milestone: {}.",
             self.mode.name(),
@@ -139,6 +181,24 @@ impl Plan {
         );
         if let Some(result) = &self.preserved {
             text.push_str(&format!(" Preserved regressions: {}.", result.summary()));
+        }
+        // Counts and an index only: the names are the user's own task text.
+        // Digest only when there are milestones, so direct tasks pay nothing.
+        if !self.milestones.is_empty()
+            && let Ok(hash) = verify::digest(project)
+        {
+            let met = milestones::met(&self.milestones, &hash);
+            match milestones::first_unmet(&self.milestones, &hash) {
+                Some(i) => text.push_str(&format!(
+                    " Dependent milestones: {met}/{} met; work on Milestone line {} next.",
+                    self.milestones.len(),
+                    i + 1
+                )),
+                None => text.push_str(&format!(
+                    " Dependent milestones: {met}/{} met.",
+                    self.milestones.len()
+                )),
+            }
         }
         for (stage, checks) in [("Baseline", &self.baseline), ("Current", &self.checks)] {
             for check in checks {
@@ -186,7 +246,7 @@ impl Plan {
         self.milestone = self.milestone.saturating_add(1);
         // Run a newly written regression before the next model turn can fix
         // the bug. Keep the final evidence only while this snapshot is current.
-        self.phase = if self.mode.needs_milestones() {
+        self.phase = if self.mode.needs_milestones() || !self.milestones.is_empty() {
             Phase::Milestone
         } else {
             Phase::Verify
@@ -215,6 +275,7 @@ impl Plan {
         let selected = verify::select(project);
         self.allows_edits()
             && self.status(hash) == "passed"
+            && self.milestones_met(hash)
             && !selected.is_empty()
             && selected.len() == self.suites.len()
             && self.checks.len() == selected.len()
@@ -274,7 +335,11 @@ impl Plan {
             return "unavailable";
         }
         if passed == self.suites.len() && self.checks.len() == passed {
-            "passed"
+            match self.milestone_failure(hash) {
+                _ if self.milestones_met(hash) => "passed",
+                Some(e) if e.outcome.repairable() => "failed",
+                _ => "partial",
+            }
         } else if passed > 0 {
             "partial"
         } else {
@@ -305,6 +370,7 @@ impl Plan {
             eprintln!("{}", progress::snippet(line, 240));
         }
         eprintln!("{}", self.mode.steps());
+        self.show_milestones(project)?;
         if let Some(reason) = self.pause.as_ref() {
             eprintln!("Last pause: {}", progress::snippet(reason, 120));
         }
@@ -335,6 +401,46 @@ impl Plan {
     }
 }
 
+impl Plan {
+    fn show_milestones(&self, project: &Project) -> Result<()> {
+        if let Some(note) = &self.milestone_note {
+            eprintln!("Milestones ignored ({note}); direct path.");
+        }
+        if self.milestones.is_empty() {
+            return Ok(());
+        }
+        let hash = verify::digest(project)?;
+        let next = milestones::first_unmet(&self.milestones, &hash);
+        eprintln!(
+            "Milestones: {}/{} met on this snapshot",
+            milestones::met(&self.milestones, &hash),
+            self.milestones.len()
+        );
+        for (i, m) in self.milestones.iter().enumerate() {
+            let state = match &m.last {
+                _ if m.met(&hash) => "met".to_owned(),
+                Some(e) if e.snapshot == hash => e.outcome.label().to_owned(),
+                Some(_) => "stale (snapshot changed)".to_owned(),
+                None => "not run".to_owned(),
+            };
+            let after = if m.after.is_empty() {
+                String::new()
+            } else {
+                format!(" after {}", m.after.join(", "))
+            };
+            eprintln!(
+                "[{}] {}{after} | {state} | attempts {}{}",
+                if m.met(&hash) { "x" } else { " " },
+                m.label(i),
+                m.attempts,
+                if next == Some(i) { " | next" } else { "" }
+            );
+            eprintln!("    check: {}", progress::snippet(&m.check, 160));
+        }
+        Ok(())
+    }
+}
+
 impl Session {
     fn baseline(&self) -> Option<&Project> {
         self.workspace
@@ -356,6 +462,8 @@ impl Session {
             if self.mode.read_only() {
                 plan.mode = Mode::Inspect;
                 plan.phase = Phase::Inspect;
+                plan.milestones.clear();
+                plan.milestone_note = None;
             }
             if before.is_none_or(|p| self.project.changes_since(p) != Default::default()) {
                 plan.invalidate(&self.project);
@@ -388,6 +496,13 @@ impl Session {
         }
         if let Some(pause) = &plan.pause {
             eprintln!("Resuming after {}", progress::snippet(pause, 96));
+        }
+        if let Some(note) = &plan.milestone_note {
+            eprintln!("MILESTONE ignored: {note}; direct path");
+        }
+        // After a change the saved results are stale; the recheck reports.
+        if plan.phase != Phase::Milestone {
+            plan.report_next(&verify::digest(&self.project)?);
         }
         if plan.phase == Phase::Baseline {
             progress::routine(format_args!("BASELINE Checking starting project"));
@@ -442,7 +557,37 @@ impl Session {
                 false,
             )
             .await?;
+            self.check_dependent(shell, limits).await?;
             self.save(dir)?;
+        }
+        Ok(())
+    }
+
+    // Run each milestone check whose prerequisites are met on this snapshot
+    // and that has not run on it yet. Attempts are records only; repair
+    // rounds and their budgets stay global.
+    async fn check_dependent(&mut self, shell: &mut Shell, limits: &Limits) -> Result<()> {
+        let hash = verify::digest(&self.project)?;
+        while let Some(plan) = &mut self.plan
+            && let Some(i) = milestones::due(&plan.milestones, &hash)
+        {
+            let label = plan.milestones[i].label(i);
+            let check = plan.milestones[i].check.clone();
+            let evidence = verify::run(
+                shell,
+                &self.project,
+                limits.command_seconds,
+                None,
+                (&check, &label),
+                &[],
+            )
+            .await?;
+            let milestone = &mut plan.milestones[i];
+            milestone.attempts = milestone.attempts.saturating_add(1);
+            milestone.last = Some(evidence);
+        }
+        if let Some(plan) = &self.plan {
+            plan.report_next(&hash);
         }
         Ok(())
     }
@@ -523,31 +668,39 @@ impl Session {
         limits: &Limits,
         text: String,
     ) -> Result<Option<String>> {
-        let Some(plan) = &mut self.plan else {
+        let Some(plan) = &self.plan else {
             return Ok(Some(text));
         };
-        if plan.mode == Mode::Inspect || (plan.mode == Mode::Edit && plan.milestone == 0) {
+        // Declared milestones are checked even when the edit task changed nothing.
+        if plan.mode == Mode::Inspect
+            || (plan.mode == Mode::Edit && plan.milestone == 0 && plan.milestones.is_empty())
+        {
             progress::routine(format_args!("VERIFY   not run (no project edit)"));
             return Ok(Some(text));
         }
+        self.check_dependent(shell, limits).await?;
+        let hash = verify::digest(&self.project)?;
+        let plan = self.plan.as_mut().context("missing plan")?;
         if plan.suites.is_empty() {
             eprintln!("VERIFY   skipped (no supported suite; use /verify COMMAND)");
             let verify_only = plan.mode == Mode::Verify;
-            self.check_preserved(
-                shell,
-                limits.command_seconds,
-                &verify::digest(&self.project)?,
-                false,
-            )
-            .await?;
-            if verify_only {
-                return Ok(Some(
-                    "Not verified: no supported suite; use /verify COMMAND.".into(),
-                ));
+            self.check_preserved(shell, limits.command_seconds, &hash, false)
+                .await?;
+            // An unmet milestone still goes through repair below.
+            if self
+                .plan
+                .as_ref()
+                .is_some_and(|plan| plan.milestones_met(&hash))
+            {
+                if verify_only {
+                    return Ok(Some(
+                        "Not verified: no supported suite; use /verify COMMAND.".into(),
+                    ));
+                }
+                return Ok(Some(text));
             }
-            return Ok(Some(text));
         }
-        let hash = verify::digest(&self.project)?;
+        let plan = self.plan.as_mut().context("missing plan")?;
         // A restored checkpoint may have incomplete or duplicate evidence.
         if plan.checks.iter().any(|e| e.snapshot != hash)
             || plan.checks.len() != plan.suites.len()
@@ -592,6 +745,13 @@ impl Session {
             .map(|e| ("preserved regression ", e))
             .into_iter()
             .chain(ordinary.map(|e| ("", e)))
+            .chain(
+                // Field borrow: repair bookkeeping below updates other fields.
+                milestones::first_unmet(&plan.milestones, &hash)
+                    .and_then(|i| plan.milestones[i].last.as_ref())
+                    .filter(|e| e.snapshot == hash)
+                    .map(|e| ("", e)),
+            )
             .min_by_key(|(_, e)| {
                 (
                     !matches!(e.outcome, Outcome::Dependency | Outcome::Environment),
@@ -695,7 +855,7 @@ impl Session {
                 &self.project,
                 limits.command_seconds,
                 None,
-                command,
+                (command, "user command"),
                 &[],
             )
             .await?;
