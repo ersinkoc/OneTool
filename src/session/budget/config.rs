@@ -117,3 +117,49 @@ impl Sources {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::{activity, budget::Caps};
+    use std::fs;
+
+    #[test]
+    fn project_config_resumes_only_from_the_bound_directory() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let account = tmp.path().join("account");
+        let [bound, other] = ["bound", "other"].map(|name| tmp.path().join(name));
+        for dir in [&account, &bound, &other] {
+            fs::create_dir(dir)?;
+        }
+        fs::write(other.join(".onetool.json"), r#"{"version":1,"turns":3}"#)?;
+        let mut saved = Session::new("demo".into(), None, ["Edit".into()].into())?;
+        saved.workspace = Some(Workspace::bind(&bound, &account)?);
+        let mut limits = Limits {
+            memory: false,
+            agents_md: false,
+            turns: None,
+            caps: Caps::default(),
+            tool_details: activity::Details::Off,
+            command_seconds: 30,
+            context_kib: None,
+        };
+        let sources = Sources {
+            project_config: true,
+            no_config: false,
+        };
+        let error = sources
+            .apply(&mut limits, &account, &other, Some(&saved))
+            .expect_err("another directory's .onetool.json must not apply");
+        assert!(
+            error
+                .to_string()
+                .contains("resume from the original project directory"),
+            "{error:#}"
+        );
+        assert_eq!(limits.turns, None);
+        sources.apply(&mut limits, &account, &other, None)?;
+        assert_eq!(limits.turns, Some(3));
+        Ok(())
+    }
+}

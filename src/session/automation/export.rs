@@ -130,3 +130,45 @@ fn markdown(result: &Value, out: &mut impl Write) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn render(result: &Value) -> Result<String> {
+        let mut out = Vec::new();
+        markdown(result, &mut out)?;
+        Ok(String::from_utf8(out)?)
+    }
+
+    #[test]
+    fn markdown_marks_missing_evidence_unavailable() -> Result<()> {
+        let mut result = json!({
+            "session": "demo", "task": 1, "version": 1, "snapshot": "s1",
+            "verification": "unavailable", "publication": "held",
+            "changes": null, "usage": null, "checks": null, "answer": "Done",
+        });
+        let text = render(&result)?;
+        for line in [
+            "- Sandbox changes: unavailable",
+            "- Usage: unavailable",
+            "## Required checks\n\nUnavailable.",
+        ] {
+            assert!(text.contains(line), "{line:?} in {text}");
+        }
+        assert!(!text.contains("Preserved regressions"));
+        result["checks"] = json!([]);
+        assert!(render(&result)?.contains("No suites selected."));
+        result["checks"] = json!([{"outcome": "passed"}]);
+        assert!(
+            render(&result).is_err(),
+            "a check without a suite is refused"
+        );
+        if let Some(fields) = result.as_object_mut() {
+            fields.remove("snapshot");
+        }
+        assert!(render(&result).is_err(), "a missing field is refused");
+        Ok(())
+    }
+}

@@ -6,6 +6,8 @@ This report replaces the earlier audit of `3cb0612`. Its findings were re-derive
 
 Labels: **[V]** Verified (tool run, registry/API check or file read) · **[I]** Inferred (judgement from reading code).
 
+> **Dispositions, 2026-12-19:** sections 1–8 below are unchanged and describe `7a4bd48`. [Section 9](#9-dispositions-2026-12-19) records the current state of each finding and recommendation at `f9371c3`. It does not rescore the report.
+
 ---
 
 ## 1. Executive Summary
@@ -227,3 +229,55 @@ checkout v7.0.1 · setup-node v7.2.0 · configure-pages v6.0.0 · upload-pages-a
 - **Not run or unavailable:** `cargo-outdated`, `cargo-audit` and `cargo-deny` (not installed; substituted by registry and OSV queries); the macOS and Linux-only (`#[cfg(unix)]`) tests; the native installer tests; any performance profiling; the PowerShell test scripts under `tests/*.ps1`.
 - **Unverified:** the OAuth revoke endpoint and JWKS URL (absent from the fetched docs); actual Windows ACLs on the account directory; whether the 0%-coverage files are truly untested or only unmeasured.
 - **Confidence:** **Medium-High.** Currency, test and security-control findings are tool- or registry-verified. Architecture and readability scores rest on sampled reading of about 18% of production code.
+
+---
+
+## 9. Dispositions, 2026-12-19
+
+Checked against `f9371c3` on Windows 11 with Rust 1.100.1, by reading files and running the commands named below. Dispositions: **Resolved** (the recommendation is done in source), **Partly resolved**, **Open** (with the card that owns it), **Kept** (a deliberate decision), and **Superseded** (the finding no longer describes the tree). The sections above keep their original text.
+
+### Top 10 issues
+
+| # | Finding | Disposition | Evidence at `f9371c3` |
+|---|---|---|---|
+| 1 | Main-branch installers cannot install their pinned release | **Resolved** (`c53c626`, then the v0.1.0 release) | `install.sh:4` and `install.ps1:33` pin `0.1.0`. On 2026-12-19, `gh api repos/ersinkoc/OneTool/attestations/sha256:7f41db33…` returned one attestation for the v0.1.0 `onetool-linux-x86_64` digest. That shows the record exists, not a full `gh attestation verify`, and the other assets were not queried. Download mode still verifies (`install.sh:68-71`, `install.ps1:108-115`). On failure it points older, unattested releases to their tag-pinned installer from the README. |
+| 2 | Rust toolchain pinned to an EOL release | **Resolved** (`c53c626`) | `rust-toolchain.toml:2` is `1.100.1`. CI and release run a bare `rustup toolchain install` (`.github/workflows/ci.yml:29`, `release.yml:48`) and read the file, so the version is no longer repeated. |
+| 3 | Long orchestration functions | **Open**, in scope for [OT-Qual-03](docs/kanban.md#ot-qual-03) | Lengths measured by brace matching, from the `fn` line to the closing brace: `run_session` 213 lines (`src/session.rs:631`, was 233); `Session::task` 125 (`src/session.rs:243`, was 167); `fit_history` 147 (`src/session/compact.rs:76`, unchanged); `verify_answer` 149 (`src/session/workflow.rs:664`, was 134, grown by milestone checks). |
+| 4 | Limits duplicated as magic literals | **Partly resolved** (`c53c626`) | [`src/limits.rs`](src/limits.rs) names the documented prompt, command, project and source limits. `documented_limits_match_enforcement` checks those values against the README, `docs/cli.md`, the `--source` and prompt help text in `src/main.rs`, and the snapshot script. `tool_schema_quotes_the_command_limit` checks the Bash tool description. The `16384` written in `src/main.rs:77` and `src/agent.rs:166` is therefore tested text. **Remaining:** internal caps still written inline, none tested against documentation. They include the 32 MiB checkpoint reads (`src/session.rs:120,168,172`, `src/session/automation/export.rs:22`, publication journal and restore); the 1 MiB sidecar and token reads (`src/session.rs:50-52`, `src/auth.rs:133`, `src/auth/storage.rs:96,175`, `src/session/publication/journal.rs:57,130`, `src/session/publication/restore.rs:111`, `src/project/sync.rs:455`); the `apply_patch` text limits (`src/tools.rs:47`, 8192 and 16384 bytes); and bare `4096` at `src/session/compact.rs:83` and `src/session/memory.rs:288`. Other `4096` sites are named constants. |
+| 5 | Model-catalog failure swallowed | **Resolved** (`c53c626`) | `src/api.rs:117-123` warns "model catalog unavailable … using default context limits" when a model is named; without one, the error propagates (`src/api.rs:128`). |
+| 6 | Silent and plaintext keychain fallbacks | **Partly resolved** (`c53c626`) | `migrate` and `save` share `new_protection` (`src/auth/storage.rs:122-141`), which warns once when the keychain is unavailable. A failed read-back removes the orphaned key (`src/auth/storage.rs:65-66`). **Open:** the plaintext fallback has no opt-in flag, and the account directory is hardened only on Unix (`src/auth.rs:162-166`); Windows keeps inherited ACLs. No card owns this yet. |
+| 7 | Unmaintained transitive crates via `keyring` | **Resolved as a gate**; the crates themselves are not re-checked | `deny.toml` exists, and the CI job `deny` runs `cargo deny --locked check` (`.github/workflows/ci.yml:53-64`), so a new advisory fails the build. This disposition did not re-check whether the zbus 5 crates are still in `Cargo.lock`. |
+| 8 | No advisory or licence gate in CI | **Resolved** (`c53c626`) | Same `deny` job; the `checks` job depends on it (`.github/workflows/ci.yml:67`). |
+| 9 | Substring keyword routing | **Resolved** (`c53c626`) | `src/session/workflow/routing.rs` tokenizes the prompt (`:33`). English phrases match whole words. Turkish negation stems match at the start of a word with any suffix (`:92-94`, reason in `:42-44`), except affirmative continuations (`affirmative`, `:105-110`). Of the audit's two over-matches, "değiştirmek" is a routing test case (`:262`). "dokunmatik" falls under the `ti` exclusion but has no test. |
+| 10 | Coverage gaps in session entry paths | **Resolved** (`c53c626`) | The gap was real. At `7a4bd48`, a re-entered CLI child ended with `process::exit`, which on Windows skips the profiler's exit hook, so code run only by acceptance children reported 0%. `c53c626` added `flush_coverage` (`src/acceptance.rs:113`), which writes the child's profile first. Today the four files measure 92–99% line coverage; see [Coverage](#coverage-2026-12-19). |
+
+### Traces and other recommendations
+
+| Item | Disposition | Evidence at `f9371c3` |
+|---|---|---|
+| Trace #4, duplicated subprocess builders | **Open**, low priority | Four builders remain: `invoke` (`src/acceptance.rs:126`), `src/acceptance/turns.rs:18`, `src/acceptance/workflow/exits.rs:264` (extra `DOCKER_*` variables) and `src/acceptance/workflow/automation/unattended.rs:12`. The last one differs deliberately: it keeps stdin open (comment at `:3`). |
+| Trace #5, default policy in three places · the `startup.rs` default decision | **Kept** (behavior) and **Open** (single source of truth; a candidate for [OT-Qual-03](docs/kanban.md#ot-qual-03)) | New synchronized sessions still default to `edit` with `ask` (`src/session/startup.rs:66-74`). The [defaults table](docs/compatibility.md#defaults-modes-and-exit-codes) documents that and `documented_defaults_modes_and_exit_codes_match_startup` pins it. The three sources remain: `WorkingMode` `#[default] Auto` (`src/session/mode.rs:9-10`), `Policy` `#[default] Always` (`src/session/publication.rs:13-14`) with the literals in `Session::new` (`src/session.rs:142-143`), and `startup::validate`. `state.version = 3` is still a bare literal (`src/session.rs:740`). |
+| Trace #10, silent error swallowing | **Resolved** for `api.rs` and `migrate` (Issues #5, #6); **Kept** for `website/app/sculpture.tsx:30`, a commented fallback to the static illustration | — |
+| Trace #12, doc–code mismatch | **Resolved** with Issue #1 | — |
+| Trace #14, hardcoded values | **Partly resolved** with Issue #4 | The bilingual keyword lists remain, by design (Issue #9). |
+| Action plan 8: TypeScript 7 and three 0.187; github-setup Python floor | **Open**, no card | `website/package-lock.json` still locks next 16.5.1, three 0.180.0 and TypeScript 5.9.3; the registries were not re-queried. `github-setup/README.md:3` still says Python 3.9+. |
+| Action plan 12: library crate | **Open**, no card | Still one binary crate; there is no `src/lib.rs`. |
+| Currency table (section 3) | **Not re-checked** | Registries, OSV and `npm audit` were not queried again. |
+
+### Coverage, 2026-12-19
+
+Measured with `sh tests/coverage.sh` (cargo-llvm-cov 0.9.1) twice at `f9371c3`, before the new tests below existed. Both runs passed all 272 + 1 + 2 tests. The script still exits 1 because `--fail-uncovered-lines 0` is a target ([CONTRIBUTING](CONTRIBUTING.md#rust-line-coverage)), not a defect.
+
+- **The raw `TOTAL` of 42.76% is not a measurement.** Besides 77 files under `D:\` with real counts, the report listed 100 files under a lower-case `d:\`, all at 0%. Those rows came from `target/llvm-cov-target/debug/deps/onetool-d6a86cb9a2536ce7.exe`, a test binary built at 13:56 on 2026-12-16 with a lower-case drive path. That is between the audited commit and `c53c626`, so it is probably the audit's own build, left behind. With that file moved aside, `cargo llvm-cov report --summary-only` drops every `d:\` row. It reports 95.77% of 16,211 lines, test code included, from the same profiles. `cargo llvm-cov clean --workspace` did not remove the stale binary. Its 0% line counts for `startup.rs` (83), `memory.rs` (200), `budget/config.rs` (68) and `automation/export.rs` (93) equal the audit's, as expected for a build of that source. They do not explain the audit's gap; Issue 10 does.
+- **Production files: 93.6%** of lines (52 files, 10,311 lines, 665 missed). Separate test files are excluded; inline `#[cfg(test)]` modules inside production files are counted. Lowest: `src/auth.rs` 53.4% (sign-in and keychain paths; [I] the suite replaces them with test seams), `src/main.rs` 78.4%, `src/auth/storage.rs` 85.1%, `src/session/repl/storage.rs` 86.2%, `src/doctor.rs` 87.8%.
+- **The four named files:** `startup.rs` 96.5%, `memory.rs` 94.7%, `budget/config.rs` 98.6%, `automation/export.rs` 92.4%; also `repl.rs` 94.2%. The missed lines were refusal branches. New in-process tests cover the practical ones, and a focused coverage run of those tests marks each line as executed:
+  - `startup_refusals_leave_checkpoints_unchanged` ([`src/session/startup/tests.rs`](src/session/startup/tests.rs)) covers `startup.rs:32`, `:36` and `:106`: an existing session name, exporting without a prompt, and a held checkpoint given both a prompt and a policy change. The checkpoint bytes stay unchanged.
+  - `project_config_resumes_only_from_the_bound_directory` ([`src/session/budget/config.rs`](src/session/budget/config.rs)) covers `config.rs:107`. Another directory's `.onetool.json` is refused on resume and applies to a new session.
+  - `markdown_marks_missing_evidence_unavailable` ([`src/session/automation/export.rs`](src/session/automation/export.rs)) covers `export.rs:71` and `:99`: unavailable changes, usage and checks, an empty check list, and refused malformed results.
+  - `memory_refusals_and_unbound_sessions_send_nothing` ([`src/session/memory.rs`](src/session/memory.rs)) covers `memory.rs:69`, `:146-147`, `:156` and `:273`: help, unbound or unfinished sessions, an unreadable store, and recall without a binding.
+- **Still unexercised, and why:**
+  - `export.rs:61`, `:77`, `:90`, `:95` and `:114` are `writeln!` error returns; the only writers are stdout and files.
+  - `memory.rs:102` is the 64 KiB store cap, which the 32-entry and 512-byte note limits keep out of reach.
+  - `memory.rs:247` is a defensive branch after the argument check.
+  - `memory.rs:161`, the project-directory check, and `:223` and `:225`, which select the `cargo` and `tests-dir` suites, need the process working directory inside a synchronized project. In-process tests share one working directory, so these belong in the acceptance tests. [`src/acceptance/workflow/memory.rs`](src/acceptance/workflow/memory.rs) covers only the `unittest` suite (`:224`).
+  - The 22 `repl.rs` lines were not examined.

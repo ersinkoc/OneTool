@@ -248,6 +248,49 @@ async fn documented_defaults_modes_and_exit_codes_match_startup() -> Result<()> 
     Ok(())
 }
 
+#[tokio::test]
+async fn startup_refusals_leave_checkpoints_unchanged() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = saved("v3 `edit` `ask` held", tmp.path())?;
+    let bytes = fs::read(dir.join("state.json"))?;
+    let refused = |result: Result<Opening>, reason: &str| match result {
+        Err(error) => assert!(error.to_string().contains(reason), "{error:#}"),
+        Ok(_) => panic!("expected refusal: {reason}"),
+    };
+    refused(
+        open(&dir, "demo", false, None, false, None),
+        "session exists; use --resume demo",
+    );
+    let fresh = tmp.path().join("account/session-other");
+    refused(
+        open(&fresh, "other", false, None, true, Some(tmp.path())),
+        "start with a prompt or --file before exporting",
+    );
+    assert!(!fresh.try_exists()?);
+    let Opening::Resume(mut session) = open(&dir, "demo", true, None, false, None)? else {
+        anyhow::bail!("expected a resumed checkpoint")
+    };
+    let error = session
+        .resume_work(
+            ["Add tests".into()].into(),
+            Some(Policy::Never),
+            &dir,
+            &tmp.path().join("project"),
+            &tmp.path().join("account"),
+            false,
+        )
+        .await
+        .expect_err("a held checkpoint cannot take a new prompt with a policy change");
+    assert!(
+        error
+            .to_string()
+            .contains("resume without a new prompt before changing publication policy"),
+        "{error:#}"
+    );
+    assert_eq!(fs::read(dir.join("state.json"))?, bytes);
+    Ok(())
+}
+
 #[test]
 fn reopen_keeps_saved_mode_and_rejects_conflicting_overrides() -> Result<()> {
     use WorkingMode::{Auto, Edit};

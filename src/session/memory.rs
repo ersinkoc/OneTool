@@ -305,3 +305,54 @@ pub(super) fn recall(s: &Session, dir: &Path, request: &mut Value, budget: usize
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn memory_refusals_and_unbound_sessions_send_nothing() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let account = tmp.path().join("account");
+        let project = tmp.path().join("project");
+        fs::create_dir(&account)?;
+        fs::create_dir(&project)?;
+        assert!(command(&account, "demo", None, "help")?.is_none());
+        let refused = |session: Option<&Session>, args: &str, reason: &str| {
+            let error = command(&account, "demo", session, args)
+                .err()
+                .unwrap_or_else(|| panic!("expected refusal for {args:?}"));
+            assert!(error.to_string().contains(reason), "{error:#}");
+        };
+        refused(
+            None,
+            "show",
+            "Submit a task in a synchronized session first.",
+        );
+        let mut s = Session::new("demo".into(), None, ["Edit".into()].into())?;
+        refused(Some(&s), "show", "requires a synchronized session");
+        s.workspace = Some(Workspace::bind(&project, &account)?);
+        refused(Some(&s), "show", "requires a completed four-tool task");
+
+        // Without a binding, recall leaves the request untouched.
+        let mut request = json!({"input": []});
+        let unbound = Session::new("demo".into(), None, ["Edit".into()].into())?;
+        recall(
+            &unbound,
+            &account.join("session-demo"),
+            &mut request,
+            1 << 20,
+        )?;
+        assert_eq!(request, json!({"input": []}));
+
+        let workspace = s.workspace.as_ref().context("bound")?;
+        let file = format!("{}.json", stem(workspace.root())?);
+        fs::write(account.join(&file), b"not json")?;
+        let error = Store::load(&account, &file, workspace.root())
+            .err()
+            .context("expected unreadable memory")?;
+        assert_eq!(error.to_string(), "unreadable project memory");
+        Ok(())
+    }
+}

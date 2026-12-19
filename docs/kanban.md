@@ -107,8 +107,25 @@ Windows x64, Rust 1.100.1: `cargo test --offline --locked -j 1 --bin onetool -- 
 
 **Produce dated, dispositioned quality audits.** Reconcile the previous [quality report](../QUALITY_REPORT.md) with the current tree: resolved items (Rust 1.100.1, `cargo deny`, `src/limits.rs`, bilingual routing, installer attestation guidance) are recorded, not re-claimed. Measure real coverage with `tests/coverage.sh`; attribute subprocess gaps before chasing them.
 
-- [ ] Every recommendation carries a disposition with dated evidence, including the `run_session`, `task`, `fit_history` and `verify_answer` findings and the `startup.rs` default decision. Superseded items stay discoverable.
-- [ ] Record unexercised startup, memory, budget/config and automation-export paths with in-process tests where practical. No percentage goal replaces the report's observable criteria.
+- [x] Every recommendation carries a disposition with dated evidence, including the `run_session`, `task`, `fit_history` and `verify_answer` findings and the `startup.rs` default decision. Superseded items stay discoverable.
+- [x] Record unexercised startup, memory, budget/config and automation-export paths with in-process tests where practical. No percentage goal replaces the report's observable criteria.
+
+**Done in source, 2026-12-19, based on `f9371c3`.** [Section 9 of the quality report](../QUALITY_REPORT.md#9-dispositions-2026-12-19) gives each issue, trace and remaining action-plan item a disposition with file evidence. Sections 1–8 are unchanged and not rescored.
+
+- **Resolved:** issues 1, 2, 5, 7, 8, 9 and 10.
+- **Partly resolved:** issue 4 (documented limits are named and tested; internal byte caps and the `apply_patch` limits are still inline) and issue 6 (no Windows ACL, no plaintext opt-in).
+- **Open, in scope for [OT-Qual-03](#ot-qual-03):** the four long functions, now 213, 125, 147 and 149 lines. The three-place default policy is a candidate for the same card. The `edit`/`ask` default itself is kept and pinned by the OT-Qual-02 test.
+- **Open, no card:** duplicated subprocess builders, the website upgrade spike, the github-setup Python floor and a library crate.
+- **Not re-checked:** the currency table.
+
+Issue 10 was a real gap: on Windows, acceptance child processes exited without writing coverage. `c53c626` fixed it with `flush_coverage`. Separately, today's `tests/coverage.sh` report listed 100 extra files at 0%. They came from a leftover 2026-12-16 instrumented test binary in `target/llvm-cov-target`, which `cargo llvm-cov clean --workspace` does not remove. Without it, production files measure 93.6% line coverage and the four files 92–99%. Four in-process tests cover the remaining practical refusal branches, and a focused coverage run confirms each named line:
+
+- `startup_refusals_leave_checkpoints_unchanged`
+- `project_config_resumes_only_from_the_bound_directory`
+- `markdown_marks_missing_evidence_unavailable`
+- `memory_refusals_and_unbound_sessions_send_nothing`
+
+The report lists the lines still unexercised and why: `writeln!` error returns, a size cap other limits keep out of reach, and memory paths that need the process working directory inside a project. Windows / Rust 1.100.1 / cargo-llvm-cov 0.9.1: both coverage runs passed 272+1+2 tests; the script exits 1 only on its uncovered-line target. With the new tests: full serial suite 276+1+2 passed, formatting and Clippy with warnings denied clean.
 
 ### OT-Qual-02
 
