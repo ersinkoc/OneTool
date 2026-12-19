@@ -21,6 +21,55 @@ The supported automation interface is [v1 JSON and JSONL](cli.md#machine-output)
 
 The reader validates the [version and mode](../src/session/mode.rs) and reuses saved tool definitions. Unsupported versions are rejected, not converted. Do not edit the version or delete the checkpoint to force a resume. A supported version number alone does not guarantee that another build understands its tool arguments.
 
+## Defaults, modes and exit codes
+
+These tables show what a command chooses before any model call: the working mode, the publication policy, whether edits can reach this directory and whether the prompt stays open. A [startup test](../src/session/startup/tests.rs) runs every row through argument parsing and session startup. It compares the mode, policy, isolation, whether the prompt opens and each refusal's exit code with the code. The other two columns follow from those: the test restates the write-back for each policy, and the run-time exit 3 is covered by an [acceptance test](../src/acceptance/workflow/exits.rs). The [publish policies](cli.md#publish-policies) say when each policy syncs and the [exit codes](cli.md#exit-codes-and-non-interactive-sessions) what each code means.
+
+**New sessions**, run in the project directory. A row without a mode was refused with the exit code shown.
+
+| Command | Mode | Policy | Edits reach this directory | Afterwards | Exit |
+| --- | --- | --- | --- | --- | --- |
+| `onetool` | `edit` | `ask` | After approval | Opens the prompt | 0 |
+| `onetool 'Fix the tests'` | `edit` | `ask` | After approval | Exits | 0; declining or closing stdin holds the edits |
+| `onetool -i 'Fix the tests'` | `edit` | `ask` | After approval | Opens the prompt | 0 |
+| `onetool --non-interactive 'Fix the tests'` | `edit` | `ask` | After approval | Exits | 0, or 3 when edits wait for approval |
+| `onetool --jsonl 'Fix the tests'` | `edit` | `ask` | After approval | Exits | 0; edits stay held until a text-mode review |
+| `onetool --mode auto 'Fix the tests'` | `auto` | `always` | Automatically, guarded | Exits | 0 |
+| `onetool --publish verified 'Fix the tests'` | `auto` | `verified` | Only when verified | Exits | 0 |
+| `onetool --publish ask 'Fix the tests'` | `auto` | `ask` | After approval | Exits | 0 |
+| `onetool --publish never 'Fix the tests'` | `auto` | `never` | Held in the session | Exits | 0 |
+| `onetool --non-interactive --publish always 'Fix the tests'` | `auto` | `always` | Automatically, guarded | Exits | 0 |
+| `onetool --mode edit --publish never 'Fix the tests'` | `edit` | `never` | Held in the session | Exits | 0 |
+| `onetool --mode plan 'Plan the parser refactor'` | `plan` | `always` | No edits | Exits | 0 |
+| `onetool --isolated 'Build a word counter'` | `auto` | `always` | Never, isolated | Exits | 0 |
+| `onetool --isolated --mode edit 'Build a word counter'` | `edit` | `ask` | Never, isolated | Exits | 0 |
+| `onetool --mode edit --publish always 'Fix the tests'` | — | — | — | — | 1: `edit` allows only `ask` or `never` |
+| `onetool --isolated --publish ask 'Build a word counter'` | — | — | — | — | 2: `--publish` needs a synchronized session |
+| `onetool --json -i 'Fix the tests'` | — | — | — | — | 2: machine output never opens the prompt |
+| `onetool --non-interactive -i 'Fix the tests'` | — | — | — | — | 2 |
+| `onetool --jsonl` | — | — | — | — | 1: no pending task |
+
+**Resumed sessions.** The saved state names the checkpoint version, mode and policy, and whether edits are held from an earlier task. No task is pending unless the command adds one. A session keeps its mode, isolation and policy unless `--publish` changes the policy.
+
+| Saved state | Command | Mode | Policy | Edits reach this directory | Afterwards | Exit |
+| --- | --- | --- | --- | --- | --- | --- |
+| v1 `auto` `always` | `onetool --resume demo 'Add tests'` | `auto` | `always` | Automatically, guarded | Exits | 0 |
+| v1 `auto` `always` isolated | `onetool --resume demo 'Add tests'` | `auto` | `always` | Never, isolated | Exits | 0 |
+| v2 `auto` `verified` | `onetool --resume demo --jsonl 'Add tests'` | `auto` | `verified` | Only when verified | Exits | 0 |
+| v3 `edit` `ask` | `onetool --resume demo` | `edit` | `ask` | After approval | Opens the prompt | 0 |
+| v3 `edit` `ask` | `onetool --resume demo --publish never 'Add tests'` | `edit` | `never` | Held in the session | Exits | 0 |
+| v3 `edit` `ask` held | `onetool --resume demo --publish ask` | `edit` | `ask` | After approval | Opens the prompt | 0; shows a fresh preview first |
+| v3 `edit` `ask` held | `onetool --resume demo --non-interactive --publish never` | `edit` | `never` | Held in the session | Exits | 0 |
+| v3 `edit` `ask` held | `onetool --resume demo --non-interactive` | — | — | — | — | 3 before any output |
+| v3 `edit` `ask` held | `onetool --resume demo --json --publish ask 'Add tests'` | — | — | — | — | 1: retry the approval in text mode |
+| v3 `edit` `ask` | `onetool --resume demo --mode auto` | — | — | — | — | 1: start a new session to change modes |
+| v3 `edit` `ask` | `onetool --resume demo --publish always` | — | — | — | — | 1: `edit` allows only `ask` or `never` |
+| v3 `edit` `ask` | `onetool --resume demo --jsonl` | — | — | — | — | 1: no pending task |
+| v3 `edit` `ask` | `onetool --resume demo --isolated` | — | — | — | — | 2: isolation is chosen at the start |
+| v1 `auto` `always` isolated | `onetool --resume demo --publish ask` | — | — | — | — | 1: `--publish` needs a synchronized session |
+
+A queue from `--file` behaves like a single task, except that `--json` refuses more than one due task (exit 1) and a stop with exit 3 keeps the remaining tasks saved. Without `-i`, a resumed queue runs to its end and exits.
+
 ## Roll back on a copy
 
 Stop all clients. Keep the upgraded sessions separately. Restore a **fresh copy** of the pre-upgrade sessions into the original, now vacant sessions location; never merge directories or overwrite the only backup. Use the original build to export a known delivered result and compare the session, task, answer and snapshot with the pre-upgrade result. If they differ, stop. Do not point the old build at newer checkpoints or an encrypted account record it cannot read.

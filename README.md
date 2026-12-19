@@ -73,7 +73,7 @@ Run `onetool doctor` from the project directory to check local login, Docker, th
 onetool --mode edit --name calc -i 'Add tests for the calculator and run them.'
 ```
 
-`--mode edit` asks before writing changes on both v0.0.11 and v0.1.0. Without an explicit mode or policy, new synchronized sessions sync automatically on v0.0.11 but ask first in v0.1.0. [Existing sessions keep their saved mode](docs/compatibility.md). `-i` keeps the prompt open after the task. After `/exit`, continue from the same directory:
+`--mode edit` asks before writing changes on both v0.0.11 and v0.1.0. Without an explicit mode or policy, new synchronized sessions sync automatically on v0.0.11 but ask first in v0.1.0. [Existing sessions keep their saved mode](docs/compatibility.md); [this table](docs/compatibility.md#defaults-modes-and-exit-codes) shows what each command combination selects and how it exits. `-i` keeps the prompt open after the task. After `/exit`, continue from the same directory:
 
 ```sh
 onetool --resume calc 'Test negative inputs too.'
