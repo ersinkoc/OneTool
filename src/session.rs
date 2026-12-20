@@ -279,22 +279,9 @@ impl Session {
             workflow.push_str(self.mode.directive());
             let budget = limits.budget(self.agent.budget);
             let response = progress::watch(&format!("{label} | model"), async {
-                let reserved = serde_json::to_vec(&workflow)?.len();
-                let mut request = self
-                    .request(dir, budget.saturating_sub(reserved), &mut respond)
+                let request = self
+                    .model_request(dir, limits, &workflow, budget, &mut respond)
                     .await?;
-                if !workflow.is_empty() {
-                    let base = request["instructions"]
-                        .as_str()
-                        .context("missing instructions")?;
-                    request["instructions"] = json!(format!("{base}{workflow}"));
-                }
-                if limits.memory {
-                    memory::recall(self, dir, &mut request, budget)?;
-                }
-                if limits.agents_md {
-                    guidance::attach(self, &mut request, budget)?;
-                }
                 limits.caps.check(self)?;
                 respond(&request).await
             })
@@ -352,6 +339,37 @@ impl Session {
                 "{label} loop: three identical cycles without new output or snapshot changes; resume to try another approach"
             );
         }
+    }
+
+    /// The next model request: history fitted to the budget left after the
+    /// workflow text, which then follows the instructions, then recalled
+    /// memory and AGENTS.md guidance within the whole budget. Compaction may
+    /// call `respond`; the request itself is not sent.
+    async fn model_request(
+        &mut self,
+        dir: &Path,
+        limits: &Limits,
+        workflow: &str,
+        budget: usize,
+        respond: impl AsyncFnMut(&Value) -> Result<api::Completion>,
+    ) -> Result<Value> {
+        let reserved = serde_json::to_vec(workflow)?.len();
+        let mut request = self
+            .request(dir, budget.saturating_sub(reserved), respond)
+            .await?;
+        if !workflow.is_empty() {
+            let base = request["instructions"]
+                .as_str()
+                .context("missing instructions")?;
+            request["instructions"] = json!(format!("{base}{workflow}"));
+        }
+        if limits.memory {
+            memory::recall(self, dir, &mut request, budget)?;
+        }
+        if limits.agents_md {
+            guidance::attach(self, &mut request, budget)?;
+        }
+        Ok(request)
     }
 
     /// Run one model-requested Bash call: rejected by a read-only plan, in a

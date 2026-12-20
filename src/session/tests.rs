@@ -349,6 +349,50 @@ async fn compaction_archives_before_saving_and_rolls_back_a_failed_save() -> Res
     Ok(())
 }
 
+#[tokio::test]
+async fn model_request_fits_history_to_the_budget_left_after_the_workflow() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let limits = Limits {
+        turns: None,
+        memory: false,
+        agents_md: false,
+        caps: Default::default(),
+        tool_details: super::activity::Details::Auto,
+        command_seconds: 30,
+        context_kib: None,
+    };
+    let fresh = || -> Result<Session> {
+        let mut session = Session::new("demo".into(), None, ["goal".into()].into())?;
+        session.agent.turns.push_back(vec![
+            json!({"role":"assistant","content":"x".repeat(50000)}),
+        ]);
+        session
+            .agent
+            .turns
+            .push_back(vec![json!({"role":"user","content":"next"})]);
+        Ok(session)
+    };
+    let size = serde_json::to_vec(&fresh()?.agent.assembled()?)?.len();
+    // History alone stays under the 4/5 compaction threshold of this budget.
+    let budget = size * 5 / 4 + 8;
+    let workflow = " Follow the plan.".repeat(8);
+    for (text, summaries) in [("", 0), (workflow.as_str(), 1)] {
+        let mut session = fresh()?;
+        let base = session.agent.base["instructions"].clone();
+        let mut calls = 0;
+        let request = session
+            .model_request(tmp.path(), &limits, text, budget, async |_| {
+                calls += 1;
+                Ok(answer("notes"))
+            })
+            .await?;
+        assert_eq!(calls, summaries, "{text:?}");
+        let expected = format!("{}{text}", base.as_str().context("instructions")?);
+        assert_eq!(request["instructions"], expected.as_str());
+    }
+    Ok(())
+}
+
 #[test]
 fn resume_from_the_prompt_refuses_another_policy_then_another_mode() -> Result<()> {
     use super::{Policy, WorkingMode};
