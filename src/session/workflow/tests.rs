@@ -462,3 +462,50 @@ fn documented_milestone_limits_match_enforcement() {
     )));
     assert!(docs.contains("MILESTONE ignored: REASON; direct path"));
 }
+
+#[test]
+fn unrepaired_answers_name_the_failure_and_the_next_step() {
+    let failed = |outcome| evidence("one", outcome);
+    for (outcome, source, prior, fresh, expected) in [
+        (
+            Outcome::Dependency,
+            "",
+            false,
+            true,
+            "Not verified: blocked: dependency (milestone). Run onetool doctor and supply missing offline inputs before retrying.",
+        ),
+        (
+            Outcome::Environment,
+            "",
+            false,
+            false,
+            "Not verified: blocked: environment (milestone). Run onetool doctor and supply missing offline inputs before retrying.",
+        ),
+        (
+            Outcome::Skipped,
+            "",
+            false,
+            false,
+            "Not verified: skipped (not verified) (milestone). Check test discovery or use /verify COMMAND.",
+        ),
+        (
+            Outcome::Assertion,
+            "preserved regression ",
+            true,
+            false,
+            "Not verified: pre-existing preserved regression failed: assertion (milestone). No new snapshot. Inspect /diff before retrying.",
+        ),
+        (
+            Outcome::Compilation,
+            "",
+            false,
+            true,
+            "Not verified: failed: compilation (milestone). Review /plan and /diff; use /verify to rerun.",
+        ),
+    ] {
+        assert_eq!(
+            not_verified(&failed(outcome), source, prior, fresh),
+            expected
+        );
+    }
+}

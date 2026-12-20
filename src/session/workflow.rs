@@ -795,20 +795,7 @@ impl Session {
             self.save(dir)?;
             return Ok(None);
         }
-        let reason = if prior { "pre-existing " } else { "" };
-        let next = match failed.outcome {
-            Outcome::Dependency | Outcome::Environment => {
-                "Run onetool doctor and supply missing offline inputs before retrying."
-            }
-            Outcome::Skipped => "Check test discovery or use /verify COMMAND.",
-            _ if !fresh => "No new snapshot. Inspect /diff before retrying.",
-            _ => "Review /plan and /diff; use /verify to rerun.",
-        };
-        Ok(Some(format!(
-            "Not verified: {reason}{source}{} ({}). {next}",
-            failed.outcome.label(),
-            failed.check
-        )))
+        Ok(Some(not_verified(failed, source, prior, fresh)))
     }
 
     pub(super) async fn manual_check(
@@ -869,6 +856,25 @@ impl Session {
         }
         self.save(dir)
     }
+}
+
+/// The answer for a failed or blocked check that will not be repaired now:
+/// what failed, whether it predates the task, and the next step.
+fn not_verified(failed: &Evidence, source: &str, prior: bool, fresh: bool) -> String {
+    let reason = if prior { "pre-existing " } else { "" };
+    let next = match failed.outcome {
+        Outcome::Dependency | Outcome::Environment => {
+            "Run onetool doctor and supply missing offline inputs before retrying."
+        }
+        Outcome::Skipped => "Check test discovery or use /verify COMMAND.",
+        _ if !fresh => "No new snapshot. Inspect /diff before retrying.",
+        _ => "Review /plan and /diff; use /verify to rerun.",
+    };
+    format!(
+        "Not verified: {reason}{source}{} ({}). {next}",
+        failed.outcome.label(),
+        failed.check
+    )
 }
 
 #[cfg(test)]
