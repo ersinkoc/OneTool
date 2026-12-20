@@ -127,22 +127,9 @@ impl Session {
                 .flatten()
                 .filter(|v| v["type"] != "reasoning"),
         );
-        let mut transcript = serde_json::to_string(&history)?;
+        let transcript = serde_json::to_string(&history)?;
         let model = self.agent.base["model"].as_str().context("missing model")?;
-        let mut summary_request = json!({"model":model,"stream":true,"store":false,"instructions":SUMMARY,"input":[{"role":"user","content":""}]});
-        // Bound the *serialized* summarizer request too, including nested JSON escapes.
-        loop {
-            summary_request["input"][0]["content"] = json!(transcript);
-            if serde_json::to_vec(&summary_request)?.len() <= budget {
-                break;
-            }
-            let middle = transcript.len() / 2;
-            let gap = transcript.len() / 8;
-            ensure!(gap > 32, "compaction request cannot fit");
-            let range = transcript.floor_char_boundary(middle - gap)
-                ..transcript.ceil_char_boundary(middle + gap);
-            transcript.replace_range(range, "...[omitted]...");
-        }
+        let summary_request = summary_request(model, transcript, budget)?;
         let response = respond(&summary_request)
             .await
             .context("compaction failed; checkpoint retained")?;
@@ -222,9 +209,47 @@ impl Session {
     }
 }
 
+/// The summarizer request for a serialized transcript. Bound the *serialized*
+/// request too, including nested JSON escapes, by cutting the middle.
+fn summary_request(model: &str, mut transcript: String, budget: usize) -> Result<Value> {
+    let mut request = json!({"model":model,"stream":true,"store":false,"instructions":SUMMARY,"input":[{"role":"user","content":""}]});
+    loop {
+        request["input"][0]["content"] = json!(transcript);
+        if serde_json::to_vec(&request)?.len() <= budget {
+            return Ok(request);
+        }
+        let middle = transcript.len() / 2;
+        let gap = transcript.len() / 8;
+        ensure!(gap > 32, "compaction request cannot fit");
+        let range = transcript.floor_char_boundary(middle - gap)
+            ..transcript.ceil_char_boundary(middle + gap);
+        transcript.replace_range(range, "...[omitted]...");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summary_request_cuts_the_middle_until_the_serialized_request_fits() -> Result<()> {
+        let content = |request: &Value| request["input"][0]["content"].as_str().map(String::from);
+        let short = summary_request("m", "kept".into(), 4096)?;
+        assert_eq!(content(&short).as_deref(), Some("kept"));
+        assert_eq!(short["instructions"], SUMMARY);
+
+        // Quotes double when escaped, so the raw length alone would not fit.
+        let transcript = format!("start{}end", "\"ü".repeat(2000));
+        let cut = summary_request("m", transcript, 4096)?;
+        assert!(serde_json::to_vec(&cut)?.len() <= 4096);
+        let text = content(&cut).context("missing content")?;
+        assert!(text.starts_with("start") && text.ends_with("end"));
+        assert!(text.contains("...[omitted]..."));
+
+        let error = summary_request("m", "x".repeat(4096), 64).unwrap_err();
+        assert_eq!(error.to_string(), "compaction request cannot fit");
+        Ok(())
+    }
 
     #[tokio::test]
     async fn manual_compact_cancellation_and_failed_save_preserve_history() -> Result<()> {
