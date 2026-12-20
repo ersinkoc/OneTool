@@ -464,6 +464,85 @@ fn documented_milestone_limits_match_enforcement() {
 }
 
 #[test]
+fn failure_selection_puts_blockers_then_repairs_first_and_breaks_ties_in_order() {
+    use Outcome::*;
+    let check = |name: &str, outcome| Evidence {
+        check: name.into(),
+        ..evidence("h", outcome)
+    };
+    let milestone = |last: Option<Evidence>| Milestone {
+        name: "m".into(),
+        after: Vec::new(),
+        check: "true".into(),
+        attempts: 0,
+        last,
+    };
+    let pick = |preserved: &[Evidence], checks: &[Evidence], milestones: &[Milestone]| {
+        select_failure(preserved, checks, milestones, &[], "h").map(|(s, e)| (s, e.check.clone()))
+    };
+    let regression = || ("preserved regression ", "kept".to_owned());
+    let current = |name: &str| ("", name.to_owned());
+    // Nothing failing, a regression that is not an assertion, a met or stale
+    // milestone, or a later milestone behind an unchecked one.
+    assert_eq!(pick(&[], &[check("ok", Passed)], &[]), None);
+    assert_eq!(pick(&[check("kept", Compilation)], &[], &[]), None);
+    for list in [
+        vec![milestone(Some(check("done", Passed)))],
+        vec![milestone(Some(Evidence {
+            check: "stale".into(),
+            ..evidence("old", Assertion)
+        }))],
+        vec![milestone(None), milestone(Some(check("later", Assertion)))],
+    ] {
+        assert_eq!(pick(&[], &[], &list), None);
+    }
+    // Blockers come ahead of a regression; a skipped suite does not hide one.
+    assert_eq!(
+        pick(
+            &[check("kept", Assertion)],
+            &[check("env", Environment)],
+            &[]
+        ),
+        Some(current("env"))
+    );
+    assert_eq!(
+        pick(&[check("kept", Assertion)], &[check("gone", Skipped)], &[]),
+        Some(regression())
+    );
+    assert_eq!(
+        pick(
+            &[],
+            &[check("gone", Skipped)],
+            &[milestone(Some(check("m", Assertion)))]
+        ),
+        Some(current("m"))
+    );
+    // Ties go to the earliest source: regression, current suite, milestone.
+    assert_eq!(
+        pick(
+            &[check("kept", Assertion)],
+            &[check("now", Compilation)],
+            &[]
+        ),
+        Some(regression())
+    );
+    assert_eq!(
+        pick(
+            &[],
+            &[check("now", Compilation)],
+            &[milestone(Some(check("m", Assertion)))]
+        ),
+        Some(current("now"))
+    );
+    // Among current suites the non-repairable one is chosen, so a skipped
+    // suite reports ahead of an assertion in another suite. Recorded as is.
+    assert_eq!(
+        pick(&[], &[check("now", Assertion), check("gone", Skipped)], &[]),
+        Some(current("gone"))
+    );
+}
+
+#[test]
 fn unrepaired_answers_name_the_failure_and_the_next_step() {
     let failed = |outcome| evidence("one", outcome);
     for (outcome, source, prior, fresh, expected) in [

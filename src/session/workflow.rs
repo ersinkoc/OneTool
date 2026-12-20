@@ -727,44 +727,20 @@ impl Session {
         if plan.status(&hash) == "passed" {
             return Ok(Some(text));
         }
-        let existing = |e: &Evidence| e.compare(&plan.baseline).all_existing();
-        let regression = plan
-            .preserved
-            .iter()
-            .flat_map(|p| &p.checks)
-            .filter(|e| e.outcome == Outcome::Assertion)
-            .min_by_key(|e| existing(e));
-        let ordinary = plan
-            .checks
-            .iter()
-            .filter(|e| e.outcome != Outcome::Passed)
-            .min_by_key(|e| (e.outcome.repairable(), existing(e)));
-        // Keep dependency/environment blockers ahead of repair. A skipped
-        // current suite (e.g. a deleted test) must not hide a real regression.
-        let Some((source, failed)) = regression
-            .map(|e| ("preserved regression ", e))
-            .into_iter()
-            .chain(ordinary.map(|e| ("", e)))
-            .chain(
-                // Field borrow: repair bookkeeping below updates other fields.
-                milestones::first_unmet(&plan.milestones, &hash)
-                    .and_then(|i| plan.milestones[i].last.as_ref())
-                    .filter(|e| e.snapshot == hash)
-                    .map(|e| ("", e)),
-            )
-            .min_by_key(|(_, e)| {
-                (
-                    !matches!(e.outcome, Outcome::Dependency | Outcome::Environment),
-                    !e.outcome.repairable(),
-                    existing(e),
-                )
-            })
-        else {
+        // Field borrows: repair bookkeeping below updates other fields.
+        let preserved = plan.preserved.as_ref().map_or(&[][..], |p| &p.checks);
+        let Some((source, failed)) = select_failure(
+            preserved,
+            &plan.checks,
+            &plan.milestones,
+            &plan.baseline,
+            &hash,
+        ) else {
             return Ok(Some(
                 "Not verified: preserved regression unavailable. Review /checks and /diff.".into(),
             ));
         };
-        let prior = existing(failed);
+        let prior = failed.compare(&plan.baseline).all_existing();
         let fresh = !plan.attempted.contains(&hash);
         if plan.mode.access() == Access::Workspace
             && failed.outcome.repairable()
@@ -856,6 +832,45 @@ impl Session {
         }
         self.save(dir)
     }
+}
+
+/// The check to repair or report, with its source label: dependency and
+/// environment blockers first, then repairable failures, then new failures
+/// ahead of those that predate the task. On a tie the earliest wins: a
+/// preserved regression, then a current suite, then the first unmet
+/// milestone's evidence for this snapshot. A skipped current suite (e.g. a
+/// deleted test) must not hide a real regression.
+fn select_failure<'a>(
+    preserved: &'a [Evidence],
+    checks: &'a [Evidence],
+    milestones: &'a [Milestone],
+    baseline: &[Evidence],
+    hash: &str,
+) -> Option<(&'static str, &'a Evidence)> {
+    let existing = |e: &Evidence| e.compare(baseline).all_existing();
+    let regression = preserved
+        .iter()
+        .filter(|e| e.outcome == Outcome::Assertion)
+        .min_by_key(|e| existing(e));
+    let ordinary = checks
+        .iter()
+        .filter(|e| e.outcome != Outcome::Passed)
+        .min_by_key(|e| (e.outcome.repairable(), existing(e)));
+    let milestone = milestones::first_unmet(milestones, hash)
+        .and_then(|i| milestones[i].last.as_ref())
+        .filter(|e| e.snapshot == hash);
+    regression
+        .map(|e| ("preserved regression ", e))
+        .into_iter()
+        .chain(ordinary.map(|e| ("", e)))
+        .chain(milestone.map(|e| ("", e)))
+        .min_by_key(|(_, e)| {
+            (
+                !matches!(e.outcome, Outcome::Dependency | Outcome::Environment),
+                !e.outcome.repairable(),
+                existing(e),
+            )
+        })
 }
 
 /// The answer for a failed or blocked check that will not be repaired now:
