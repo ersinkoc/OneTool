@@ -140,8 +140,31 @@ The report lists the lines still unexercised and why: `writeln!` error returns, 
 
 **Sequence orchestration decomposition.** Map callers and tests around `session.rs`, `workflow.rs`, `startup.rs` and their neighboring modules before moving code. Extract narrowly scoped units behavior-preserving; do not split for line counts.
 
-- [ ] Each step keeps build, serial locked tests, Clippy and the release build green, with a per-step check and rollback. Existing CLI, checkpoint and machine-output contracts are unchanged.
-- [ ] Record moved symbols, remaining coupling and follow-up extraction candidates with evidence.
+- [x] Each step keeps build, serial locked tests, Clippy and the release build green, with a per-step check and rollback. Existing CLI, checkpoint and machine-output contracts are unchanged.
+- [x] Record moved symbols, remaining coupling and follow-up extraction candidates with evidence.
+
+**Done in source, 2026-12-20, based on `20f80cc`.** A caller and test map came first: `run_session` is called from `cli::run`, `task` from `Session::drain`, `verify_answer` from `task`, and `fit_history` from `request` and `manual_compact`. Acceptance tests reach all four through the CLI. Four extractions, one local commit each, so each step reverts on its own. Moved error and progress strings, and the sandbox tool description, match `20f80cc` byte for byte (compared with `grep -o` and a moved-line diff); each new unit has a direct test.
+
+| Step | Moved to | From | Test |
+|---|---|---|---|
+| 1 | `summary_request` | `fit_history`: trimming the summarizer request to the budget | [`summary_request_cuts_the_middle_until_the_serialized_request_fits`](../src/session/compact.rs), the first test of `compaction request cannot fit` |
+| 2 | `not_verified` | `verify_answer`: the answer for a failure that is not repaired | [`unrepaired_answers_name_the_failure_and_the_next_step`](../src/session/workflow/tests.rs) |
+| 3 | `turn_label` | `task`: the turn label and the `--turns` refusal | [`turn_cap_counts_only_this_invocation`](../src/session/tests.rs) |
+| 4 | `Session::start` in `startup.rs` | `run_session`: building a new checkpoint (version 3 for working modes, policy, baseline, sandbox description) | [`new_checkpoints_take_mode_policy_and_sandbox_from_startup`](../src/session/startup/tests.rs) |
+
+Lengths by brace matching now: `run_session` 203, `task` 112, `fit_history` 134, `verify_answer` 136. They were not the goal.
+
+Remaining coupling and follow-up candidates, none started:
+
+- `verify_answer` failure selection (`src/session/workflow.rs:730-766`) borrows plan fields while repair bookkeeping later updates others (the "Field borrow" comment). An extraction must return owned evidence and keep the regression, ordinary, milestone order that `min_by_key` ties depend on.
+- The model request in `task` (`src/session.rs:280`) joins workflow instructions, memory, `AGENTS.md` guidance and budget checks inside one progress watch.
+- `run_session`'s two `repl::Event::Resume` arms (`src/session.rs:707`, `:807`) look alike but differ: the second also refuses a different `--publish` policy and mode. Merging them would change behavior.
+- `fit_history` still chooses the kept suffix (`src/session/compact.rs:104`) and archives, swaps and restores history in one ordered block (`:189`); that order is the failed-save contract.
+- The default policy lives in three places: `Policy`'s `#[default] Always` (`src/session/publication.rs:13`), which older checkpoints also read through serde, `Session::new` (`src/session.rs:143`) and `WorkingMode::default_policy` (`src/session/mode.rs:42`), which `startup::validate` applies. The OT-Qual-02 test pins the outcome. The two sandbox tool descriptions sit in `Session::new` and `Session::start`.
+
+Two test-harness faults surfaced during the run, each fixed in its own commit. A port probe from the agent control plane running on this machine (a TLS hello, then an empty connection) took the fake model server's first connection, so 16 acceptance tests failed with `unexpected end of file`; `coding_workflow` failed the same way on unchanged `20f80cc`. The loopback servers in `src/acceptance.rs` and the `src/api.rs` tests now skip connections that send no HTTP request, tested by `loopback_provider_ignores_port_probes`. Separately, `tests/compatibility.ps1` had not copied `docs/compatibility.md`, which the OT-Qual-02 test reads, so its candidate tree failed to compile, presumably since `f9371c3` added that read (not rerun there).
+
+Windows 11 / Rust 1.100.1 / Linux Docker 29.10.1, per step: formatting, Clippy with warnings denied, `cargo build --release --locked` and the full serial suite passed (step 4: 281+1+2). `tests/compatibility.ps1` passed seed, upgrade and rollback after the last step, in one run. Its v0.0.11 tree keeps the old loopback server, so the seed and rollback stages can still fail on a port probe; rerun before debugging an `unexpected end of file` there. No CLI, checkpoint or machine-output change.
 
 ### OT-Eval-01
 
