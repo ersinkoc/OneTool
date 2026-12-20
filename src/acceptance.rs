@@ -7,10 +7,10 @@ use crate::Cli;
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Stdio, time::Duration};
+use std::{fs, io::ErrorKind, path::Path, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     process::Command,
     time::timeout,
 };
@@ -33,12 +33,10 @@ async fn serve(
     let mut requests = Vec::new();
     while requests.len() < replies.len() {
         let (mut peer, _) = socket.accept().await?;
-        let mut bytes = Vec::new();
-        while !bytes.ends_with(b"\r\n\r\n") {
-            ensure!(bytes.len() < 8192, "oversized headers");
-            bytes.push(peer.read_u8().await?);
-        }
-        let headers = String::from_utf8(bytes)?.to_ascii_lowercase();
+        let Some(headers) = request_head(&mut peer).await? else {
+            continue;
+        };
+        let headers = headers.to_ascii_lowercase();
         ensure!(
             !headers.contains("authorization:"),
             "unexpected authorization"
@@ -88,6 +86,69 @@ async fn serve(
         .await?;
     }
     Ok(requests)
+}
+
+/// The request head, or None for a connection that is not an HTTP request.
+/// Local tools may probe a new port with a TLS hello or an empty connection;
+/// that is not the CLI and must not take a reply. A CLI that disconnects
+/// early is still reported, with its stderr, when the fixture is incomplete.
+async fn request_head(peer: &mut TcpStream) -> Result<Option<String>> {
+    let mut bytes = Vec::new();
+    while !bytes.ends_with(b"\r\n\r\n") {
+        ensure!(bytes.len() < 8192, "oversized headers");
+        match peer.read_u8().await {
+            Ok(byte) if bytes.is_empty() && !byte.is_ascii_uppercase() => return Ok(None),
+            Ok(byte) => bytes.push(byte),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::UnexpectedEof
+                        | ErrorKind::ConnectionReset
+                        | ErrorKind::ConnectionAborted
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(Some(String::from_utf8(bytes)?))
+}
+
+#[tokio::test]
+async fn loopback_provider_ignores_port_probes() -> Result<()> {
+    let socket = TcpListener::bind("127.0.0.1:0").await?;
+    let address = socket.local_addr()?;
+    let reply = answer("done");
+    let provider = serve(socket, std::slice::from_ref(&reply), None);
+    let client = async {
+        // A TLS hello left open, then an empty connection, as a port probe sends.
+        let mut tls = TcpStream::connect(address).await?;
+        tls.write_all(&[0x16, 0x03, 0x01, 0x00, 0xc4]).await?;
+        drop(TcpStream::connect(address).await?);
+        let body = json!({"input":[]}).to_string();
+        let mut cli = TcpStream::connect(address).await?;
+        cli.write_all(
+            format!(
+                "POST /v1/responses HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .await?;
+        let mut response = String::new();
+        cli.read_to_string(&mut response).await?;
+        drop(tls);
+        Ok::<_, anyhow::Error>(response)
+    };
+    let (requests, response) = timeout(Duration::from_secs(30), async {
+        tokio::try_join!(provider, client)
+    })
+    .await
+    .context("provider stalled on a probe")??;
+    assert_eq!(requests, [json!({"input":[]})]);
+    assert!(response.starts_with("HTTP/1.1 200 OK") && response.contains("\"done\""));
+    Ok(())
 }
 
 struct Run {
