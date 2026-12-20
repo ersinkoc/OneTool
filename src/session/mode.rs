@@ -39,6 +39,8 @@ impl WorkingMode {
         }
     }
 
+    // The CLI choice for a new session, kept apart from Policy's #[default]:
+    // a different default here must not change what old checkpoints mean.
     pub(super) fn default_policy(self) -> Policy {
         if self == Self::Edit {
             Policy::Ask

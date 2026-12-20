@@ -325,6 +325,45 @@ async fn invalid_compaction_cannot_execute_or_replace_saved_history() -> Result<
 }
 
 #[tokio::test]
+async fn compaction_archives_before_saving_and_rolls_back_a_failed_save() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut session = Session::new("demo".into(), None, ["goal".into()].into())?;
+    session.agent.turns.push_back(vec![
+        json!({"role":"assistant","content":"x".repeat(70000)}),
+    ]);
+    let before = session.agent.assembled()?;
+    let input = session.agent.base["input"].clone();
+    let turns = serde_json::to_value(&session.agent.turns)?;
+    // A non-empty directory where the checkpoint goes makes the save fail.
+    fs::create_dir(tmp.path().join("state.json"))?;
+    fs::write(tmp.path().join("state.json").join("keep"), "")?;
+    let error = session
+        .request(tmp.path(), 65536, async |_| Ok(answer("notes")))
+        .await;
+    assert!(error.is_err());
+    let archived: Value = serde_json::from_slice(&fs::read(tmp.path().join("history-0.json"))?)?;
+    assert_eq!(archived[0], input);
+    assert_eq!(archived[1], turns);
+    assert_eq!(session.agent.assembled()?, before);
+    assert_eq!(session.compactions, 0);
+    Ok(())
+}
+
+#[test]
+fn an_omitted_policy_reads_back_as_the_new_session_policy() -> Result<()> {
+    use super::Policy;
+    let tmp = tempfile::tempdir()?;
+    let session = Session::new("demo".into(), None, ["goal".into()].into())?;
+    assert!(Policy::default().automatic());
+    assert_eq!(session.policy, Policy::default());
+    session.save(tmp.path())?;
+    let saved: Value = serde_json::from_slice(&fs::read(tmp.path().join("state.json"))?)?;
+    assert!(saved.get("policy").is_none());
+    assert_eq!(Session::load(tmp.path())?.policy, Policy::Always);
+    Ok(())
+}
+
+#[tokio::test]
 async fn repl_resumes_paused_queue_then_accepts_follow_ups() -> Result<()> {
     use super::repl::{Event, command};
     let tmp = tempfile::tempdir()?;

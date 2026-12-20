@@ -140,7 +140,8 @@ impl Session {
         Ok(Self {
             version: 1,
             mode: WorkingMode::Auto,
-            policy: Policy::Always,
+            // The meaning of an omitted field, which a v1 checkpoint saves.
+            policy: Policy::default(),
             held: false,
             agent,
             project: Project::default(),

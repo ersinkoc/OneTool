@@ -10,6 +10,9 @@ mod restore;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Policy {
+    // What a checkpoint without a policy field means. Saving omits this value,
+    // so changing it would change old checkpoints. The CLI default for a new
+    // session is WorkingMode::default_policy.
     #[default]
     Always,
     Verified,
