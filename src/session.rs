@@ -737,25 +737,15 @@ async fn run_session(
             api::select_model(http, &login.access(http).await?, model.as_deref()).await
         })
         .await?;
-        let mut state = Session::new(selected.slug, effort, queue)?;
-        state.agent.budget = Some(limits.budget(selected.budget));
-        state.workspace = workspace;
-        state.mode = selected_mode;
-        if !selected_mode.automatic() {
-            state.version = 3;
-        }
-        if state.workspace.is_some() {
-            state.set_policy(policy)?;
-        }
-        if let Some(workspace) = &mut state.workspace {
-            workspace.begin(&mut state.project)?;
-            state.review = None;
-            state.agent.base["tools"][0]["description"] = json!(
-                "Offline Debian with Rust, Python 3 and GCC. /work is a filtered project copy. Inspect first. Eligible regular file creations and edits are subject to the host publication policy. No deletes, renames, dotfiles or secrets. Use target/ for build output. 8 MiB project limit. No network or new packages."
-            );
-        }
-        state.begin_context()?;
-        state.start_plan();
+        let state = Session::start(
+            selected,
+            effort,
+            queue,
+            &limits,
+            workspace,
+            selected_mode,
+            policy,
+        )?;
         state.create(&dir)?;
         state
     };

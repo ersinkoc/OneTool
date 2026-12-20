@@ -86,6 +86,40 @@ pub(super) fn validate(
 }
 
 impl Session {
+    /// A new checkpoint for the selected model, not yet created on disk. A
+    /// working mode other than auto starts at version 3; a synchronized
+    /// project gets its policy, its baseline and the sandbox description.
+    pub(super) fn start(
+        model: api::Model,
+        effort: Option<String>,
+        queue: VecDeque<String>,
+        limits: &Limits,
+        workspace: Option<Workspace>,
+        mode: WorkingMode,
+        policy: Policy,
+    ) -> Result<Self> {
+        let mut state = Session::new(model.slug, effort, queue)?;
+        state.agent.budget = Some(limits.budget(model.budget));
+        state.workspace = workspace;
+        state.mode = mode;
+        if !mode.automatic() {
+            state.version = 3;
+        }
+        if state.workspace.is_some() {
+            state.set_policy(policy)?;
+        }
+        if let Some(workspace) = &mut state.workspace {
+            workspace.begin(&mut state.project)?;
+            state.review = None;
+            state.agent.base["tools"][0]["description"] = json!(
+                "Offline Debian with Rust, Python 3 and GCC. /work is a filtered project copy. Inspect first. Eligible regular file creations and edits are subject to the host publication policy. No deletes, renames, dotfiles or secrets. Use target/ for build output. 8 MiB project limit. No network or new packages."
+            );
+        }
+        state.begin_context()?;
+        state.start_plan();
+        Ok(state)
+    }
+
     pub(super) async fn resume_work(
         &mut self,
         queue: VecDeque<String>,

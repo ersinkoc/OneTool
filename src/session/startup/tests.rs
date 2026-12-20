@@ -328,3 +328,60 @@ fn reopen_keeps_saved_mode_and_rejects_conflicting_overrides() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn new_checkpoints_take_mode_policy_and_sandbox_from_startup() -> Result<()> {
+    use WorkingMode::{Auto, Edit};
+    let model = || crate::api::Model {
+        slug: "demo".into(),
+        window: None,
+        budget: Some(200_000),
+    };
+    let tmp = tempfile::tempdir()?;
+    let (project, account) = (tmp.path().join("project"), tmp.path().join("account"));
+    fs::create_dir(&project)?;
+    fs::create_dir(&account)?;
+    let limits = input(&["Edit note.txt"])?.limits;
+    let isolated_description = Session::new("demo".into(), None, ["x".into()].into())?
+        .agent
+        .base["tools"][0]["description"]
+        .clone();
+    for (mode, policy, sync, version) in [
+        (Edit, Policy::Ask, true, 3),
+        (Auto, Policy::Verified, true, 2),
+        (Auto, Policy::Always, true, 1),
+        (Edit, Policy::Ask, false, 3),
+        (Auto, Policy::Always, false, 1),
+    ] {
+        let workspace = sync
+            .then(|| Workspace::bind(&project, &account))
+            .transpose()?;
+        let queue = ["Edit note.txt".into()].into();
+        let state = Session::start(model(), None, queue, &limits, workspace, mode, policy)?;
+        let case = format!("{mode:?} {policy:?} sync={sync}");
+        assert_eq!(state.version, version, "{case}");
+        assert_eq!(state.mode, mode, "{case}");
+        assert_eq!(
+            state.agent.budget,
+            Some(limits.budget(Some(200_000))),
+            "{case}"
+        );
+        assert!(state.plan.is_some() && state.structured.is_some(), "{case}");
+        let description = &state.agent.base["tools"][0]["description"];
+        if sync {
+            assert_eq!(state.policy, policy, "{case}");
+            assert!(state.review.is_none(), "{case}");
+            assert!(
+                description
+                    .as_str()
+                    .is_some_and(|d| d.contains("/work is a filtered project copy")),
+                "{case}"
+            );
+        } else {
+            // An isolated checkpoint keeps the default policy it never uses.
+            assert_eq!(state.policy, Policy::Always, "{case}");
+            assert_eq!(description, &isolated_description, "{case}");
+        }
+    }
+    Ok(())
+}
