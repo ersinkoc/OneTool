@@ -100,17 +100,7 @@ impl Session {
             }
             let mut left = budget.saturating_sub(serde_json::to_vec(&pinned)?.len() + 12 * 1024);
             left = left.min(budget / 2);
-            // Keep a suffix of entire groups. A call and its output never separate.
-            let mut cut = self.agent.turns.len();
-            for group in self.agent.turns.iter().rev() {
-                let bytes = serde_json::to_vec(group)?.len();
-                if bytes > left {
-                    break;
-                }
-                left -= bytes;
-                cut -= 1;
-            }
-            cut
+            kept_suffix(&self.agent.turns, left)?
         };
         if cut == 0 && (manual || before <= budget) {
             return Ok(full);
@@ -209,6 +199,22 @@ impl Session {
     }
 }
 
+/// How many of the oldest groups to summarize so that the newest groups fit
+/// in `left` bytes. Keep a suffix of entire groups: a call and its output
+/// never separate, and the first group that does not fit ends the suffix.
+fn kept_suffix(turns: &std::collections::VecDeque<Vec<Value>>, mut left: usize) -> Result<usize> {
+    let mut cut = turns.len();
+    for group in turns.iter().rev() {
+        let bytes = serde_json::to_vec(group)?.len();
+        if bytes > left {
+            break;
+        }
+        left -= bytes;
+        cut -= 1;
+    }
+    Ok(cut)
+}
+
 /// The summarizer request for a serialized transcript. Bound the *serialized*
 /// request too, including nested JSON escapes, by cutting the middle.
 fn summary_request(model: &str, mut transcript: String, budget: usize) -> Result<Value> {
@@ -248,6 +254,23 @@ mod tests {
 
         let error = summary_request("m", "x".repeat(4096), 64).unwrap_err();
         assert_eq!(error.to_string(), "compaction request cannot fit");
+        Ok(())
+    }
+
+    #[test]
+    fn kept_suffix_keeps_whole_newest_groups_and_stops_at_the_first_too_large() -> Result<()> {
+        let group = |n: usize| vec![json!("x".repeat(n))];
+        let size = |n: usize| serde_json::to_vec(&group(n)).map(|v| v.len());
+        let turns: std::collections::VecDeque<_> =
+            [group(10), group(500), group(20), group(30)].into();
+        let newest_two = size(20)? + size(30)?;
+        assert_eq!(kept_suffix(&Default::default(), 0)?, 0);
+        assert_eq!(kept_suffix(&turns, usize::MAX)?, 0);
+        assert_eq!(kept_suffix(&turns, newest_two)?, 2);
+        assert_eq!(kept_suffix(&turns, newest_two - 1)?, 3);
+        // The large group ends the suffix even though the oldest would fit.
+        assert_eq!(kept_suffix(&turns, newest_two + size(10)?)?, 2);
+        assert_eq!(kept_suffix(&turns, size(30)? - 1)?, 4);
         Ok(())
     }
 
