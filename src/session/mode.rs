@@ -59,6 +59,17 @@ impl WorkingMode {
 }
 
 impl Session {
+    /// A saved session opened from the prompt with /resume. Unlike opening it
+    /// directly, --publish cannot change its policy, and it must have the
+    /// mode of the session that is open now.
+    pub(super) fn check_switch(&self, publish: Option<Policy>, open: WorkingMode) -> Result<()> {
+        ensure!(
+            publish.is_none_or(|policy| self.policy == policy),
+            "different --publish policy; reopen this session directly"
+        );
+        self.check_mode(Some(open))
+    }
+
     pub(super) fn check_mode(&self, requested: Option<WorkingMode>) -> Result<()> {
         ensure!(
             requested.is_none_or(|m| m == self.mode),

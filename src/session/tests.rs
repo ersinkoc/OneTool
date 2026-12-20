@@ -350,6 +350,32 @@ async fn compaction_archives_before_saving_and_rolls_back_a_failed_save() -> Res
 }
 
 #[test]
+fn resume_from_the_prompt_refuses_another_policy_then_another_mode() -> Result<()> {
+    use super::{Policy, WorkingMode};
+    let mut saved = Session::new("demo".into(), None, ["goal".into()].into())?;
+    saved.policy = Policy::Never;
+    saved.mode = WorkingMode::Edit;
+    let publish = "different --publish policy; reopen this session directly";
+    let mode = "different --mode; resume without --mode or start a new session";
+    for (requested, open, refusal) in [
+        (None, WorkingMode::Edit, None),
+        (Some(Policy::Never), WorkingMode::Edit, None),
+        (Some(Policy::Ask), WorkingMode::Edit, Some(publish)),
+        (None, WorkingMode::Auto, Some(mode)),
+        (Some(Policy::Never), WorkingMode::Review, Some(mode)),
+        (Some(Policy::Always), WorkingMode::Auto, Some(publish)),
+    ] {
+        let result = saved.check_switch(requested, open);
+        assert_eq!(
+            result.err().map(|e| e.to_string()).as_deref(),
+            refusal,
+            "{requested:?} {open:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn an_omitted_policy_reads_back_as_the_new_session_policy() -> Result<()> {
     use super::Policy;
     let tmp = tempfile::tempdir()?;

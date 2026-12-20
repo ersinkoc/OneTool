@@ -811,11 +811,7 @@ async fn run_session(
                 _owner = owner;
                 name = next;
                 dir = root.join(format!("session-{name}"));
-                ensure!(
-                    publish.is_none_or(|policy| saved.policy == policy),
-                    "different --publish policy; reopen this session directly"
-                );
-                saved.check_mode(Some(session.mode))?;
+                saved.check_switch(publish, session.mode)?;
                 session = *saved;
             }
             event => {
