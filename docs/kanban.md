@@ -166,6 +166,13 @@ Two test-harness faults surfaced during the run, each fixed in its own commit. A
 
 Windows 11 / Rust 1.100.1 / Linux Docker 29.10.1, per step: formatting, Clippy with warnings denied, `cargo build --release --locked` and the full serial suite passed (step 4: 281+1+2). `tests/compatibility.ps1` passed seed, upgrade and rollback after the last step, in one run. Its v0.0.11 tree keeps the old loopback server, so the seed and rollback stages can still fail on a port probe; rerun before debugging an `unexpected end of file` there. No CLI, checkpoint or machine-output change.
 
+### OT-Qual-04
+
+**Finish the coupled orchestration splits that OT-Qual-03 left open.** Start from the [OT-Qual-03 candidates](#ot-qual-03): failure selection in `verify_answer`, the model request in `task`, the two resume arms in `run_session`, the kept-suffix choice in `fit_history`, and the three default-policy sources. Keep the same rule: extract only what reads better alone, and record why a candidate stays.
+
+- [ ] Each extraction keeps the build, the serial locked tests, Clippy, the release build and `tests/compatibility.ps1` green, one revertible step at a time. Failure ordering, the archive-then-save order in compaction and the second resume arm's `--publish` and mode refusals are unchanged and tested.
+- [ ] The default publication policy has one source, or the card records why each remaining place must stay. The OT-Qual-02 matrix test still passes unchanged.
+
 ### OT-Eval-01
 
 **Design, not yet run, the live evaluation suite.** Record the task cohorts, snapshots, prompts, permissions, independent checks, hidden regressions, budgets and report format in `docs/outcomes.md` and the [roadmap](../roadmap.md#quality-metrics). Scripted `outcomes/v1` remains the only runnable harness.
