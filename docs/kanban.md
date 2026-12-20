@@ -170,8 +170,31 @@ Windows 11 / Rust 1.100.1 / Linux Docker 29.10.1, per step: formatting, Clippy w
 
 **Finish the coupled orchestration splits that OT-Qual-03 left open.** Start from the [OT-Qual-03 candidates](#ot-qual-03): failure selection in `verify_answer`, the model request in `task`, the two resume arms in `run_session`, the kept-suffix choice in `fit_history`, and the three default-policy sources. Keep the same rule: extract only what reads better alone, and record why a candidate stays.
 
-- [ ] Each extraction keeps the build, the serial locked tests, Clippy, the release build and `tests/compatibility.ps1` green, one revertible step at a time. Failure ordering, the archive-then-save order in compaction and the second resume arm's `--publish` and mode refusals are unchanged and tested.
-- [ ] The default publication policy has one source, or the card records why each remaining place must stay. The OT-Qual-02 matrix test still passes unchanged.
+- [x] Each extraction keeps the build, the serial locked tests, Clippy, the release build and `tests/compatibility.ps1` green, one revertible step at a time. Failure ordering, the archive-then-save order in compaction and the second resume arm's `--publish` and mode refusals are unchanged and tested.
+- [x] The default publication policy has one source, or the card records why each remaining place must stay. The OT-Qual-02 matrix test still passes unchanged.
+
+**Done in source, 2026-12-20, based on `bbfffb6`.** Five steps, one local commit each, so each step reverts on its own. Moved code keeps its logic: in a coloured moved-line diff of each step commit, the only unmoved code lines are the new call sites, plan fields and captured locals turned into parameters, `Ok(..)` returns and the new tests. Tests that pin existing behavior came before or with each move.
+
+| Step | Change | Test |
+|---|---|---|
+| 1 | `Session::new` takes `Policy::default()`; comments say why `WorkingMode::default_policy` stays apart | [`an_omitted_policy_reads_back_as_the_new_session_policy`](../src/session/tests.rs); [`compaction_archives_before_saving_and_rolls_back_a_failed_save`](../src/session/tests.rs) for the automatic path, beside the manual [`manual_compact_cancellation_and_failed_save_preserve_history`](../src/session/compact.rs) |
+| 2 | `kept_suffix` from `fit_history` | [`kept_suffix_keeps_whole_newest_groups_and_stops_at_the_first_too_large`](../src/session/compact.rs) |
+| 3 | `select_failure` from `verify_answer`, taking the plan fields it reads | [`failure_selection_puts_blockers_then_repairs_first_and_breaks_ties_in_order`](../src/session/workflow/tests.rs), including a new failure ahead of a pre-existing one (added in a later test commit; it fails when either pre-existing key is inverted) |
+| 4 | `Session::check_switch` from the second `Resume` arm in `run_session` | [`resume_from_the_prompt_refuses_another_policy_then_another_mode`](../src/session/tests.rs), the first test of the `--publish` refusal; the `--mode` acceptance test goes through the first arm |
+| 5 | `Session::model_request` from `task`; the caps check and send stay in the same progress watch | [`model_request_fits_history_to_the_budget_left_after_the_workflow`](../src/session/tests.rs), which fails when the reserved workflow bytes are not subtracted |
+
+Lengths by the same brace matching: `run_session` 199 (was 203), `task` 99 (112), `fit_history` 124 (134), `verify_answer` 112 (136).
+
+What stays, and why:
+
+- **Two policy defaults, by design.** `Policy`'s `#[default] Always` (`src/session/publication.rs:16`) is the checkpoint format: saving omits `Always` and reading fills the default, so changing it would change what old checkpoints mean. `WorkingMode::default_policy` (`src/session/mode.rs:44`) is the CLI choice for a new session. Sharing one value would let a CLI change rewrite old checkpoints. `Session::new` now uses the first. `documented_defaults_modes_and_exit_codes_match_startup` passes unchanged.
+- **The two `Resume` arms** (`src/session.rs:726`, `:826`). On the first, `--publish` may change the saved policy later in `resume_work`; on the second it is refused. Only the four assignments are shared.
+- **The archive, swap and restore block** in `fit_history` (`src/session/compact.rs:181`). Its order is the failed-save contract, now tested on both paths.
+- **The two sandbox tool descriptions** (`src/session.rs:138`, `src/session/startup.rs:115`) differ in text and are outside this card.
+
+Found and left as is: among current suites, `select_failure` prefers the non-repairable outcome, so a skipped suite is reported ahead of an assertion in another current suite. The step 3 test records that; changing it is a behavior decision for the maintainer.
+
+Windows 11 / Rust 1.100.1 / Linux Docker 29.10.1, per step: formatting, Clippy with warnings denied, `cargo build --release --locked` and the full serial suite passed (step 5: 287+1+2). `tests/compatibility.ps1` passed seed, upgrade and rollback on each of the five step commits (steps 2 to 4 from a scratch worktree at that commit). No CLI, checkpoint or machine-output change.
 
 ### OT-Eval-01
 
