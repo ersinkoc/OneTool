@@ -368,15 +368,9 @@ mod tests {
         net::TcpListener,
     };
 
-    // Drain the request before closing: Windows resets TCP with unread data.
-    async fn request_headers(peer: &mut tokio::net::TcpStream) -> Result<String> {
-        let mut bytes = Vec::new();
-        while !bytes.ends_with(b"\r\n\r\n") {
-            bytes.push(peer.read_u8().await?);
-            ensure!(bytes.len() <= 8192, "oversized headers");
-        }
-        Ok(String::from_utf8(bytes)?)
-    }
+    // Read the request head before closing: Windows resets TCP with unread
+    // data. Port probes by other local tools are skipped, not answered.
+    use crate::acceptance::accept_request;
 
     #[tokio::test]
     async fn streamed_bash_roundtrip() -> Result<()> {
@@ -391,8 +385,7 @@ mod tests {
                 include_str!("../tests/bash.sse"),
                 include_str!("../tests/answer.sse"),
             ] {
-                let (mut peer, _) = socket.accept().await?;
-                let headers = request_headers(&mut peer).await?;
+                let (mut peer, headers) = accept_request(&socket).await?;
                 let len: usize = headers
                     .to_ascii_lowercase()
                     .lines()
@@ -448,8 +441,7 @@ mod tests {
             .read_timeout(Duration::from_millis(600))
             .build()?;
         let server = async {
-            let (mut peer, _) = socket.accept().await?;
-            request_headers(&mut peer).await?;
+            let (mut peer, _) = accept_request(&socket).await?;
             peer.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
                 .await?;
             let mut heartbeat = tokio::time::interval(Duration::from_millis(150));
@@ -478,16 +470,14 @@ mod tests {
             .read_timeout(Duration::from_millis(500))
             .build()?;
         let server = async {
-            let (mut first, _) = socket.accept().await?;
-            request_headers(&mut first).await?;
+            let (mut first, _) = accept_request(&socket).await?;
             first
                 .write_all(
                     b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {\"type\":\"response.compl",
                 )
                 .await?;
             // Keep the first connection open until the client initiates its retry.
-            let (mut second, _) = socket.accept().await?;
-            request_headers(&mut second).await?;
+            let (mut second, _) = accept_request(&socket).await?;
             second
                 .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
                 .await?;
@@ -510,8 +500,7 @@ mod tests {
         let url = format!("http://{}", socket.local_addr()?);
         let server = async {
             for status in ["429 Too Many Requests", "200 OK"] {
-                let (mut client, _) = socket.accept().await?;
-                request_headers(&mut client).await?;
+                let (mut client, _) = accept_request(&socket).await?;
                 client
                     .write_all(
                         format!("HTTP/1.1 {status}\r\nRetry-After: 0\r\nConnection: close\r\n\r\n")
@@ -543,8 +532,7 @@ mod tests {
         let url = format!("http://{}", socket.local_addr()?);
         tokio::time::timeout(Duration::from_secs(5), async {
             let server = async {
-                let (mut peer, _) = socket.accept().await?;
-                request_headers(&mut peer).await?;
+                let (mut peer, _) = accept_request(&socket).await?;
                 peer.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {\"type\":\"response.created\"}\n\n").await?;
                 Ok::<_,anyhow::Error>(peer)
             };
@@ -576,8 +564,7 @@ mod tests {
             "response.refusal.done",
         ] {
             let server = async {
-                let (mut peer, _) = socket.accept().await?;
-                request_headers(&mut peer).await?;
+                let (mut peer, _) = accept_request(&socket).await?;
                 peer.write_all(format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ndata: {{\"type\":\"{end}\"}}\r\n\r\n").as_bytes()).await?;
                 Ok::<_, anyhow::Error>(())
             };

@@ -32,10 +32,7 @@ async fn serve(
 ) -> Result<Vec<Value>> {
     let mut requests = Vec::new();
     while requests.len() < replies.len() {
-        let (mut peer, _) = socket.accept().await?;
-        let Some(headers) = request_head(&mut peer).await? else {
-            continue;
-        };
+        let (mut peer, headers) = accept_request(&socket).await?;
         let headers = headers.to_ascii_lowercase();
         ensure!(
             !headers.contains("authorization:"),
@@ -88,10 +85,20 @@ async fn serve(
     Ok(requests)
 }
 
-/// The request head, or None for a connection that is not an HTTP request.
+/// The next connection that sends an HTTP request head, with that head.
 /// Local tools may probe a new port with a TLS hello or an empty connection;
-/// that is not the CLI and must not take a reply. A CLI that disconnects
-/// early is still reported, with its stderr, when the fixture is incomplete.
+/// that is not the client under test and must not take a reply. A CLI that
+/// disconnects early is still reported, with its stderr, by an incomplete fixture.
+pub(crate) async fn accept_request(socket: &TcpListener) -> Result<(TcpStream, String)> {
+    loop {
+        let (mut peer, _) = socket.accept().await?;
+        if let Some(head) = request_head(&mut peer).await? {
+            return Ok((peer, head));
+        }
+    }
+}
+
+/// The request head, or None for a connection that is not an HTTP request.
 async fn request_head(peer: &mut TcpStream) -> Result<Option<String>> {
     let mut bytes = Vec::new();
     while !bytes.ends_with(b"\r\n\r\n") {
