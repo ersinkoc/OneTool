@@ -540,6 +540,29 @@ fn failure_selection_puts_blockers_then_repairs_first_and_breaks_ties_in_order()
         pick(&[], &[check("now", Assertion), check("gone", Skipped)], &[]),
         Some(current("gone"))
     );
+    // A new failure goes ahead of one the baseline already had, even when the
+    // pre-existing one comes earlier in a suite list or the source order.
+    let identified = |suite: Suite, id: &str| -> Evidence {
+        let mut failures = serde_json::Map::new();
+        failures.insert(id.into(), json!("digest"));
+        serde_json::from_value(json!({
+            "snapshot": "h", "check": suite.reason(), "outcome": "assertion", "diagnostic": "",
+            "report": {"scope": suite, "exit_code": 1, "duration_ms": 0, "complete": true,
+                "truncated": false, "counts": {"passed": 0, "failed": 1, "skipped": 0},
+                "failures": failures}
+        }))
+        .expect("evidence")
+    };
+    let baseline = [identified(Suite::Cargo, "old")];
+    let old = || identified(Suite::Cargo, "old");
+    let new = || identified(Suite::Unittest, "new");
+    assert!(old().compare(&baseline).all_existing() && !new().compare(&baseline).all_existing());
+    let chosen = |preserved: &[Evidence], checks: &[Evidence]| {
+        select_failure(preserved, checks, &[], &baseline, "h").map(|(s, e)| (s, e.check.clone()))
+    };
+    let unittest = current(Suite::Unittest.reason());
+    assert_eq!(chosen(&[], &[old(), new()]), Some(unittest.clone()));
+    assert_eq!(chosen(&[old()], &[new()]), Some(unittest));
 }
 
 #[test]
