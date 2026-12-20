@@ -265,20 +265,7 @@ impl Session {
                 .turn_count()
                 .checked_add(1)
                 .context("turn counter overflow")?;
-            let label = if let Some(cap) = limits.turns {
-                let used = turn - previous;
-                ensure!(
-                    used <= cap,
-                    "turn budget exhausted ({cap}); resume without --turns to continue until answered"
-                );
-                if previous == 0 {
-                    format!("Turn {turn}/{cap}")
-                } else {
-                    format!("Turn {turn} ({used}/{cap} this invocation)")
-                }
-            } else {
-                format!("Turn {turn}")
-            };
+            let label = turn_label(turn, previous, limits.turns)?;
             if let Some(text) = self.repair_stop() {
                 return self.complete(dir, text);
             }
@@ -618,6 +605,24 @@ impl Session {
         }
         Ok(())
     }
+}
+
+/// The progress label for `turn`. `previous` turns ran before this invocation;
+/// an optional cap counts only this invocation's turns and refuses one more.
+fn turn_label(turn: u64, previous: u64, cap: Option<u64>) -> Result<String> {
+    let Some(cap) = cap else {
+        return Ok(format!("Turn {turn}"));
+    };
+    let used = turn - previous;
+    ensure!(
+        used <= cap,
+        "turn budget exhausted ({cap}); resume without --turns to continue until answered"
+    );
+    Ok(if previous == 0 {
+        format!("Turn {turn}/{cap}")
+    } else {
+        format!("Turn {turn} ({used}/{cap} this invocation)")
+    })
 }
 
 fn recovery(name: &str) -> String {

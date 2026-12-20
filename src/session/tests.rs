@@ -805,3 +805,17 @@ mod phases;
 mod reads;
 mod structured;
 mod usage;
+
+#[test]
+fn turn_cap_counts_only_this_invocation() -> Result<()> {
+    use super::turn_label;
+    assert_eq!(turn_label(7, 0, None)?, "Turn 7");
+    assert_eq!(turn_label(2, 0, Some(3))?, "Turn 2/3");
+    assert_eq!(turn_label(6, 4, Some(2))?, "Turn 6 (2/2 this invocation)");
+    let error = turn_label(7, 4, Some(2)).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "turn budget exhausted (2); resume without --turns to continue until answered"
+    );
+    Ok(())
+}
