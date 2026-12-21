@@ -364,7 +364,7 @@ These are directions, not release commitments. Advance them only when representa
 
 | Target | Decision |
 |---|---|
-| v0.2.x — Project intelligence | Evaluate symbol indexing, richer project memory and larger workspaces against retrieval and recovery costs. |
+| v0.2.x — Project intelligence | v0.2.0 adds dependent milestones and opt-in `AGENTS.md` guidance. Evaluate symbol indexing, richer project memory and larger workspaces against retrieval and recovery costs. |
 | v0.3.x — Optional integrations | Evaluate IDE adapters, MCP and reusable skills without expanding the four-tool core by default. |
 | v1.0.0 — Stable contracts | Publish long-term CLI and data compatibility guarantees, deprecation policy, migration paths and quality baselines. |
 

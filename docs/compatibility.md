@@ -1,6 +1,8 @@
-# Upgrading from OneTool v0.0.11
+# Upgrading OneTool
 
-This guide covers the upgrade from v0.0.11 to v0.1.0. **An upgrade does not switch existing sessions to approval before sync.** v0.0.11 defaults to automatic sync. The v0.1.0 CLI defaults to `edit` for new synchronized sessions unless a mode or publication policy is supplied. Explicit `--publish` alone selects `auto`. To require review on both builds, start a new synchronized session with `--mode edit`.
+**From v0.1.0 to v0.2.0**, checkpoint versions, default modes, publication policies, exit codes and machine output are unchanged. New sessions and resumed v0.1.0 sessions behave as before unless a task uses the opt-in features. A task with dependent [`Milestone:` lines](cli.md#dependent-milestones) adds its milestones to the checkpoint; tasks without them keep the v0.1.0 shape. [`--agents-md`](cli.md#project-guidance) is per invocation and saves nothing. Back up sessions as described below. To roll back, restore a fresh pre-upgrade copy, as for any downgrade; v0.1.0 does not read saved milestones.
+
+**From v0.0.11 to v0.1.0:** this guide covers the upgrade from v0.0.11 to v0.1.0. **An upgrade does not switch existing sessions to approval before sync.** v0.0.11 defaults to automatic sync. The v0.1.0 CLI defaults to `edit` for new synchronized sessions unless a mode or publication policy is supplied. Explicit `--publish` alone selects `auto`. To require review on both builds, start a new synchronized session with `--mode edit`.
 
 ## Before opening saved work
 
@@ -80,13 +82,15 @@ Restoring sessions does not undo project edits or recover work created after the
 
 ## Reproduce the checks
 
-Use PowerShell 7.4+, the pinned Rust toolchain, Git history containing [v0.0.11](https://github.com/ersinkoc/OneTool/commit/df4d445db47e7d702ce2edcf969dc43fe330ed3f), both locked dependency sets and [local Linux Docker](installation.md#check-local-readiness). Run from the repository root:
+Use PowerShell 7.4+, the pinned Rust toolchain, Git history containing [v0.1.0](https://github.com/ersinkoc/OneTool/commit/99941fb679cec09151d10419cad5060e8a659ce1) and [v0.0.11](https://github.com/ersinkoc/OneTool/commit/df4d445db47e7d702ce2edcf969dc43fe330ed3f), both locked dependency sets and [local Linux Docker](installation.md#check-local-readiness). Run from the repository root:
 
 ```powershell
-pwsh -NoProfile -File ./tests/compatibility.ps1
+pwsh -NoProfile -File ./tests/compatibility.ps1 -Baseline v0.1.0
+if ($LASTEXITCODE) { throw 'Checkpoint round trip failed' }
+pwsh -NoProfile -File ./tests/compatibility.ps1 -Baseline v0.0.11
 if ($LASTEXITCODE) { throw 'Checkpoint round trip failed' }
 pwsh -NoProfile -File ./tests/automation.ps1 -ExitCriteria
 if ($LASTEXITCODE) { throw 'Automation or recovery checks failed' }
 ```
 
-The [round trip](../tests/compatibility/roundtrip.rs) uses temporary source copies and the loopback test CLI. The release creates three synchronized sessions (`auto`, `auto` with `never`, `edit`). The checkout reads their results, advances copies to task 2 and refuses version 255 without rewriting the invalid bytes. The release then reads a separate copy of the pre-upgrade backup. This tests session compatibility, not account migration, in-place downgrades or every historical release.
+The [round trip](../tests/compatibility/roundtrip.rs) uses temporary source copies and the loopback test CLI. The selected release (`-Baseline`, default v0.1.0) creates three synchronized sessions (`auto`, `auto` with `never`, `edit`). The checkout reads their results, advances copies to task 2 and refuses version 255 without rewriting the invalid bytes. The release then reads a separate copy of the pre-upgrade backup. This tests session compatibility, not account migration, in-place downgrades or every historical release.

@@ -4,6 +4,14 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.2.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.2.0) - 2026-12-21
+
+**Milestones and project guidance.** Tasks can declare dependent milestones that only their own checks can mark met, and `--agents-md` sends a project's `AGENTS.md` files beside a request. Both are opt-in: tasks without `Milestone:` lines and invocations without `--agents-md` behave as in v0.1.0.
+
+**Upgrading from v0.1.0:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. Checkpoint versions, default modes and machine output are unchanged. A task with dependent milestones saves them in its checkpoint; v0.1.0 does not read them, so roll back from a [fresh pre-upgrade copy](docs/compatibility.md#roll-back-on-a-copy). Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
+### Changes
+
 - Document [defaults, modes and exit codes](docs/compatibility.md#defaults-modes-and-exit-codes) as tables for new and resumed sessions: the mode, policy, write-back and exit code each command combination selects. A startup test checks each row's mode, policy, isolation, prompt and refusal codes against the CLI. No behavior changed.
 - Add [dependent milestones](docs/cli.md#dependent-milestones). `Milestone: NAME [after EARLIER, …] check: COMMAND` lines in an edit, bug, feature or refactor task are saved with their prerequisites, check and attempts. After each change, the check of each ready milestone runs in an offline copy, and only an exit of 0 on the current snapshot marks it met. Resume starts at the first unmet milestone, and verification passes only when all are met. Failing checks use the existing repair budget. Tasks without dependent milestone lines keep the direct path and the earlier checkpoint shape.
 - Add opt-in [`AGENTS.md` project guidance](docs/cli.md#project-guidance). `--agents-md` sends root and nested `AGENTS.md` files from the task-start snapshot for one invocation, whole and bounded, as untrusted text beside the conversation, never as system instructions or saved state. `/instructions` shows each file's scope, overlaps and skips without a model request.

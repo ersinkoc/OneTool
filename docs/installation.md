@@ -1,10 +1,10 @@
 # Installation and troubleshooting
 
-[Quick start](../README.md#quick-start) · [Install commands](../README.md#install-v010) · [Contributing](../CONTRIBUTING.md)
+[Quick start](../README.md#quick-start) · [Install commands](../README.md#install-v020) · [Contributing](../CONTRIBUTING.md)
 
 ## Prebuilt binaries
 
-Once v0.1.0 is published, use the installer for your platform or download a binary and `SHA256SUMS` from the [GitHub release](https://github.com/ersinkoc/OneTool/releases/tag/v0.1.0). No Rust toolchain is required.
+Once v0.2.0 is published, use the installer for your platform or download a binary and `SHA256SUMS` from the [GitHub release](https://github.com/ersinkoc/OneTool/releases/tag/v0.2.0). No Rust toolchain is required.
 
 | Platform | Architecture | Installer requirements |
 | --- | --- | --- |
@@ -12,17 +12,17 @@ Once v0.1.0 is published, use the installer for your platform or download a bina
 | macOS | Apple Silicon or Intel | `curl`, `shasum` |
 | Linux | x64 or ARM64 | glibc, OpenSSL 3, `curl`, `sha256sum` or `shasum` |
 
-For v0.1.0 use the [tag-pinned commands](../README.md#install-v010). Windows puts the install directory first on the current PowerShell and user PATHs. A machine-wide installation can still take priority in new windows. On Unix the installer configures the selected shell even if the directory is temporarily on PATH. It updates Bash's `.bashrc` and login profile, Zsh's `.zshrc`, Fish 3.2+ `config.fish` (respecting `XDG_CONFIG_HOME`), or `.profile` for other POSIX shells. Reinstalling does not duplicate entries.
+For v0.2.0 use the [tag-pinned commands](../README.md#install-v020). Windows puts the install directory first on the current PowerShell and user PATHs. A machine-wide installation can still take priority in new windows. On Unix the installer configures the selected shell even if the directory is temporarily on PATH. It updates Bash's `.bashrc` and login profile, Zsh's `.zshrc`, Fish 3.2+ `config.fish` (respecting `XDG_CONFIG_HOME`), or `.profile` for other POSIX shells. Reinstalling does not duplicate entries.
 
 **Offline install (trusted files only):** This explicit mode checks integrity and version, not provenance. Verify the files independently before transferring them. Place the matching binary and `SHA256SUMS` beside the installer, then run `.\install.ps1 -ReleaseDir .` or `sh install.sh '' .`. To choose another directory, use `-InstallDir DIR` or pass `DIR` as the first argument to the shell script.
 
-For a version-pinned install, download the v0.1.0 script for [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.1.0/install.ps1) or [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.1.0/install.sh). Both configure PATH.
+For a version-pinned install, download the v0.2.0 script for [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.2.0/install.ps1) or [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.2.0/install.sh). Both configure PATH.
 
-Installers check `SHA256SUMS` and `--version` before replacement. Checksums detect corruption, not publisher identity. The published v0.0.11 scripts do not verify provenance. The v0.1.0 installers additionally require a recent, authenticated GitHub CLI (`gh attestation verify`) for downloads. They reject missing or invalid provenance before running the binary, including downloads of unattested v0.0.11. v0.1.0 is the first release with attested binaries.
+Installers check `SHA256SUMS` and `--version` before replacement. Checksums detect corruption, not publisher identity. The published v0.0.11 scripts do not verify provenance. The v0.1.0 and later installers additionally require a recent, authenticated GitHub CLI (`gh attestation verify`) for downloads. They reject missing or invalid provenance before running the binary, including downloads of unattested v0.0.11. v0.1.0 is the first release with attested binaries.
 
 For release builds, run `release.yml` manually **on the matching protected `vVERSION` tag**, not on a branch. It attests each tested native binary. Publish the exact outputs without rebuilding. Verification requires the `ersinkoc/OneTool` repository, that workflow, the release tag and GitHub-hosted runners. Protect tag creation and workflow changes; provenance identifies the build, not the safety of the source. It is not OS code signing or notarization. On mismatch, stop and download a fresh copy. Do not bypass local security controls.
 
-The v0.1.0 Windows installer retries brief access or sharing failures during installation and cleanup. It does not rerun the download or version check. If a lock persists, close running OneTool processes and retry. A separate cleanup warning identifies a leftover temporary file; the original error explains why installation stopped.
+The Windows installer (v0.1.0 and later) retries brief access or sharing failures during installation and cleanup. It does not rerun the download or version check. If a lock persists, close running OneTool processes and retry. A separate cleanup warning identifies a leftover temporary file; the original error explains why installation stopped.
 
 ## Build from source
 
@@ -61,7 +61,7 @@ In the source build, `doctor` also suggests [development profiles](runtime.md#re
 
 | Symptom | What to check |
 | --- | --- |
-| `onetool` not found | Open a new terminal or rerun the [installer](../README.md#install-v010). |
+| `onetool` not found | Open a new terminal or rerun the [installer](../README.md#install-v020). |
 | No prompt or `--resume` option | Check `--version` using the full executable path. The v0.0.1 release has no coding sessions. Use the 0.1.0 binary. |
 | Docker won't start | `docker info --format '{{.OSType}}'` should print `linux`. Check Docker Desktop file sharing for your temporary directory. |
 | Login expired | Close the active prompt, then run `onetool login` again. |

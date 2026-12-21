@@ -9,33 +9,33 @@ OneTool is a terminal coding agent written in Rust. Ask ChatGPT to inspect a pro
 
 [Quick start](#quick-start) · [CLI reference](docs/cli.md) · [Changelog](CHANGELOG.md) · [Roadmap](roadmap.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 
-> **Before you run:** New synchronized sessions in v0.1.0 ask before writing to your project by default. `--mode auto` can write without asking. `--publish` alone selects `auto` with the specified policy. **v0.0.11 still syncs automatically** unless you choose `--mode edit`. Resuming keeps the saved policy. Bash runs without approval. The tools run offline, but prompts and tool results go to OpenAI. Start with `--isolated` for an empty workspace without write-back.
+> **Before you run:** Since v0.1.0, new synchronized sessions ask before writing to your project by default. `--mode auto` can write without asking. `--publish` alone selects `auto` with the specified policy. **v0.0.11 still syncs automatically** unless you choose `--mode edit`. Resuming keeps the saved policy. Bash runs without approval. The tools run offline, but prompts and tool results go to OpenAI. Start with `--isolated` for an empty workspace without write-back.
 
-## Install v0.1.0
+## Install v0.2.0
 
 You need [eligible ChatGPT access](https://developers.openai.com/siwc/token-sharing-open-source), a local browser and Docker running **Linux containers**. No API key, host Bash for tool execution or Rust toolchain is required for the release.
 
-The [v0.1.0 release](https://github.com/ersinkoc/OneTool/releases/tag/v0.1.0) has native binaries for Windows x64, Linux x64 and ARM64, and macOS Intel and Apple Silicon, plus `SHA256SUMS`. Windows 11 ARM64 is experimental: it runs the Windows x64 binary under emulation. To install an older version, use the [v0.0.11 instructions](https://github.com/ersinkoc/OneTool/blob/v0.0.11/README.md) or [build from source](docs/installation.md#build-from-source).
+The [v0.2.0 release](https://github.com/ersinkoc/OneTool/releases/tag/v0.2.0) has native binaries for Windows x64, Linux x64 and ARM64, and macOS Intel and Apple Silicon, plus `SHA256SUMS`. Windows 11 ARM64 is experimental: it runs the Windows x64 binary under emulation. To install an older version, use the [v0.1.0 instructions](https://github.com/ersinkoc/OneTool/blob/v0.1.0/README.md) or [build from source](docs/installation.md#build-from-source).
 
 The tag-pinned installers require a recent, authenticated GitHub CLI (`gh attestation verify`). They check the binary’s checksum, provenance and version, install to `~/.onetool/bin` and update your user PATH without administrator rights.
 
 **Windows PowerShell** — use `onetool` immediately in the same window.
 
 ```powershell
-irm https://raw.githubusercontent.com/ersinkoc/OneTool/v0.1.0/install.ps1 | iex
+irm https://raw.githubusercontent.com/ersinkoc/OneTool/v0.2.0/install.ps1 | iex
 ```
 
 **Linux or macOS** — open a new terminal after installation.
 
 ```sh
-sh -c 'installer=$(curl -qfsSL https://raw.githubusercontent.com/ersinkoc/OneTool/v0.1.0/install.sh) && sh -c "$installer"'
+sh -c 'installer=$(curl -qfsSL https://raw.githubusercontent.com/ersinkoc/OneTool/v0.2.0/install.sh) && sh -c "$installer"'
 ```
 
-Pinned v0.1.0 installers: [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.1.0/install.ps1) · [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.1.0/install.sh). See [platform requirements, offline installs, source builds and troubleshooting](docs/installation.md)
+Pinned v0.2.0 installers: [Windows](https://github.com/ersinkoc/OneTool/releases/download/v0.2.0/install.ps1) · [Linux and macOS](https://github.com/ersinkoc/OneTool/releases/download/v0.2.0/install.sh). See [platform requirements, offline installs, source builds and troubleshooting](docs/installation.md)
 
 ## Quick start
 
-Check for `onetool 0.1.0`, sign in through your browser and start an isolated session:
+Check for `onetool 0.2.0`, sign in through your browser and start an isolated session:
 
 ```sh
 onetool --version
@@ -73,7 +73,7 @@ Run `onetool doctor` from the project directory to check local login, Docker, th
 onetool --mode edit --name calc -i 'Add tests for the calculator and run them.'
 ```
 
-`--mode edit` asks before writing changes on both v0.0.11 and v0.1.0. Without an explicit mode or policy, new synchronized sessions sync automatically on v0.0.11 but ask first in v0.1.0. [Existing sessions keep their saved mode](docs/compatibility.md); [this table](docs/compatibility.md#defaults-modes-and-exit-codes) shows what each command combination selects and how it exits. `-i` keeps the prompt open after the task. After `/exit`, continue from the same directory:
+`--mode edit` asks before writing changes on v0.0.11 and later. Without an explicit mode or policy, new synchronized sessions sync automatically on v0.0.11 but ask first in v0.1.0. [Existing sessions keep their saved mode](docs/compatibility.md); [this table](docs/compatibility.md#defaults-modes-and-exit-codes) shows what each command combination selects and how it exits. `-i` keeps the prompt open after the task. After `/exit`, continue from the same directory:
 
 ```sh
 onetool --resume calc 'Test negative inputs too.'
@@ -98,7 +98,7 @@ Exclude sensitive files with `.onetoolignore` **before** starting. Filters canno
 | [Installation](docs/installation.md) | Supported architectures, PATH, offline setup, build, [troubleshooting](docs/installation.md#troubleshooting) and uninstall |
 | [CLI reference](docs/cli.md) | [Session configuration](docs/cli.md#session-configuration), prompts, queues, output and token totals |
 | [Review and recovery](docs/workspace.md) | [Inspect test changes](docs/workspace.md#reviewing-test-changes), [recover conflicts](docs/workspace.md#conflicts-and-recovery) or [restore published edits](docs/cli.md#restore-a-project) |
-| [Upgrading from v0.0.11](docs/compatibility.md) | Back up sessions, check CLI and checkpoint compatibility, roll back on a copy |
+| [Upgrading from v0.1.0 or v0.0.11](docs/compatibility.md) | Back up sessions, check CLI and checkpoint compatibility, roll back on a copy |
 | [Development benchmarks](docs/benchmarks.md) | Project size and resource limits, [task outcomes](docs/outcomes.md) and [platform coverage](docs/kanban.md#ot-core-06--cross-platform-native-acceptance-matrix) |
 | [Runtime limits](docs/runtime.md) | Docker resources, retries, deadlines, context and compaction |
 | [Security and privacy](SECURITY.md) | Data sent to OpenAI, local storage and private reporting |
