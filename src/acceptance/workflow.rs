@@ -728,6 +728,7 @@ mod quality;
 mod reads;
 mod restore;
 mod results;
+mod retention;
 mod storage;
 mod structured;
 mod terminal;

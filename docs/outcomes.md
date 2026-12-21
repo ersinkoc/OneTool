@@ -123,3 +123,66 @@ An attempt record holds `task`, `round`, `exit`, the `task.result` object or nul
 | Tokens per verified success | Sum of input and output (stopped attempts: their `SAVED` total) / verified successes, with input, output and cached subsets. Unavailable if any checkable attempt lacks a usage total, has missing responses or shows `(partial)`; null with no successes |
 
 Report n, k and the per-round values for every rate. With 5 warm rounds per task a median is allowed; p95 needs 20 samples and is not reported. Rates are fractions. Fixture success (every attempt `ok`) is reported separately from task success.
+
+## Context-retention evaluation (`retention/v1`)
+
+This section defines which context survives compaction, restart and resume, and how a reader can detect four retention failures from saved evidence. The tests use scripted loopback replies, so they show what OneTool keeps and what can be detected. They never show whether a live model re-reads or forgets; that needs a live trial like `live/v1`. `retention/v1` records are separate from `outcomes/v1` and `quality/v1`, and `tests/outcomes.ps1` does not read them.
+
+Run the fixtures with:
+
+```sh
+cargo test --locked --bin onetool acceptance::workflow::retention:: -- --test-threads=1 --nocapture
+```
+
+Each case prints one `RETENTION` line with `fixture`, `case`, `mode` and the `observed` counts.
+
+### What survives
+
+| Context | After compaction | After restart or resume | Sent to the model |
+|---|---|---|---|
+| First task prompt (goal) | Kept at `input[0]` | Saved in `state.json` | Yes |
+| Active prompt | Pinned by automatic compaction during a later task. Manual `/compact` runs only between tasks | Saved | Yes |
+| Newest turn groups | Kept whole: two after `/compact`; after automatic compaction, as many newest groups as fit in at most half the budget | Saved | Yes |
+| Older turn groups | Moved to `history-N.json` | Archive only | No |
+| Compaction summary | One untrusted assistant note, at most 6144 bytes | Saved | Yes |
+| Structured notes: decisions, requirements, questions | Recalled only after the first compaction, at most 32 of each kind and 4096 bytes | Saved | Yes, as untrusted historical data |
+| Structured checks and changed paths | Recalled only for the current project digest | Cleared when an edit or host import changes the digest | Yes, while current |
+| Project memory | Notes whose snapshot matches the current digest, at most 4096 bytes, in sessions with coding tools and a workspace | Stored outside the session | Yes |
+| `AGENTS.md` guidance | Attached to each request in sessions with coding tools and a workspace; files that do not fit the budget are left out whole | Read from the workspace baseline | Yes |
+| Project map | Not stored | Rebuilt by `/map` | No; terminal only |
+| Repeat guard (`LoopGuard`) | Not stored | Reset for every task | No; it adds a notice to a repeated result |
+
+Every user prompt line is a requirement note unless it is labelled as a decision or question. Recall keeps the newest 32 notes of each kind and drops the oldest. The `notes_omitted` flag is saved but is not sent to the model.
+
+### Detectors
+
+| Pattern | Definition | Evidence | Read-only case | Synchronized case |
+|---|---|---|---|---|
+| Repeated read of an unchanged file | A `read_file` call with the same arguments and the same output as an earlier one | Turn groups in `state.json` plus every `history-N.json`. `/history` shows only retained groups | `a_read_before_compaction_is_not_in_history_read_only` | `a_read_before_compaction_is_not_in_history_synchronized`; control: `a_read_after_a_host_edit_is_not_a_repeat_synchronized` |
+| Lost constraint | A constraint from an earlier prompt is missing from the next request after compaction | Captured requests; `structured.notes_omitted` | `a_constraint_past_the_note_limit_is_lost_read_only`; control: `a_constraint_within_the_note_limit_is_kept_read_only` | `a_constraint_past_the_note_limit_is_lost_synchronized` |
+| Replayed completed work | A later request makes a completed prompt active again, or a completed tool effect is applied twice | Captured requests, `completed`, host files | The read-across-compaction cases count `replays` across compaction and resume; `replays_count_only_a_completed_prompt_made_active_again` is the positive control | [`retries_compaction_and_delivery_across_resume`](../src/acceptance/workflow/quality/accounting.rs): appends in `trace.txt` appear once after compaction and resume |
+| Stale verification evidence | A check counts as current when its `Evidence.snapshot` differs from the project digest | `plan.checks`, `structured.checks`, result v1 `verification` | [`structured_evidence_expires_on_edit_and_host_import_after_resume`](../src/acceptance/workflow/structured.rs): a host import before a read-only task clears the checks (resume, no compaction) | Same test, edit after resume (no compaction), and the `stale` task in `outcomes/v1` (one task) |
+
+Repeated reads inside retained history are already referenced on the wire and visible in `/history` ([`read_references_refresh_after_resume_patch_bash_and_import`](../src/acceptance/workflow/reads.rs)). A decision that survives compaction and resume is covered by [`middle_decision_survives_compaction_and_resume`](../src/session/tests/structured.rs).
+
+Only `read_file` counts as a read here; a `cat` run through `bash` is not classified. The repeat guard compares tool calls and their outputs, but only within one task, so it cannot see a repeat across tasks, compaction or resume.
+
+### Measured results
+
+Windows 11, Rust 1.100.1, Docker 29.10.1, 2026-12-21, scripted:
+
+| Case | Mode | Observed |
+|---|---|---|
+| Read across compaction | Read-only and synchronized | `reads: 2`, `repeats: 1`, `retained_repeats: 0`, `history_reads: 1`, `replays: 0`, `completed: 3`, `compactions: 1` |
+| Read across compaction, host edit before the second read | Synchronized | `reads: 2`, `repeats: 0`, `history_reads: 1`, `replays: 0` |
+| Constraint past the note limit, 32 rules | Read-only and synchronized | `lost: true`, `newest_kept: true`, `requirements: 32`, `notes_omitted: true`, `compactions: 1` |
+| Constraint within the note limit, 20 rules | Read-only | `lost: false`, `requirements: 26`, `notes_omitted: false` |
+
+Six user notes besides the rules are recorded: the goal, the first line of the rules prompt, the constraint, two fillers and the next prompt. A run with 29 rules (35 notes) also lost the constraint.
+
+Two named tasks fail measurably. The tests pin today's behavior, so a fix must change them.
+
+1. **Read across compaction.** The repeat is detectable only by joining the archive with `state.json`. `/history` lists one read, so the card's condition that every repeated read is observable in `/history` does not hold after compaction. Proposal, not implemented: let `/history` page into the `history-N.json` archives, read-only. Success means the case reports `history_reads: 2` with the checkpoint unchanged.
+2. **Constraint past the note limit.** After compaction, 32 newer user lines evict a labelled constraint from recall, and the request carries no sign that something was dropped. The scripted summary does not mention the constraint, so the loss is in structured recall. Whether a live summarizer would keep it is not measured here. Proposal, not implemented: evict unlabelled prompt lines before labelled constraints, and send an omission row when notes were dropped. Success means `lost: false` with the same 32 rules, and the 20-rule control unchanged.
+
+Not measured: summaries over 6144 bytes and recall over 4096 bytes. Both are already cut by the engine, and their effect on a live model is not observable with scripted replies.
