@@ -186,3 +186,75 @@ Two named tasks fail measurably. The tests pin today's behavior, so a fix must c
 2. **Constraint past the note limit.** After compaction, 32 newer user lines evict a labelled constraint from recall, and the request carries no sign that something was dropped. The scripted summary does not mention the constraint, so the loss is in structured recall. Whether a live summarizer would keep it is not measured here. Proposal, not implemented: evict unlabelled prompt lines before labelled constraints, and send an omission row when notes were dropped. Success means `lost: false` with the same 32 rules, and the 20-rule control unchanged.
 
 Not measured: summaries over 6144 bytes and recall over 4096 bytes. Both are already cut by the engine, and their effect on a live model is not observable with scripted replies.
+
+## Repair-decision evidence (`repairs/v1`)
+
+This section defines how failure identities move between repair rounds, how an unavailable environment shows up, and how wasted calls and premature stops are counted. The traces use scripted loopback replies, a three-test Python project and offline Linux Docker. They show what the checkpoint records after each round, never how often a live model repairs. `repairs/v1` records are separate from `outcomes/v1` and `tests/outcomes.ps1` does not read them. Repair decisions are unchanged: rounds depend on the outcome, snapshot freshness and `MAX_REPAIRS` (2), not on trends.
+
+Run the fixtures with:
+
+```sh
+cargo test --locked --bin onetool acceptance::workflow::repairs:: -- --test-threads=1 --nocapture
+```
+
+Each case prints one `REPAIRS` line with `fixture`, `case` and the counters below.
+
+### What is saved per round
+
+| Field in `state.json` | Content | Lifetime |
+|---|---|---|
+| `plan.checks` | One evidence entry per required suite: snapshot digest, outcome, the last 2 KiB of output and a report. The report maps each identified failure as a SHA-256 of the test id to a SHA-256 of its normalized diagnostic | Replaced by every verification. Cleared by any tool call that changes the project, so it holds the latest round only and is empty while a repair edits |
+| `plan.baseline` | The same, recorded before the task's first edit when the plan starts with a baseline check | Whole task |
+| `plan.repairs`, `plan.attempted` | Rounds started and the snapshot digests they started from | Whole task |
+| `plan.repair_calls` | Tool calls made after the first round started, cumulative | Whole task |
+
+There is no per-round history. A finished session shows only its last round, so its trend cannot be read from the checkpoint. Each trace therefore pauses after every round with `--repairs` set to the rounds already granted, reads `state.json`, and resumes with one more.
+
+### Patterns
+
+The [classifier](../src/session/verify/report/failures.rs) compares two rounds of the same check by failure identity, not by count. It is test-only and makes no decision.
+
+| Trend | Meaning |
+|---|---|
+| Decreasing | Fewer failures, none of them new. Not pass evidence: a renamed failing test also disappears |
+| Unchanged | Same failures with the same normalized diagnostics and outcome |
+| Changed | Same failing tests, at least one diagnostic or the outcome different |
+| Growing | New failures and none gone |
+| Mixed | Some gone and some new |
+| Unknown | Missing, truncated or ambiguous evidence, a different check or scope, or fewer tests run. Never progress or a stall |
+
+### Unavailable environment
+
+- **In band.** A dependency or environment failure is saved as that round's evidence. It is not repairable, so the task ends `Not verified: blocked: …` with a next step. Measured with `ModuleNotFoundError`; exit 126 or 127 and `command not found` take the same path in [`report.rs`](../src/session/verify/report.rs) but are not traced here. The trend depends on where the import fails. Inside one function, all tests still run and the same test fails with a new diagnostic, so the round reads as `changed`. At module level, fewer tests run, so it reads as `unknown`.
+- **Out of band.** A check that outlives `--command-seconds` saves no evidence. The task exits 1 with `verification environment unavailable`. The repair edit has already cleared the previous round, so the checkpoint holds no checks at all. Such a round has no trend and must not count as a stall. A check that cannot start, for example without Docker, returns the same error in [`verify.rs`](../src/session/verify.rs); only the timeout is traced.
+
+### Counters
+
+| Counter | Definition | Source |
+|---|---|---|
+| Wasted calls | `plan.repair_calls` when the task ends unverified, including blocked and unavailable endings; 0 when it is verified | Saved evidence |
+| Identity stop | The round after which a policy that stops on the first `unchanged` or `growing` trend would have ended the task | Per-round evidence from the paused trace |
+| Premature identity stop | An identity stop on a trace that the current policy went on to verify | Counterfactual: only a trace whose later rounds ran can report it |
+| Calls saved | `repair_calls` at the end minus `repair_calls` after the stopping round | Per-round evidence |
+
+These are the rules of the [same-limit simulator](../src/session/verify/report/failures/tests.rs) (`identity_stop_trades_late_fixes_for_repair_calls`), which calls a premature identity stop a false stop. It is renamed here because "false stop" in [Reading the results](#reading-the-results) means a no-progress loop stop on `rerun`.
+
+### Measured results
+
+Windows 11, Rust 1.100.1, Docker 29.10.1, 2026-12-21, scripted. Each repair used one tool call.
+
+| Case | Saved outcomes | Trends | Verification | Repair calls | Wasted | Identity stop |
+|---|---|---|---|---|---|---|
+| `decreasing` | assertion, assertion, passed | decreasing, decreasing | passed | 2 | 0 | none |
+| `unchanged` | assertion ×3 | unchanged, unchanged | failed: assertion | 2 | 2 | after round 1, saves 1 call |
+| `growing` | assertion ×3 | growing, growing | failed: assertion | 2 | 2 | after round 1, saves 1 call |
+| `late` (unchanged, then fixed) | assertion, assertion, passed | unchanged, decreasing | passed | 2 | 0 | after round 1, **premature**, saves 1 call |
+| `dependency` (import inside one function) | assertion, dependency | changed | blocked: dependency | 1 | 1 | none |
+| `unloadable` (import at module level) | assertion, dependency | unknown | blocked: dependency | 1 | 1 | none |
+| `timeout` | assertion (round 1 not saved) | none | unavailable, exit 1, no checks left | 1 | 1 | none |
+
+### Proposals, not implemented
+
+1. **Keep a bounded round record.** Add an optional list to the plan with the check, snapshot, outcome, counts and failure digests of each round, at most `MAX_REPAIRS + 1` entries and no log text. Baseline: a finished session keeps one of three rounds, and the `timeout` case keeps none. Success: the same seven traces run without pauses report the same trends from the final checkpoint alone, `timeout` still shows round 0, and the [compatibility round trip](compatibility.md#reproduce-the-checks) passes. This changes the checkpoint shape, so it needs the compatibility check and a changelog entry.
+2. **Read blocked rounds as unknown.** Baseline: a blocked round with comparable evidence (`dependency`) reads `changed`; `unloadable` already reads `unknown`. Success: both read `unknown` and the unit trends stay the same. No decision depends on it today.
+3. **Do not change the repair policy yet.** On these traces an identity stop saves one call on each stuck trace and turns the verified `late` trace into a premature stop. Scripted traces cannot show how often a late fix happens; that needs the observed repair outcomes of `live/v1`. Changing `MAX_REPAIRS`, `REPAIR_CALLS`, `REPAIR_SECONDS` or the stop rule needs an ADR first, with these counters as its baseline.

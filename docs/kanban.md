@@ -229,7 +229,13 @@ The second box stays open, because one of its conditions does not hold. After co
 **Design repair-decision evidence.** Record failure identities per repair round and define decreasing, unchanged and growing sets, plus unavailable-environment handling, within current budget limits. No additional repair rounds without measured benefit.
 
 - [ ] A fixture can present each pattern; counters identify the pattern from saved evidence. False stops and wasted calls are reported per the existing rules.
-- [ ] Improvement proposals cite baseline metrics, expected effect and evaluation method. Propose an ADR before changing repair budgets or policy defaults.
+- [x] Improvement proposals cite baseline metrics, expected effect and evaluation method. Propose an ADR before changing repair budgets or policy defaults.
+
+**Specified, 2026-12-21; engine unchanged.** The [`repairs/v1` contract](outcomes.md#repair-decision-evidence-repairsv1) lists what the checkpoint keeps per round, the six trends, both unavailable-environment paths and the counters. "False stop" already names the no-progress stop on `rerun`, so the simulator's false stop is a premature identity stop there. [`repairs.rs`](../src/acceptance/workflow/repairs.rs) runs seven CLI traces on a three-test Python project. Each trace pauses at the repair cap after every round and classifies the saved rounds with the unit-tested classifier through a test-only accessor in `verify.rs`; production code is unchanged.
+
+Windows 11, Rust 1.100.1, Docker 29.10.1, scripted: `cargo test --locked --bin onetool -j 1 acceptance::workflow::repairs:: -- --test-threads=1` passed 7/7. The decreasing, unchanged and growing traces read as such. An unchanged round before a fix is a premature identity stop. A missing dependency is saved and ends repair; it reads `changed` when the import fails inside one test and `unknown` when the test module cannot load. A check that outlives `--command-seconds` exits 1 and leaves no checks.
+
+The first box stays open, because one of its conditions holds only between rounds. Each pattern is identified from saved evidence only while the trace pauses after every round. A finished session keeps its last round, and every project-changing tool call clears the checks. Three proposals in the contract cite these baselines: a bounded round record, blocked rounds read as unknown, and no policy change before `live/v1` repair outcomes and an ADR. None is implemented, and no ADR location exists yet.
 
 ## Later decisions
 

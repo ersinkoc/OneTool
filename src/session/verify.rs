@@ -205,6 +205,18 @@ pub(super) async fn suites(
     Ok(checks)
 }
 
+/// Test-only: classify two saved rounds of one check with the unit-tested
+/// classifier, so acceptance fixtures never keep a second copy of it.
+#[cfg(test)]
+pub(crate) fn repair_trend(
+    previous: &serde_json::Value,
+    current: &serde_json::Value,
+) -> Result<String> {
+    let before = Evidence::deserialize(previous)?;
+    let after = Evidence::deserialize(current)?;
+    Ok(format!("{:?}", after.trend(&before)).to_lowercase())
+}
+
 #[cfg(test)]
 #[tokio::test]
 async fn different_failures_with_identical_previews_are_not_existing() -> Result<()> {
