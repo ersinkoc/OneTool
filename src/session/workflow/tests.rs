@@ -289,6 +289,39 @@ fn repair_budgets_survive_reload() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn repair_rounds_are_bounded_carry_no_log_text_and_load_when_absent() -> Result<()> {
+    let mut plan = Plan::new("Fix parser", &Project::default());
+    let saved = serde_json::to_value(&plan)?;
+    assert!(saved.get("rounds").is_none());
+    assert!(serde_json::from_value::<Plan>(saved)?.rounds.is_empty());
+
+    Round::record(&mut plan.rounds, 0, 0, &[]);
+    assert!(plan.rounds.is_empty());
+    for repair in 0..=MAX_REPAIRS {
+        // Verified twice, as after a pause: the later evidence stands.
+        for snapshot in ["first", "again"] {
+            let mut check = evidence(snapshot, Outcome::Assertion);
+            check.diagnostic = "private log".into();
+            Round::record(&mut plan.rounds, repair, repair, &[check]);
+        }
+    }
+    let text = serde_json::to_string(&plan)?;
+    assert!(!text.contains("private log") && !text.contains("first"));
+    let restored: Plan = serde_json::from_str(&text)?;
+    let seen: Vec<_> = restored
+        .rounds
+        .iter()
+        .map(|r| (r.repair, r.calls, r.checks[0].outcome))
+        .collect();
+    assert_eq!(
+        seen,
+        [0, 1, 2].map(|n| (n, n, Outcome::Assertion)),
+        "one entry per round"
+    );
+    Ok(())
+}
+
 fn evidence(snapshot: &str, outcome: Outcome) -> Evidence {
     Evidence {
         snapshot: snapshot.into(),

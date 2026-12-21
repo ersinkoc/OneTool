@@ -218,6 +218,23 @@ fn repair_round_trends_compare_identities_not_counts() {
 }
 
 #[test]
+fn a_kept_round_compares_like_its_evidence_up_to_the_failure_cap() {
+    let (one, two) = (round(&[("a", "x")]), round(&[("a", "x"), ("b", "x")]));
+    let kept = two.for_round();
+    assert_eq!(kept.trend(&one.for_round()), two.trend(&one));
+    assert_eq!(kept.trend(&two), Trend::Unchanged);
+    let names: Vec<_> = (0..129).map(|n| format!("t{n}")).collect();
+    let failing: Vec<_> = names.iter().map(|n| (n.as_str(), "x")).collect();
+    let tests: Vec<_> = names.iter().map(String::as_str).collect();
+    let at_cap = run_of(&tests, &failing[..128]);
+    assert_eq!(at_cap.for_round().trend(&at_cap), Trend::Unchanged);
+    let over = run_of(&tests, &failing);
+    assert_eq!(over.trend(&over), Trend::Unchanged);
+    assert_eq!(over.for_round().trend(&over), Trend::Unknown);
+    assert!(over.for_round().report.unwrap().counts.is_some());
+}
+
+#[test]
 fn identity_stop_trades_late_fixes_for_repair_calls() {
     use crate::session::workflow::{MAX_REPAIRS, REPAIR_CALLS, REPAIR_SECONDS};
     // Both policies get the same hard limits: MAX_REPAIRS rounds, each using

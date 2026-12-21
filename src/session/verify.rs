@@ -112,6 +112,17 @@ pub(super) struct Evidence {
 }
 
 impl Evidence {
+    /// A copy without log text: outcome, counts and failure digests.
+    pub(super) fn for_round(&self) -> Self {
+        Self {
+            snapshot: self.snapshot.clone(),
+            check: self.check.clone(),
+            outcome: self.outcome,
+            diagnostic: String::new(),
+            report: self.report.as_ref().map(Report::for_round),
+        }
+    }
+
     pub(super) fn summary(&self) -> String {
         format!(
             "VERIFY   {}  |  {}  |  snapshot {}",

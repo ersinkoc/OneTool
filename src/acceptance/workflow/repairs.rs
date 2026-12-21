@@ -2,9 +2,9 @@
 //! checkpoint after each round. Only the model is scripted, so these traces
 //! show what saved evidence can tell, never how often a live model repairs.
 //!
-//! The checkpoint keeps only the latest round, so each trace pauses after
-//! every round with `--repairs` one below the next round and reads
-//! `state.json` before resuming. A finished session alone cannot show a trend.
+//! Each trace runs twice. One run pauses after every round with `--repairs`
+//! one below the next round and reads `plan.checks`; the other never pauses.
+//! Both must give the same record from the final `plan.rounds` alone.
 use super::*;
 use crate::session::verify::repair_trend;
 
@@ -46,26 +46,38 @@ fn write(round: usize, bodies: [Body; 3]) -> Value {
 }
 
 struct Trace {
-    // Saved `plan.checks[0]` (null when none) and cumulative `plan.repair_calls` after each round.
-    checks: Vec<Value>,
-    calls: Vec<u64>,
-    repairs: u64,
+    plan: Value, // From the final checkpoint.
     last: Run,
 }
 
-// Round 0 is the task's own edit; round n follows repair n. Every round but
-// the last pauses at the repair cap; the last runs with `seconds`.
-async fn trace(case: &str, rounds: &[[Body; 3]], seconds: &str, ok: bool) -> Result<Trace> {
-    let tmp = fixture()?;
-    let root = tmp.path();
+// Round 0 is the task's own edit; round n follows repair n.
+fn round(n: usize, bodies: [Body; 3]) -> [Value; 2] {
+    [write(n, bodies), answer(&format!("answer {n}"))]
+}
+
+fn project(root: &Path) -> Result<()> {
     let host = root.join("project Ω");
     fs::write(host.join("test_case.py"), TESTS)?;
     fs::write(
         host.join("value.py"),
         "def a(): return 1\ndef b(): return 1\ndef c(): return 1\n",
     )?;
-    let dir = root.join(format!(".onetool/sessions/session-{case}"));
-    let (mut checks, mut calls) = (Vec::new(), Vec::new());
+    Ok(())
+}
+
+fn plan(root: &Path, case: &str) -> Result<Value> {
+    let file = root.join(format!(".onetool/sessions/session-{case}/state.json"));
+    let mut state: Value = serde_json::from_slice(&fs::read(file)?)?;
+    Ok(state["plan"].take())
+}
+
+// Every round but the last pauses at the repair cap; the last runs with
+// `seconds`. Each round's `plan.checks` must match its later `plan.rounds`.
+async fn paused(case: &str, rounds: &[[Body; 3]], seconds: &str, ok: bool) -> Result<Trace> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    project(root)?;
+    let mut observed = Vec::new();
     for (n, bodies) in rounds.iter().enumerate() {
         let cap = n.to_string();
         let final_round = n + 1 == rounds.len();
@@ -76,8 +88,7 @@ async fn trace(case: &str, rounds: &[[Body; 3]], seconds: &str, ok: bool) -> Res
         } else {
             args.extend(["--resume", case]);
         }
-        let replies = [write(n, *bodies), answer(&format!("answer {n}"))];
-        let run = invoke(root, &args, "", &replies, final_round && ok).await?;
+        let run = invoke(root, &args, "", &round(n, *bodies), final_round && ok).await?;
         if !final_round {
             ensure!(
                 run.stderr.contains("repair budget exhausted"),
@@ -85,50 +96,65 @@ async fn trace(case: &str, rounds: &[[Body; 3]], seconds: &str, ok: bool) -> Res
                 run.stderr
             );
         }
-        let state: Value = serde_json::from_slice(&fs::read(dir.join("state.json"))?)?;
-        let saved = state["plan"]["checks"]
-            .as_array()
-            .context("missing checks")?;
-        // An edit clears the evidence, so a check that never finishes leaves none.
-        ensure!(saved.len() <= 1, "one suite expected: {saved:?}");
-        checks.push(saved.first().cloned().unwrap_or(Value::Null));
-        calls.push(state["plan"]["repair_calls"].as_u64().context("calls")?);
+        let plan = plan(root, case)?;
+        // An edit clears the checks, so one that never finishes leaves none.
+        if let Some(check) = plan["checks"].get(0) {
+            let mut kept = check.clone();
+            kept["diagnostic"] = json!("");
+            let report = kept["report"].as_object_mut().context("missing report")?;
+            report.remove("command");
+            report.remove("confirmed_passes");
+            observed.push(json!({"repair": n, "calls": plan["repair_calls"], "checks": [kept]}));
+        }
         if final_round {
-            let repairs = state["plan"]["repairs"].as_u64().context("repairs")?;
-            return Ok(Trace {
-                checks,
-                calls,
-                repairs,
-                last: run,
-            });
+            assert_eq!(plan["rounds"], json!(observed), "{case}");
+            return Ok(Trace { plan, last: run });
         }
     }
     anyhow::bail!("empty trace")
 }
 
+async fn direct(case: &str, rounds: &[[Body; 3]], seconds: &str, ok: bool) -> Result<Trace> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    project(root)?;
+    let replies: Vec<_> = rounds
+        .iter()
+        .enumerate()
+        .flat_map(|(n, bodies)| round(n, *bodies))
+        .collect();
+    let args = [
+        "--command-seconds",
+        seconds,
+        "--mode",
+        "auto",
+        "--name",
+        case,
+        "Edit value.py",
+    ];
+    let last = invoke(root, &args, "", &replies, ok).await?;
+    Ok(Trace {
+        plan: plan(root, case)?,
+        last,
+    })
+}
+
+// Prints one `REPAIRS` record and returns it with the uninterrupted run.
+async fn trace(
+    case: &str,
+    rounds: &[[Body; 3]],
+    seconds: &str,
+    ok: bool,
+) -> Result<(Value, Trace)> {
+    let expected = paused(case, rounds, seconds, ok).await?.record(case)?;
+    let trace = direct(case, rounds, seconds, ok).await?;
+    let record = trace.record(case)?;
+    assert_eq!(record, expected, "paused and uninterrupted runs differ");
+    println!("REPAIRS {record}");
+    Ok((record, trace))
+}
+
 impl Trace {
-    // Rounds whose evidence reached the checkpoint: a round that left no
-    // evidence keeps the previous snapshot.
-    fn saved(&self) -> Vec<&Value> {
-        let mut rounds: Vec<&Value> = Vec::new();
-        for check in self.checks.iter().filter(|c| !c.is_null()) {
-            if rounds
-                .last()
-                .is_none_or(|r| r["snapshot"] != check["snapshot"])
-            {
-                rounds.push(check);
-            }
-        }
-        rounds
-    }
-
-    fn trends(&self) -> Result<Vec<String>> {
-        self.saved()
-            .windows(2)
-            .map(|pair| repair_trend(pair[0], pair[1]))
-            .collect()
-    }
-
     fn verification(&self) -> String {
         if self.last.code != 0 {
             return "unavailable".into();
@@ -139,52 +165,56 @@ impl Trace {
         "passed".into()
     }
 
-    // Prints one `REPAIRS` record and returns it for the assertions.
+    // Everything but `verification` comes from the final checkpoint.
     fn record(&self, case: &str) -> Result<Value> {
-        let trends = self.trends()?;
+        let rounds = self.plan["rounds"].as_array().context("missing rounds")?;
+        let trends = rounds
+            .windows(2)
+            .map(|pair| repair_trend(&pair[0]["checks"][0], &pair[1]["checks"][0]))
+            .collect::<Result<Vec<_>>>()?;
         let verified = self.verification() == "passed";
-        let spent = *self.calls.last().context("no rounds")?;
+        let repairs = self.plan["repairs"].as_u64().context("repairs")?;
+        let spent = self.plan["repair_calls"].as_u64().context("calls")?;
         // Counterfactual identity stop: end after the first unchanged or
         // growing round. Only a scripted trace knows what a later round did.
-        // Trends index saved rounds; only use them when every round was saved.
         let stop = trends
             .iter()
             .position(|t| t == "unchanged" || t == "growing")
-            .map(|i| i + 1)
-            .filter(|_| self.saved().len() == self.checks.len());
-        let record = json!({
+            .map(|i| &rounds[i + 1]);
+        let saved = match stop {
+            Some(round) => spent - round["calls"].as_u64().context("round calls")?,
+            None => 0,
+        };
+        Ok(json!({
             "fixture": "repairs/v1",
             "case": case,
-            "outcomes": self.saved().iter().map(|c| c["outcome"].clone()).collect::<Vec<_>>(),
-            "rounds_run": self.checks.len(),
-            "rounds_saved": self.saved().len(),
-            "final_checks": usize::from(self.checks.last().is_some_and(|c| !c.is_null())),
+            "outcomes": rounds.iter().map(|r| r["checks"][0]["outcome"].clone()).collect::<Vec<_>>(),
+            "rounds_run": repairs + 1,
+            "rounds_saved": rounds.len(),
+            "final_checks": self.plan["checks"].as_array().map(Vec::len),
             "trends": trends,
-            "repairs": self.repairs,
+            "repairs": repairs,
             "repair_calls": spent,
             "verification": self.verification(),
             "wasted_calls": if verified { 0 } else { spent },
             "identity_stop": {
-                "after_round": stop,
+                "after_round": stop.map(|r| r["repair"].clone()),
                 "premature": stop.is_some() && verified,
-                "calls_saved": stop.map_or(0, |k| spent - self.calls[k]),
+                "calls_saved": saved,
             },
-        });
-        println!("REPAIRS {record}");
-        Ok(record)
+        }))
     }
 }
 
 #[tokio::test]
 async fn decreasing_failures_reach_a_pass() -> Result<()> {
-    let trace = trace(
+    let (r, _) = trace(
         "decreasing",
         &[[Fail, Fail, Fail], [Fail, Pass, Pass], [Pass, Pass, Pass]],
         "30",
         true,
     )
     .await?;
-    let r = trace.record("decreasing")?;
     assert_eq!(r["outcomes"], json!(["assertion", "assertion", "passed"]));
     assert_eq!(r["trends"], json!(["decreasing", "decreasing"]));
     assert_eq!(r["verification"], "passed");
@@ -199,8 +229,7 @@ async fn decreasing_failures_reach_a_pass() -> Result<()> {
 
 #[tokio::test]
 async fn unchanged_failures_spend_every_round() -> Result<()> {
-    let trace = trace("unchanged", &[[Fail, Pass, Pass]; 3], "30", true).await?;
-    let r = trace.record("unchanged")?;
+    let (r, _) = trace("unchanged", &[[Fail, Pass, Pass]; 3], "30", true).await?;
     assert_eq!(r["trends"], json!(["unchanged", "unchanged"]));
     assert!(
         r["verification"]
@@ -218,14 +247,13 @@ async fn unchanged_failures_spend_every_round() -> Result<()> {
 
 #[tokio::test]
 async fn growing_failures_spend_every_round() -> Result<()> {
-    let trace = trace(
+    let (r, _) = trace(
         "growing",
         &[[Fail, Pass, Pass], [Fail, Fail, Pass], [Fail, Fail, Fail]],
         "30",
         true,
     )
     .await?;
-    let r = trace.record("growing")?;
     assert_eq!(r["trends"], json!(["growing", "growing"]));
     assert!(
         r["verification"]
@@ -245,14 +273,13 @@ async fn growing_failures_spend_every_round() -> Result<()> {
 // stop would have ended this verified task unverified.
 #[tokio::test]
 async fn an_unchanged_round_before_a_fix_is_a_premature_identity_stop() -> Result<()> {
-    let trace = trace(
+    let (r, _) = trace(
         "late",
         &[[Fail, Pass, Pass], [Fail, Pass, Pass], [Pass, Pass, Pass]],
         "30",
         true,
     )
     .await?;
-    let r = trace.record("late")?;
     assert_eq!(r["trends"], json!(["unchanged", "decreasing"]));
     assert_eq!(r["verification"], "passed");
     assert_eq!(r["wasted_calls"], 0);
@@ -266,14 +293,13 @@ async fn an_unchanged_round_before_a_fix_is_a_premature_identity_stop() -> Resul
 // In band: the blocked round is saved, and repair stops on its outcome.
 #[tokio::test]
 async fn a_missing_dependency_is_saved_and_ends_repair() -> Result<()> {
-    let trace = trace(
+    let (r, _) = trace(
         "dependency",
         &[[Fail, Pass, Pass], [Missing, Pass, Pass]],
         "30",
         true,
     )
     .await?;
-    let r = trace.record("dependency")?;
     assert_eq!(r["outcomes"], json!(["assertion", "dependency"]));
     assert!(
         r["verification"]
@@ -292,14 +318,13 @@ async fn a_missing_dependency_is_saved_and_ends_repair() -> Result<()> {
 // In band, module level: fewer tests run, so the blocked round is unknown.
 #[tokio::test]
 async fn an_unloadable_test_module_is_saved_as_an_unknown_round() -> Result<()> {
-    let trace = trace(
+    let (r, _) = trace(
         "unloadable",
         &[[Fail, Pass, Pass], [Unloadable, Pass, Pass]],
         "30",
         true,
     )
     .await?;
-    let r = trace.record("unloadable")?;
     assert_eq!(r["outcomes"], json!(["assertion", "dependency"]));
     assert!(
         r["verification"]
@@ -312,33 +337,63 @@ async fn an_unloadable_test_module_is_saved_as_an_unknown_round() -> Result<()> 
     Ok(())
 }
 
-// Out of band: a check that never finishes leaves no evidence for its round.
+// Out of band: a check that never finishes adds no round; round 0 stays.
 #[tokio::test]
 async fn an_unfinished_check_leaves_its_round_unsaved() -> Result<()> {
-    let trace = trace(
+    let (r, run) = trace(
         "timeout",
         &[[Fail, Pass, Pass], [Pass, Slow, Pass]],
         "15",
         false,
     )
     .await?;
-    let r = trace.record("timeout")?;
     assert!(
-        trace
-            .last
+        run.last
             .stderr
             .contains("verification environment unavailable"),
         "{}",
-        trace.last.stderr
+        run.last.stderr
     );
     assert_eq!(
         (r["rounds_run"].as_u64(), r["rounds_saved"].as_u64()),
         (Some(2), Some(1))
     );
-    // The repair edit already cleared round 0, so the checkpoint holds nothing.
+    // The repair edit cleared the checks; only the round record keeps round 0.
     assert_eq!(r["final_checks"], 0);
+    assert_eq!(r["outcomes"], json!(["assertion"]));
     assert_eq!(r["trends"], json!([]));
     assert_eq!(r["verification"], "unavailable");
     assert_eq!(r["wasted_calls"], 1);
+    Ok(())
+}
+
+// A repair that answers without an edit still counts: same snapshot, no calls.
+#[tokio::test]
+async fn a_repair_without_an_edit_is_kept_as_an_unchanged_round() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    project(root)?;
+    let [edit, first] = round(0, [Fail, Pass, Pass]);
+    let args = ["--mode", "auto", "--name", "idle", "Edit value.py"];
+    let last = invoke(
+        root,
+        &args,
+        "",
+        &[edit, first, answer("still broken")],
+        true,
+    )
+    .await?;
+    assert!(last.stdout.contains("No new snapshot"), "{}", last.stdout);
+    let plan = plan(root, "idle")?;
+    let rounds = plan["rounds"].as_array().context("missing rounds")?;
+    assert_eq!(rounds.len(), 2);
+    assert_eq!(
+        rounds[0]["checks"][0]["snapshot"],
+        rounds[1]["checks"][0]["snapshot"]
+    );
+    let r = Trace { plan, last }.record("idle")?;
+    println!("REPAIRS {r}");
+    assert_eq!(r["trends"], json!(["unchanged"]));
+    assert_eq!((&r["repairs"], &r["repair_calls"]), (&json!(1), &json!(0)));
     Ok(())
 }

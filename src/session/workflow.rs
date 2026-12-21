@@ -76,6 +76,33 @@ enum Phase {
     Answered,
 }
 
+/// The required suites as verified after `repair` rounds, kept because an edit
+/// clears `Plan::checks`. Measurement only: nothing decides on it. Preserved
+/// regressions and milestone checks are not included.
+#[derive(Serialize, Deserialize)]
+struct Round {
+    repair: u8,
+    calls: u8, // `repair_calls` so far.
+    checks: Vec<Evidence>,
+}
+
+impl Round {
+    // Verifying again before the next repair replaces that round's entry, so
+    // there are at most MAX_REPAIRS + 1. Without a required suite there is
+    // nothing to compare.
+    fn record(rounds: &mut Vec<Self>, repair: u8, calls: u8, checks: &[Evidence]) {
+        if checks.is_empty() {
+            return;
+        }
+        rounds.retain(|r| r.repair < repair);
+        rounds.push(Self {
+            repair,
+            calls,
+            checks: checks.iter().map(Evidence::for_round).collect(),
+        });
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Plan {
     pub(super) goal: String,
@@ -93,6 +120,9 @@ pub(super) struct Plan {
     repair_calls: u8,
     repair_started: Option<u64>,
     attempted: Vec<String>,
+    // Absent until a repair starts, so other tasks keep the earlier shape.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rounds: Vec<Round>,
     stop: Option<String>,
     // Absent unless the task wrote dependent `Milestone:` lines, so direct
     // tasks keep the earlier checkpoint shape.
@@ -141,6 +171,7 @@ impl Plan {
             repair_calls: 0,
             repair_started: None,
             attempted: Vec::new(),
+            rounds: Vec::new(),
             stop: None,
             milestones,
             milestone_note,
@@ -724,6 +755,14 @@ impl Session {
         self.check_preserved(shell, limits.command_seconds, &hash, false)
             .await?;
         let plan = self.plan.as_mut().context("missing plan")?;
+        if plan.repairs > 0 {
+            Round::record(
+                &mut plan.rounds,
+                plan.repairs,
+                plan.repair_calls,
+                &plan.checks,
+            );
+        }
         if plan.status(&hash) == "passed" {
             return Ok(Some(text));
         }
@@ -748,6 +787,9 @@ impl Session {
             && fresh
             && plan.repairs < MAX_REPAIRS
         {
+            if plan.repairs == 0 {
+                Round::record(&mut plan.rounds, 0, 0, &plan.checks);
+            }
             plan.repairs += 1;
             plan.attempted.push(hash);
             plan.phase = Phase::Repair;

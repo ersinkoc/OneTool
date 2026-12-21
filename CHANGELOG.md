@@ -4,6 +4,8 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Keep a bounded [record of each repair round](docs/outcomes.md#what-is-saved-per-round) in the checkpoint once a repair starts: outcome, counts and failure digests, without log text. Repair decisions, limits and machine output are unchanged, and tasks without a repair keep the earlier checkpoint shape.
+
 ## [0.2.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.2.0) - 2026-12-21
 
 **Milestones and project guidance.** Tasks can declare dependent milestones that only their own checks can mark met, and `--agents-md` sends a project's `AGENTS.md` files beside a request. Both are opt-in: tasks without `Milestone:` lines and invocations without `--agents-md` behave as in v0.1.0.

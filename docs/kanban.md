@@ -8,11 +8,10 @@
 | --- | --- | --- |
 | Blocked | [OT-Core-06 · Windows ARM64](#ot-core-06--cross-platform-native-acceptance-matrix) | Windows 11 Arm with local Linux Arm Docker; matrix 5/6 |
 | Open, 1 of 2 | [OT-Intel-01 · Context retention](#ot-intel-01) | Repeated reads visible in `/history` after compaction; labelled constraints kept past the note limit |
-| Open, 1 of 2 | [OT-Intel-02 · Repair evidence](#ot-intel-02) | A bounded per-round record in the checkpoint |
 | Designed, not run | [OT-Eval-01 · Live evaluation](#ot-eval-01) | Authorization for live runs; model identity in machine output |
 | Waiting | [OT-Storage-01 · Checkpoint format](#ot-storage-01) | Measured transfer, durability or migration benefit, then an ADR |
 | Deferred | [OT-Int-01 · Integrations](#ot-int-01) | A baseline of measured task outcomes, then an ADR |
-| Done | [OT-Qual-01](#ot-qual-01), [OT-Qual-02](#ot-qual-02), [OT-Qual-03](#ot-qual-03), [OT-Qual-04](#ot-qual-04), [OT-Doc-01](#ot-doc-01) | — |
+| Done | [OT-Qual-01](#ot-qual-01), [OT-Qual-02](#ot-qual-02), [OT-Qual-03](#ot-qual-03), [OT-Qual-04](#ot-qual-04), [OT-Doc-01](#ot-doc-01), [OT-Intel-02](#ot-intel-02) | — |
 | Released in v0.1.0 | [Core release cards](#core-release-cards) and [earlier Core cards](#ot-core-07--cli-and-checkpoint-compatibility) | Cards were not updated one by one; see [Releases](#releases) |
 
 ## Core release cards
@@ -221,14 +220,18 @@ The second box stays open, because one of its conditions does not hold. After co
 
 **Design repair-decision evidence.** Record failure identities per repair round and define decreasing, unchanged and growing sets, plus unavailable-environment handling, within current budget limits. No additional repair rounds without measured benefit.
 
-- [ ] A fixture can present each pattern; counters identify the pattern from saved evidence. False stops and wasted calls are reported per the existing rules.
+- [x] A fixture can present each pattern; counters identify the pattern from saved evidence. False stops and wasted calls are reported per the existing rules.
 - [x] Improvement proposals cite baseline metrics, expected effect and evaluation method. Propose an ADR before changing repair budgets or policy defaults.
 
 **Specified, 2026-12-21; engine unchanged.** The [`repairs/v1` contract](outcomes.md#repair-decision-evidence-repairsv1) lists what the checkpoint keeps per round, the six trends, both unavailable-environment paths and the counters. "False stop" already names the no-progress stop on `rerun`, so the simulator's false stop is a premature identity stop there. [`repairs.rs`](../src/acceptance/workflow/repairs.rs) runs seven CLI traces on a three-test Python project. Each trace pauses at the repair cap after every round and classifies the saved rounds with the unit-tested classifier through a test-only accessor in `verify.rs`; production code is unchanged.
 
 Windows 11, Rust 1.100.1, Docker 29.10.1, scripted: `cargo test --locked --bin onetool -j 1 acceptance::workflow::repairs:: -- --test-threads=1` passed 7/7. The decreasing, unchanged and growing traces read as such. An unchanged round before a fix is a premature identity stop. A missing dependency is saved and ends repair; it reads `changed` when the import fails inside one test and `unknown` when the test module cannot load. A check that outlives `--command-seconds` exits 1 and leaves no checks.
 
-The first box stays open, because one of its conditions holds only between rounds. Each pattern is identified from saved evidence only while the trace pauses after every round. A finished session keeps its last round, and every project-changing tool call clears the checks. Three proposals in the contract cite these baselines: a bounded round record, blocked rounds read as unknown, and no policy change before `live/v1` repair outcomes and an ADR. None is implemented, and no ADR location exists yet.
+At that point the first box stayed open: a finished session kept only its last round. Three proposals in the contract cite these baselines: a bounded round record, blocked rounds read as unknown, and no policy change before `live/v1` repair outcomes and an ADR.
+
+**Round record implemented, 2026-12-21.** Once a repair starts, the checkpoint keeps up to three rounds in `plan.rounds`: outcome, counts, failure digests and calls so far, without log text. Each of the seven traces now also runs without pauses, and an eighth pins a repair that answers without an edit (`unchanged`, no calls). The final checkpoint alone gives the same record as the paused run, and `timeout` still shows round 0. That closes the first box. Trends are still classified by test-only code; OneTool does not print them. No decision reads the record, so budgets and policy are unchanged and no ADR was needed. The other two proposals stay open in the contract. The record leaves out preserved regressions and milestone checks.
+
+Windows 11, Rust 1.100.1, Docker 29.10.1, scripted, on a working tree based on `b91e67b`: formatting, Clippy, the release build and 304+1+2 tests passed. The 304 ran as three parallel shards, each serial. `tests/compatibility.ps1` passed against v0.1.0 and v0.0.11, and `tests/automation.ps1 -ExitCriteria` passed. Those round trips never repair, so they do not exercise the new field; [unit tests](../src/session/workflow/tests.rs) cover loading a plan without it and reloading one with it. An older build opening a checkpoint that has the record is not tested.
 
 ## Later decisions
 

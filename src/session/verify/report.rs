@@ -6,7 +6,7 @@ use super::{Outcome, Suite};
 use crate::shell::CommandOutput;
 use serde::{Deserialize, Serialize};
 
-#[derive(Default, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct Counts {
     passed: u64,
     failed: u64,
@@ -29,7 +29,30 @@ pub(in crate::session) struct Report {
     confirmed_passes: std::collections::BTreeSet<String>,
 }
 
+// Above this many failing tests a repair round keeps counts only, so a
+// comparison reads as unknown instead of growing the checkpoint.
+const ROUND_FAILURES: usize = 128;
+
 impl Report {
+    /// The part a repair round keeps: no command and no pass list.
+    pub(super) fn for_round(&self) -> Self {
+        Self {
+            scope: self.scope,
+            command: None,
+            exit_code: self.exit_code,
+            duration_ms: self.duration_ms,
+            complete: self.complete,
+            truncated: self.truncated,
+            counts: self.counts.clone(),
+            failures: self
+                .failures
+                .as_ref()
+                .filter(|f| f.len() <= ROUND_FAILURES)
+                .cloned(),
+            confirmed_passes: Default::default(),
+        }
+    }
+
     pub(in crate::session) fn counts(&self) -> serde_json::Value {
         serde_json::json!(self.counts)
     }
