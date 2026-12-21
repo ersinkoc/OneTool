@@ -4,7 +4,7 @@
 
 ## Prebuilt binaries
 
-Once v0.2.0 is published, use the installer for your platform or download a binary and `SHA256SUMS` from the [GitHub release](https://github.com/ersinkoc/OneTool/releases/tag/v0.2.0). No Rust toolchain is required.
+Use the installer for your platform or download a binary and `SHA256SUMS` from the [v0.2.0 GitHub release](https://github.com/ersinkoc/OneTool/releases/tag/v0.2.0). No Rust toolchain is required.
 
 | Platform | Architecture | Installer requirements |
 | --- | --- | --- |
