@@ -1,8 +1,18 @@
 #Requires -Version 7.4
 # Compile the same acceptance module against both revisions. Only temporary
 # copies get the test module; neither the checkout nor real sessions are used as fixtures.
+param(
+    # The published release whose sessions the checkout must read.
+    [ValidateSet('v0.1.0', 'v0.0.11')]
+    [string]$Baseline = 'v0.1.0'
+)
 $ErrorActionPreference = 'Stop'
-$release = 'df4d445db47e7d702ce2edcf969dc43fe330ed3f' # v0.0.11
+$release = @{
+    'v0.1.0'  = '99941fb679cec09151d10419cad5060e8a659ce1'
+    'v0.0.11' = 'df4d445db47e7d702ce2edcf969dc43fe330ed3f'
+}[$Baseline]
+# Files the release compiles in with include_str!, beyond src and the SSE fixtures.
+$included = @{ 'v0.1.0' = @('docs/cli.md'); 'v0.0.11' = @() }[$Baseline]
 
 function Invoke-Case($Tree, $Case) {
     $name = "acceptance::workflow::compatibility::$Case"
@@ -21,8 +31,8 @@ try {
     $new = Join-Path $scratch 'candidate'
     $null = New-Item -ItemType Directory -Path $scratch
     try {
-        git archive --format=zip "--output=$scratch/release.zip" $release -- Cargo.toml Cargo.lock README.md src tests/answer.sse tests/bash.sse
-        if ($LASTEXITCODE) { throw 'Local v0.0.11 source required' }
+        git archive --format=zip "--output=$scratch/release.zip" $release -- Cargo.toml Cargo.lock README.md src tests/answer.sse tests/bash.sse @included
+        if ($LASTEXITCODE) { throw "Local $Baseline source required" }
         [IO.Compression.ZipFile]::ExtractToDirectory("$scratch/release.zip", $old)
         $null = New-Item -ItemType Directory -Path $new, "$new/tests", "$new/docs"
         Copy-Item Cargo.toml, Cargo.lock, README.md, src -Destination $new -Recurse
@@ -40,6 +50,7 @@ try {
         Move-Item -LiteralPath $sessions -Destination "$scratch/upgraded"
         Copy-Item -LiteralPath "$scratch/backup" -Destination $sessions -Recurse
         Invoke-Case $old 'rollback'
+        Write-Output "Round trip passed against $Baseline ($release)"
     } finally {
         Remove-Item -LiteralPath $scratch -Recurse -Force
     }
