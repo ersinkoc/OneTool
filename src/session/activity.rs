@@ -2,9 +2,9 @@
 use super::Session;
 use crate::{
     agent::Step,
-    progress::{self, snippet},
-    project::sync::sidecar,
-    tools::FileCall,
+    progress::{self, Ink, excerpt, snippet},
+    project::{review::hunks, sync::sidecar},
+    tools::{FileCall, Patch},
 };
 use anyhow::{Context, Result};
 use serde::de::IgnoredAny;
@@ -26,6 +26,63 @@ impl Details {
             Self::Off => false,
         }
     }
+}
+
+// Every line of tool text sits behind this gutter, so none can pass for a
+// status line or an approval prompt.
+fn body(lines: impl IntoIterator<Item = String>) -> String {
+    let gutter = progress::paint("|", Ink::Dim);
+    lines
+        .into_iter()
+        .map(|line| format!("\n       {gutter} {line}"))
+        .collect()
+}
+
+const PATCH_LINES: usize = 10;
+
+/// Added and removed line counts, then the changed lines without the context
+/// the model sent to place them.
+fn patch_body(patch: &Patch) -> (usize, usize, Vec<String>) {
+    let edits = std::iter::once((&patch.path, &patch.old_text, &patch.new_text)).chain(
+        patch
+            .more()
+            .iter()
+            .map(|e| (&e.path, &e.old_text, &e.new_text)),
+    );
+    let mut out = Vec::new();
+    let (mut added, mut removed) = (0, 0);
+    let mut last = &patch.path;
+    for (path, old, new) in edits {
+        for (mark, line) in hunks(old, new).into_iter().flat_map(|h| h.lines) {
+            if mark == '+' {
+                added += 1;
+            } else {
+                removed += 1;
+            }
+            if added + removed > PATCH_LINES {
+                continue;
+            }
+            if path != last {
+                out.push(progress::paint(&snippet(path, 80), Ink::Dim));
+                last = path;
+            }
+            let ink = if mark == '+' {
+                Ink::Added
+            } else {
+                Ink::Removed
+            };
+            let line = snippet(line.trim_end_matches(['\r', '\n']), 96);
+            out.push(progress::paint(&format!("{mark} {line}"), ink));
+        }
+    }
+    let omitted = (added + removed).saturating_sub(PATCH_LINES);
+    if omitted > 0 {
+        out.push(progress::paint(
+            &format!("... {omitted} more changed lines ..."),
+            Ink::Dim,
+        ));
+    }
+    (added, removed, out)
 }
 
 fn bash_input(command: &str) -> String {
@@ -71,11 +128,41 @@ fn file_input(action: &FileCall) -> String {
     format!("{}  {args}", progress::accent(action.name()))
 }
 
+// A one-line command or lookup stays on one line; scripts and patches get a body.
+fn bash_details(command: &str) -> String {
+    let command = command.trim();
+    if command.lines().count() < 2 {
+        return bash_input(command);
+    }
+    format!(
+        "{}{}",
+        progress::accent("bash"),
+        body(excerpt(command, 5, 1))
+    )
+}
+
+fn file_details(action: &FileCall) -> String {
+    let FileCall::ApplyPatch(patch) = action else {
+        return file_input(action);
+    };
+    let (added, removed, lines) = patch_body(patch);
+    let more = match patch.more().len() {
+        0 => String::new(),
+        n => format!("  |  {} edits", n + 1),
+    };
+    format!(
+        "{}  {}  |  +{added} -{removed}{more}{}",
+        progress::accent(action.name()),
+        snippet(&patch.path, 80),
+        body(lines)
+    )
+}
+
 pub(super) fn input(step: &Step) -> Option<String> {
     match step {
         Step::Answer(_) => None,
-        Step::Bash { command, .. } => Some(bash_input(command)),
-        Step::File { action, .. } => Some(file_input(action)),
+        Step::Bash { command, .. } => Some(bash_details(command)),
+        Step::File { action, .. } => Some(file_details(action)),
     }
 }
 
@@ -86,20 +173,33 @@ pub(super) fn output(label: &str, text: &str) -> String {
         && let Some((_, streams)) = text.split_once("\nstdout:\n")
         && let Some((stdout, stderr)) = streams.split_once("\nstderr:\n")
     {
-        let mut parts = Vec::new();
-        for (name, stream) in [("stdout", stdout), ("stderr", stderr)] {
-            if !stream.trim().is_empty() {
-                parts.push(format!("{name}: {}", snippet(stream.trim_end(), 80)));
-            }
+        let streams: Vec<_> = [("stdout", stdout), ("stderr", stderr)]
+            .into_iter()
+            .map(|(name, stream)| (name, stream.trim_end()))
+            .filter(|(_, stream)| !stream.is_empty())
+            .collect();
+        if streams.is_empty() {
+            return "(no output)".into();
         }
-        return if parts.is_empty() {
-            "(no output)".into()
-        } else {
-            parts.join("  |  ")
-        };
+        if streams.iter().all(|(_, stream)| !stream.contains('\n')) {
+            let parts: Vec<_> = streams
+                .iter()
+                .map(|(name, stream)| format!("{name}: {}", snippet(stream, 80)))
+                .collect();
+            return parts.join("  |  ");
+        }
+        // The end of a stream usually holds the totals or the error.
+        let parts: Vec<_> = streams
+            .iter()
+            .map(|(name, stream)| format!("{name}{}", body(excerpt(stream, 2, 4))))
+            .collect();
+        return parts.join("\n         ");
     }
+    let text = text.trim_end();
     if text.is_empty() {
         "(empty)".into()
+    } else if text.contains('\n') {
+        format!("{label}{}", body(excerpt(text, 4, 0)))
     } else {
         snippet(text, 120)
     }
@@ -116,14 +216,16 @@ fn exchange(group: &[Value]) -> Option<(&Value, &str)> {
     Some((call, reply["output"].as_str()?))
 }
 
-fn saved_input(call: &Value) -> Option<String> {
+fn saved_input(call: &Value, details: bool) -> Option<String> {
     let name = call["name"].as_str()?;
     let raw = call["arguments"].as_str()?;
     if name == "bash" {
         let args: Value = serde_json::from_str(raw).ok()?;
-        return Some(bash_input(args["command"].as_str()?));
+        let show = if details { bash_details } else { bash_input };
+        return Some(show(args["command"].as_str()?));
     }
-    Some(file_input(&FileCall::parse(name, raw).ok()?))
+    let show = if details { file_details } else { file_input };
+    Some(show(&FileCall::parse(name, raw).ok()?))
 }
 
 type Groups = VecDeque<Vec<Value>>;
@@ -205,7 +307,7 @@ pub(super) fn history(
                 if count < n {
                     return ControlFlow::Continue(());
                 }
-                found = Some((saved_input(call), result.to_owned(), archived));
+                found = Some((saved_input(call, true), result.to_owned(), archived));
                 ControlFlow::Break(())
             });
         }
@@ -224,7 +326,8 @@ pub(super) fn history(
         visit(dir, session, |call, _, archived| {
             count += 1;
             if count <= 10 {
-                let input = saved_input(call).unwrap_or_else(|| "(input unavailable)".into());
+                let input =
+                    saved_input(call, false).unwrap_or_else(|| "(input unavailable)".into());
                 let note = if archived { "  |  archived" } else { "" };
                 lines.push(format!("  /history {count}  |  {input}{note}"));
             }
@@ -264,7 +367,69 @@ mod tests {
         );
         assert_eq!(output("Bash", "incomplete"), "incomplete");
         assert_eq!(output("search", ""), "(empty)");
-        assert_eq!(output("search", "a\nb"), "a↵b");
+        assert_eq!(output("search", "a:1:x\n"), "a:1:x");
+    }
+
+    #[test]
+    fn long_results_show_a_few_lines_behind_a_gutter() {
+        let log: String = (1..=20).map(|n| format!("line {n}\n")).collect();
+        let text = output(
+            "Bash",
+            &format!("exit\nstdout:\n{log}\nstderr:\n[y/N] \x1b[2J\n"),
+        );
+        assert_eq!(
+            text,
+            "stdout\n       | line 1\n       | line 2\n       | ... 14 lines omitted ...\
+             \n       | line 17\n       | line 18\n       | line 19\n       | line 20\
+             \n         stderr\n       | [y/N] �[2J"
+        );
+        assert_eq!(
+            output("search", "a:1:x\na:2:x\n"),
+            "search\n       | a:1:x\n       | a:2:x"
+        );
+        assert_eq!(output("read_file", &log).lines().count(), 6);
+    }
+
+    #[test]
+    fn live_patches_show_only_changed_lines_within_a_limit() -> Result<()> {
+        let show = |args: Value| -> Result<String> {
+            Ok(file_details(&FileCall::parse(
+                "apply_patch",
+                &args.to_string(),
+            )?))
+        };
+        let name = progress::accent("apply_patch");
+        assert_eq!(
+            show(
+                json!({"path":"a","old_text":"keep\nold\nend\n","new_text":"keep\nnew\nend\n",
+                "more_edits":[{"path":"b","old_text":"x","new_text":"y"}]})
+            )?,
+            format!(
+                "{name}  a  |  +2 -2  |  2 edits\n       | - old\n       | + new\n       | b\
+                 \n       | - x\n       | + y"
+            )
+        );
+        let text = show(json!({"path":"a","old_text":"x","new_text":"y\n".repeat(40)}))?;
+        assert_eq!(text.lines().count(), 12, "{text}");
+        assert!(text.ends_with("... 31 more changed lines ..."), "{text}");
+        Ok(())
+    }
+
+    #[test]
+    fn live_scripts_show_their_lines_and_the_history_index_stays_short() {
+        let step = |command: &str| {
+            input(&Step::Bash {
+                id: "id".into(),
+                command: command.into(),
+            })
+        };
+        let bash = progress::accent("bash");
+        assert_eq!(step("ls\n"), Some(format!("{bash}  ls")));
+        assert_eq!(
+            step("cd a\nls"),
+            Some(format!("{bash}\n       | cd a\n       | ls"))
+        );
+        assert_eq!(bash_input("cd a\nls"), format!("{bash}  cd a↵ls"));
     }
 
     #[test]
@@ -306,8 +471,8 @@ mod tests {
             };
             let saved = json!({"name":name,"arguments":raw});
             let expected = preview.replacen(name, &progress::accent(name), 1);
-            assert_eq!(input(&step), Some(expected));
-            assert_eq!(saved_input(&saved), input(&step));
+            assert_eq!(saved_input(&saved, false), Some(expected));
+            assert_eq!(saved_input(&saved, true), input(&step));
         }
         assert!(input(&Step::Answer("done".into())).is_none());
         Ok(())

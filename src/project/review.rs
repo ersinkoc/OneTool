@@ -217,6 +217,38 @@ fn file_diff(out: &mut String, old: &str, new: &str) -> Result<()> {
         writeln!(out, "  Large text: {} -> {} bytes", a.len(), b.len())?;
         return Ok(());
     }
+    for hunk in hunks(a, b) {
+        for (i, (mark, line)) in hunk.lines.into_iter().enumerate() {
+            if over_limit(out) {
+                return Ok(());
+            }
+            if i == 0 {
+                writeln!(out, "@@ -{} +{} @@", hunk.old, hunk.new)?;
+            }
+            let body = line.strip_suffix('\n').unwrap_or(line);
+            let end = body.floor_char_boundary(512);
+            let tail = if end < body.len() {
+                "... [line truncated]"
+            } else {
+                ""
+            };
+            writeln!(out, "{mark}{}{tail}", clean(&body[..end]))?;
+            if !line.ends_with('\n') {
+                out.push_str("\\ No newline at end of file\n");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Adjacent changed lines, marked `-` or `+`, at 1-based positions in each text.
+pub(crate) struct Hunk<'a> {
+    old: usize,
+    new: usize,
+    pub(crate) lines: Vec<(char, &'a str)>,
+}
+
+pub(crate) fn hunks<'a>(a: &'a str, b: &'a str) -> Vec<Hunk<'a>> {
     let left: Vec<_> = a.split_inclusive('\n').collect();
     let right: Vec<_> = b.split_inclusive('\n').collect();
     let prefix = left.iter().zip(&right).take_while(|(x, y)| x == y).count();
@@ -247,8 +279,9 @@ fn file_diff(out: &mut String, old: &str, new: &str) -> Result<()> {
         }
     }
     let (mut i, mut j) = (0, 0);
+    let mut found: Vec<Hunk> = Vec::new();
     let mut header = true;
-    while (i < a.len() || j < b.len()) && !over_limit(out) {
+    while i < a.len() || j < b.len() {
         if !lcs.is_empty() && i < a.len() && j < b.len() && a[i] == b[j] {
             i += 1;
             j += 1;
@@ -256,11 +289,15 @@ fn file_diff(out: &mut String, old: &str, new: &str) -> Result<()> {
             continue;
         }
         if header {
-            writeln!(out, "@@ -{} +{} @@", prefix + i + 1, prefix + j + 1)?;
+            found.push(Hunk {
+                old: prefix + i + 1,
+                new: prefix + j + 1,
+                lines: Vec::new(),
+            });
             header = false;
         }
         let k = i * width + j;
-        let (mark, line) =
+        let change =
             if i < a.len() && (j == b.len() || lcs.is_empty() || lcs[k + width] >= lcs[k + 1]) {
                 i += 1;
                 ('-', a[i - 1])
@@ -268,19 +305,11 @@ fn file_diff(out: &mut String, old: &str, new: &str) -> Result<()> {
                 j += 1;
                 ('+', b[j - 1])
             };
-        let body = line.strip_suffix('\n').unwrap_or(line);
-        let end = body.floor_char_boundary(512);
-        let tail = if end < body.len() {
-            "... [line truncated]"
-        } else {
-            ""
-        };
-        writeln!(out, "{mark}{}{tail}", clean(&body[..end]))?;
-        if !line.ends_with('\n') {
-            out.push_str("\\ No newline at end of file\n");
+        if let Some(hunk) = found.last_mut() {
+            hunk.lines.push(change);
         }
     }
-    Ok(())
+    found
 }
 
 #[cfg(test)]

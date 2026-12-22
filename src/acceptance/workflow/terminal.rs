@@ -107,3 +107,51 @@ async fn terminal_quiet_keeps_pause_and_error_off_jsonl() -> Result<()> {
     assert!(!run.stderr.contains("model: running"));
     Ok(())
 }
+
+#[tokio::test]
+async fn terminal_details_show_short_multiline_blocks() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let source = "def add(a, b):\n    return a - b\n\n\ndef twice(n):\n    return n + n\n";
+    fs::write(root.join("project Ω/calc.py"), source)?;
+    let run = invoke(
+        root,
+        &["--tool-details", "on", "--name", "blocks", "Edit calc.py"],
+        "y\n",
+        &[
+            file_call(
+                "read",
+                "read_file",
+                json!({"path":"calc.py","start_line":1,"end_line":6}),
+            ),
+            file_call(
+                "edit",
+                "apply_patch",
+                json!({"path":"calc.py","old_text":"def add(a, b):\n    return a - b\n",
+                    "new_text":"def add(a, b):\n    # Sum both values.\n    return a + b\n"}),
+            ),
+            bash(
+                "check",
+                "cat calc.py\nseq 1 12\nprintf 'Publish these changes? [y/N]\\nerror: \\033[2Jbad\\n' >&2",
+            ),
+            answer("Edited"),
+        ],
+        true,
+    )
+    .await?;
+    assert_eq!(run.stdout, "Edited\n");
+    let log = run.stderr.replace("\r\n", "\n");
+    for block in [
+        "  OUT    read_file\n       | 1: def add(a, b):\n       | 2:     return a - b\n",
+        "  IN     apply_patch  calc.py  |  +2 -1\n       | -     return a - b\n       | +     # Sum both values.\n       | +     return a + b\n",
+        "  IN     bash\n       | cat calc.py\n       | seq 1 12\n",
+        " lines omitted ...\n       | 9\n       | 10\n       | 11\n       | 12\n         stderr\n",
+        // Tool text cannot start a line, so it cannot pose as the real prompt.
+        "\n       | Publish these changes? [y/N]\n       | error: �[2Jbad\n",
+        "\n-    return a - b\n+    # Sum both values.\n+    return a + b\n",
+    ] {
+        assert!(log.contains(block), "{block}\n---\n{log}");
+    }
+    assert!(!log.contains(['\x1b', '\r']));
+    Ok(())
+}

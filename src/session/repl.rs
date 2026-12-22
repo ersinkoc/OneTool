@@ -417,14 +417,20 @@ fn handle_changes(req: Request<'_>) -> Result<Option<Event>> {
     let preview = (cmd == "/diff").then_some(arg);
     saved.review_preserved()?;
     if saved.held {
-        eprint!("{}", saved.pending_preview(preview)?);
+        eprint!(
+            "{}",
+            crate::progress::diff(&saved.pending_preview(preview)?)
+        );
         return Ok(None);
     }
     let review = saved
         .review
         .as_ref()
         .context("No baseline saved for this task. Review is available after the next task.")?;
-    eprint!("{}", review.render(&saved.project, preview)?);
+    eprint!(
+        "{}",
+        crate::progress::diff(&review.render(&saved.project, preview)?)
+    );
     Ok(None)
 }
 

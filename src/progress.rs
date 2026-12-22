@@ -54,19 +54,29 @@ pub fn preview(output: &str, index: usize) -> String {
 
 pub fn quoted(output: &str) -> String {
     let mut text = String::new();
-    let lines = output.lines().count();
-    for (i, line) in output.lines().enumerate() {
-        if lines > 20 && (6..lines - 14).contains(&i) {
-            if i == 6 {
-                text.push_str(&format!("  | ... {} lines omitted ...\n", lines - 20));
-            }
-            continue;
-        }
+    for line in excerpt(output, 6, 14) {
         text.push_str("  | ");
-        text.push_str(&snippet(line, 96));
+        text.push_str(&line);
         text.push('\n');
     }
     text
+}
+
+/// The first and last lines of untrusted text, each cleaned and shortened.
+pub fn excerpt(text: &str, head: usize, tail: usize) -> Vec<String> {
+    let lines = text.lines().count();
+    let omitted = lines.saturating_sub(head + tail);
+    let mut out = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        if omitted > 0 && (head..lines - tail).contains(&i) {
+            if i == head {
+                out.push(format!("... {omitted} lines omitted ..."));
+            }
+            continue;
+        }
+        out.push(snippet(line, 96));
+    }
+    out
 }
 
 pub fn snippet(value: &str, limit: usize) -> String {
@@ -142,32 +152,71 @@ fn live() -> bool {
     )
 }
 
+/// Colour repeats what the text already says; it never carries meaning alone.
+#[derive(Clone, Copy)]
+pub enum Ink {
+    Accent,
+    Added,
+    Removed,
+    Dim,
+}
+
 pub fn accent(text: &str) -> String {
+    paint(text, Ink::Accent)
+}
+
+pub fn paint(text: &str, ink: Ink) -> String {
+    styled(text, ink, color())
+}
+
+fn color() -> bool {
     let ansi = !cfg!(windows)
         || std::env::var_os("WT_SESSION").is_some()
         || std::env::var_os("TERM").is_some();
-    styled(
-        text,
-        interactive() && ansi,
-        std::env::var_os("NO_COLOR").is_some(),
-    )
+    interactive() && ansi && std::env::var_os("NO_COLOR").is_none()
 }
 
-fn styled(text: &str, ansi: bool, no_color: bool) -> String {
-    if ansi && !no_color {
-        format!("\x1b[1;33m{text}\x1b[0m")
-    } else {
-        text.to_owned()
+fn styled(text: &str, ink: Ink, color: bool) -> String {
+    if !color || text.is_empty() {
+        return text.to_owned();
     }
+    let code = match ink {
+        Ink::Accent => "1;33",
+        Ink::Added => "32",
+        Ink::Removed => "31",
+        Ink::Dim => "2",
+    };
+    format!("\x1b[{code}m{text}\x1b[0m")
+}
+
+/// Colour a rendered review, whose source lines always start with `+` or `-`.
+pub fn diff(review: &str) -> String {
+    colored_diff(review, color())
+}
+
+fn colored_diff(review: &str, color: bool) -> String {
+    review
+        .split_inclusive('\n')
+        .map(|line| {
+            let (text, end) = line.strip_suffix('\n').map_or((line, ""), |t| (t, "\n"));
+            let ink = match text.as_bytes().first() {
+                Some(b'+') => Ink::Added,
+                Some(b'-') => Ink::Removed,
+                Some(b'@' | b'\\' | b'.') => Ink::Dim,
+                _ => return line.to_owned(),
+            };
+            styled(text, ink, color) + end
+        })
+        .collect()
 }
 
 pub fn bash_status(success: bool) -> String {
-    let (mark, outcome) = if success {
-        ("OK", "passed")
+    let (mark, outcome, ink) = if success {
+        ("OK", "passed", Ink::Added)
     } else {
-        ("FAIL", "failed")
+        ("FAIL", "failed", Ink::Removed)
     };
-    accent(&format!("{mark:<9}Bash: {outcome}"))
+    paint(&format!("{mark:<9}Bash: {outcome}"), ink)
 }
 
 // Keep the changing area short enough for a split pane. Erase it before
@@ -304,9 +353,11 @@ mod tests {
 
     #[test]
     fn terminal_color_and_narrow_timer_are_independent() {
-        assert_eq!(styled("ok", true, true), "ok");
-        assert_eq!(styled("ok", false, false), "ok");
-        assert!(styled("ok", true, false).contains('\x1b'));
+        for ink in [Ink::Accent, Ink::Added, Ink::Removed, Ink::Dim] {
+            assert_eq!(styled("ok", ink, false), "ok");
+            let text = styled("ok", ink, true);
+            assert!(text.starts_with("\x1b[") && text.ends_with("mok\x1b[0m"));
+        }
         for columns in [0, 8, 14] {
             let line = waiting("model", 15, live_timer(true, Some(columns)));
             assert!(line.ends_with('\n') && !line.contains('\r'));
@@ -328,6 +379,26 @@ mod tests {
         assert_eq!(
             usage(&serde_json::json!({"input_tokens":0})).as_deref(),
             Some("TOKENS   0 in")
+        );
+    }
+
+    #[test]
+    fn diff_colors_changed_lines_and_leaves_text_alone() {
+        let review = "SANDBOX  1 modified\n  M  a\n@@ -1 +1 @@\n-old\n+new\n";
+        assert_eq!(colored_diff(review, false), review);
+        assert_eq!(
+            colored_diff(review, true),
+            "SANDBOX  1 modified\n  M  a\n\x1b[2m@@ -1 +1 @@\x1b[0m\n\x1b[31m-old\x1b[0m\n\x1b[32m+new\x1b[0m\n"
+        );
+    }
+
+    #[test]
+    fn excerpt_keeps_both_ends_and_cleans_each_line() {
+        assert!(excerpt("", 2, 4).is_empty());
+        assert_eq!(excerpt("1\n2\n3", 1, 2), ["1", "2", "3"]);
+        assert_eq!(
+            excerpt("1\n2\n3\n4\n5\x1b[2J", 1, 2),
+            ["1", "... 2 lines omitted ...", "4", "5�[2J"]
         );
     }
 

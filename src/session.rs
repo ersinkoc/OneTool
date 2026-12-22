@@ -440,11 +440,15 @@ impl Session {
             .await
             .context("sandbox file operation failed; last checkpoint retained")?
         };
-        let status = if result.success { "ok" } else { "rejected" };
+        let (status, ink) = if result.success {
+            ("ok", progress::Ink::Added)
+        } else {
+            ("rejected", progress::Ink::Removed)
+        };
         if !result.success || !progress::quiet() {
             eprintln!(
                 "{} | {} B",
-                progress::accent(&format!("{label}: {status}")),
+                progress::paint(&format!("{label}: {status}"), ink),
                 result.output.len()
             );
         }

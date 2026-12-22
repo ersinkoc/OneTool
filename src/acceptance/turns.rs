@@ -185,7 +185,7 @@ async fn capped_turns_resume_with_local_tool_history() -> Result<()> {
         "demo.txt:1:original",
         "demo.txt:1-1",
         "1: original",
-        "original -> updated",
+        "| - original\n       | + updated\n",
         "Applied one replacement",
         "cat demo.txt",
         "updated",

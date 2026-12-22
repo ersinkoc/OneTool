@@ -119,7 +119,10 @@ impl Session {
                 Policy::Ask if !prompt => false,
                 Policy::Ask => {
                     self.review_preserved()?;
-                    eprint!("{}", self.pending_preview(Some(""))?);
+                    eprint!(
+                        "{}",
+                        crate::progress::diff(&self.pending_preview(Some(""))?)
+                    );
                     eprint!("Publish these changes? Verification: {status} [y/N] ");
                     std::io::stderr().flush()?;
                     // No approval is persisted or reused. The session remains
