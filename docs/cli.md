@@ -183,7 +183,7 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 | `/status` | Show model, sync mode, task counts, compactions and the local context meter. Also show the saved task outcome without a model call or checkpoint write. |
 | `/budget` | Show [task limits](#task-budgets), active time, reported tokens, missing usage and requested repairs on stderr. Local only. |
 | `/usage` | Show tokens for the current or last task and the whole session on stderr. No model request or checkpoint write. |
-| `/history [N]` | List the 10 most recent retained tool inputs, or preview input and output for one exchange (`/history 1` is newest). Includes all four tools. Local only; indices shift and compaction can remove older exchanges. |
+| `/history [N]` | List the 10 most recent tool inputs, or preview input and output for one exchange (`/history 1` is newest). Includes all four tools. Exchanges that compaction moved to `history-N.json` are marked `archived`: they stay readable here but are no longer sent to the model. An archive that cannot be read is named. Local only; indices shift as tools run. |
 | `/output list` | List the 10 most recent retained Bash results by exit code, without printing scripts or output. |
 | `/output [N]` | Preview a retained Bash result on stderr. `/output` shows the newest; `/output 2` shows the previous one. Numbers shift as commands run. Previews may show private project data. |
 | `/tasks FILE` | Run an ordered task list, then return to the prompt. |

@@ -213,7 +213,7 @@ async fn capped_turns_resume_with_local_tool_history() -> Result<()> {
     );
     assert!(
         view.stderr.contains("Applied one replacement")
-            && view.stderr.contains("No such retained exchange")
+            && view.stderr.contains("No such saved exchange")
     );
     assert!(view.stderr.contains("echo original") && view.stderr.contains("private-marker"));
     assert!(view.stderr.contains("usage: /history") && !view.stderr.contains('\x1b'));

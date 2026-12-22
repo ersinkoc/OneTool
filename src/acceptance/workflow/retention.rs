@@ -82,9 +82,9 @@ fn record(case: &str, mode: &str, values: Value) {
 }
 
 // One read, a filler task, a manual compaction, then the same read again.
-// The checkpoint and its archive prove the repeat; `/history` lists only the
-// retained groups, so the first read is no longer shown there. With `edit`,
-// the host file changes before the second read, so it is not a repeat.
+// The checkpoint and its archive prove the repeat, and `/history` lists both
+// reads with their results. With `edit`, the host file changes before the
+// second read, so it is not a repeat.
 async fn read_across_compaction(
     mode: &str,
     args: &[&str],
@@ -142,9 +142,17 @@ async fn read_across_compaction(
     all.extend(retained.iter().cloned());
     let path = dir.join("state.json");
     let bytes = fs::read(&path)?;
-    let view = invoke(root, &["--resume", &name], "/history\n/exit\n", &[], true).await?;
+    let view = invoke(
+        root,
+        &["--resume", &name],
+        "/history\n/history 1\n/history 2\n/exit\n",
+        &[],
+        true,
+    )
+    .await?;
     assert!(view.requests.is_empty() && fs::read(&path)? == bytes);
-    let listed = view.stderr.matches("read_file").count();
+    let index = |line: &&str| line.contains("  /history ") && line.contains("read_file");
+    let listed = view.stderr.lines().filter(index).count();
     record(
         "read-across-compaction",
         mode,
@@ -158,14 +166,18 @@ async fn read_across_compaction(
     assert_eq!(user_prompts(&next.requests[0]).last(), Some(&prompts[2]));
     assert_eq!(all.len(), 2, "{all:?}");
     assert_eq!(repeats(&all), usize::from(!edit), "{all:?}");
-    // Current gap, pinned: the repeat is detectable only with the archive.
+    // The checkpoint alone no longer shows the repeat; `/history` does.
     assert_eq!(repeats(&retained), 0, "{retained:?}");
-    assert_eq!(listed, 1, "{}", view.stderr);
+    assert_eq!(listed, 2, "{}", view.stderr);
+    assert!(view.stderr.contains("#2 (newest first, archived)"));
+    // Both results are shown, so a reader can tell a repeat from a new read.
+    let shown = view.stderr.matches(NOTE).count();
+    assert_eq!(shown, if edit { 1 } else { 2 }, "{}", view.stderr);
     Ok(())
 }
 
 #[tokio::test]
-async fn a_read_before_compaction_is_not_in_history_read_only() -> Result<()> {
+async fn a_read_before_compaction_stays_in_history_read_only() -> Result<()> {
     read_across_compaction(
         "read-only",
         &[],
@@ -180,7 +192,7 @@ async fn a_read_before_compaction_is_not_in_history_read_only() -> Result<()> {
 }
 
 #[tokio::test]
-async fn a_read_before_compaction_is_not_in_history_synchronized() -> Result<()> {
+async fn a_read_before_compaction_stays_in_history_synchronized() -> Result<()> {
     read_across_compaction("synchronized", &["--mode", "auto"], SYNCHRONIZED, false).await
 }
 

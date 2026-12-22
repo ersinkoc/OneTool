@@ -158,7 +158,7 @@ Every user prompt line is a requirement note unless it is labelled as a decision
 
 | Pattern | Definition | Evidence | Read-only case | Synchronized case |
 |---|---|---|---|---|
-| Repeated read of an unchanged file | A `read_file` call with the same arguments and the same output as an earlier one | Turn groups in `state.json` plus every `history-N.json`. `/history` shows only retained groups | `a_read_before_compaction_is_not_in_history_read_only` | `a_read_before_compaction_is_not_in_history_synchronized`; control: `a_read_after_a_host_edit_is_not_a_repeat_synchronized` |
+| Repeated read of an unchanged file | A `read_file` call with the same arguments and the same output as an earlier one | `/history`, which lists retained and archived exchanges and shows each result; or turn groups in `state.json` plus every `history-N.json` | `a_read_before_compaction_stays_in_history_read_only` | `a_read_before_compaction_stays_in_history_synchronized`; control: `a_read_after_a_host_edit_is_not_a_repeat_synchronized` |
 | Lost constraint | A constraint from an earlier prompt is missing from the next request after compaction | Captured requests; `structured.notes_omitted` | `a_constraint_past_the_note_limit_is_lost_read_only`; control: `a_constraint_within_the_note_limit_is_kept_read_only` | `a_constraint_past_the_note_limit_is_lost_synchronized` |
 | Replayed completed work | A later request makes a completed prompt active again, or a completed tool effect is applied twice | Captured requests, `completed`, host files | The read-across-compaction cases count `replays` across compaction and resume; `replays_count_only_a_completed_prompt_made_active_again` is the positive control | [`retries_compaction_and_delivery_across_resume`](../src/acceptance/workflow/quality/accounting.rs): appends in `trace.txt` appear once after compaction and resume |
 | Stale verification evidence | A check counts as current when its `Evidence.snapshot` differs from the project digest | `plan.checks`, `structured.checks`, result v1 `verification` | [`structured_evidence_expires_on_edit_and_host_import_after_resume`](../src/acceptance/workflow/structured.rs): a host import before a read-only task clears the checks (resume, no compaction) | Same test, edit after resume (no compaction), and the `stale` task in `outcomes/v1` (one task) |
@@ -173,16 +173,16 @@ Windows 11, Rust 1.100.1, Docker 29.10.1, 2026-12-21, scripted:
 
 | Case | Mode | Observed |
 |---|---|---|
-| Read across compaction | Read-only and synchronized | `reads: 2`, `repeats: 1`, `retained_repeats: 0`, `history_reads: 1`, `replays: 0`, `completed: 3`, `compactions: 1` |
-| Read across compaction, host edit before the second read | Synchronized | `reads: 2`, `repeats: 0`, `history_reads: 1`, `replays: 0` |
+| Read across compaction | Read-only and synchronized | `reads: 2`, `repeats: 1`, `retained_repeats: 0`, `history_reads: 2`, `replays: 0`, `completed: 3`, `compactions: 1` |
+| Read across compaction, host edit before the second read | Synchronized | `reads: 2`, `repeats: 0`, `history_reads: 2`, `replays: 0` |
 | Constraint past the note limit, 32 rules | Read-only and synchronized | `lost: true`, `newest_kept: true`, `requirements: 32`, `notes_omitted: true`, `compactions: 1` |
 | Constraint within the note limit, 20 rules | Read-only | `lost: false`, `requirements: 26`, `notes_omitted: false` |
 
 Six user notes besides the rules are recorded: the goal, the first line of the rules prompt, the constraint, two fillers and the next prompt. A run with 29 rules (35 notes) also lost the constraint.
 
-Two named tasks fail measurably. The tests pin today's behavior, so a fix must change them.
+Two named tasks failed measurably on 2026-12-21. The first is fixed; the tests still pin the second, so a fix must change them.
 
-1. **Read across compaction.** The repeat is detectable only by joining the archive with `state.json`. `/history` lists one read, so the card's condition that every repeated read is observable in `/history` does not hold after compaction. Proposal, not implemented: let `/history` page into the `history-N.json` archives, read-only. Success means the case reports `history_reads: 2` with the checkpoint unchanged.
+1. **Read across compaction. Fixed 2026-12-22.** The repeat was detectable only by joining the archive with `state.json`; `/history` listed one read (`history_reads: 1`). `/history` now continues into the `history-N.json` archives, read-only, and marks those entries `archived`. An archive also contains the groups that compaction kept, so they are listed once ([`history_lists_archived_exchanges_once`](../src/session/activity.rs)). The success criterion holds: `history_reads: 2` with the checkpoint unchanged. `/history` does not label repeats; the reader compares the listed inputs and results.
 2. **Constraint past the note limit.** After compaction, 32 newer user lines evict a labelled constraint from recall, and the request carries no sign that something was dropped. The scripted summary does not mention the constraint, so the loss is in structured recall. Whether a live summarizer would keep it is not measured here. Proposal, not implemented: evict unlabelled prompt lines before labelled constraints, and send an omission row when notes were dropped. Success means `lost: false` with the same 32 rules, and the 20-rule control unchanged.
 
 Not measured: summaries over 6144 bytes and recall over 4096 bytes. Both are already cut by the engine, and their effect on a live model is not observable with scripted replies.

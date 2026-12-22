@@ -7,11 +7,11 @@
 | State | Card | Needs / unblock condition |
 | --- | --- | --- |
 | Blocked | [OT-Core-06 · Windows ARM64](#ot-core-06--cross-platform-native-acceptance-matrix) | Windows 11 Arm with local Linux Arm Docker; matrix 5/6 |
-| Open, 1 of 2 | [OT-Intel-01 · Context retention](#ot-intel-01) | Repeated reads visible in `/history` after compaction; labelled constraints kept past the note limit |
+| Open proposals | [Constraints past the note limit](outcomes.md#measured-results), [blocked repair rounds read as unknown](outcomes.md#proposals) | Pinned as current behavior in OT-Intel-01 and OT-Intel-02; not scheduled |
 | Designed, not run | [OT-Eval-01 · Live evaluation](#ot-eval-01) | Authorization for live runs; model identity in machine output |
 | Waiting | [OT-Storage-01 · Checkpoint format](#ot-storage-01) | Measured transfer, durability or migration benefit, then an ADR |
 | Deferred | [OT-Int-01 · Integrations](#ot-int-01) | A baseline of measured task outcomes, then an ADR |
-| Done | [OT-Qual-01](#ot-qual-01), [OT-Qual-02](#ot-qual-02), [OT-Qual-03](#ot-qual-03), [OT-Qual-04](#ot-qual-04), [OT-Doc-01](#ot-doc-01), [OT-Intel-02](#ot-intel-02) | — |
+| Done | [OT-Qual-01](#ot-qual-01), [OT-Qual-02](#ot-qual-02), [OT-Qual-03](#ot-qual-03), [OT-Qual-04](#ot-qual-04), [OT-Doc-01](#ot-doc-01), [OT-Intel-01](#ot-intel-01), [OT-Intel-02](#ot-intel-02) | — |
 | Released in v0.1.0 | [Core release cards](#core-release-cards) and [earlier Core cards](#ot-core-07--cli-and-checkpoint-compatibility) | Cards were not updated one by one; see [Releases](#releases) |
 
 ## Core release cards
@@ -208,13 +208,17 @@ While mapping fields: `publication_status()` can return `pending` and `conflict`
 **Specify context-retention evaluation.** Define which structured context, map and compaction evidence survives compaction, restart and resume, and which observable behaviors demonstrate retention. Deterministic fixtures stay in scope; no new model tools.
 
 - [x] The evaluation can detect repeated reads of unchanged files, lost constraints, replayed completed work and stale verification evidence. Read-only and synchronized cases are separated.
-- [ ] The contract is measurable now with recorded fixtures; every repeated-read is observable in `/history`. Propose engine changes only where a named task fails measurably.
+- [x] The contract is measurable now with recorded fixtures; every repeated-read is observable in `/history`. Propose engine changes only where a named task fails measurably.
 
 **Specified, 2026-12-21; engine unchanged.** The [`retention/v1` contract](outcomes.md#context-retention-evaluation-retentionv1) lists what survives compaction, restart and resume, and what is sent to the model. Two corrections to the card's premise: the project map is never sent to the model (only `/map` prints it), and the repeat guard resets for every task. The contract also defines four detectors with their evidence and a read-only and a synchronized case for each. New fixtures are in [`retention.rs`](../src/acceptance/workflow/retention.rs): six test-only cases that print `RETENTION` records, and a unit test. They include two negative controls: a host edit before the second read (`repeats: 0`), and 20 rules instead of 32 (`lost: false`). The unit test is a positive control for the replay counter. Replay in synchronized sessions and stale evidence in both modes cite existing tests instead of duplicating them. The stale-evidence tests cover resume and host import but not compaction.
 
 Windows 11, Rust 1.100.1, Docker 29.10.1, scripted: `cargo test --locked --bin onetool -j 1 acceptance::workflow::retention:: -- --test-threads=1` passed 7/7. An uncommitted run with 29 rules (35 notes) also lost the constraint.
 
-The second box stays open, because one of its conditions does not hold. After compaction a repeated read is detectable only by joining `history-N.json` with `state.json`, and `/history` lists just the retained read (`history_reads: 1`). The second named failure: 32 newer prompt lines evict a labelled constraint from recall without any sign on the wire. The scripted summary leaves the constraint out, so this is a structured-recall loss; whether a live summarizer keeps the constraint is not measured. Both are pinned as current behavior. Each has a proposal with a success criterion in the contract, and neither is implemented.
+At that point the second box stayed open, because one of its conditions did not hold. After compaction a repeated read is detectable only by joining `history-N.json` with `state.json`, and `/history` lists just the retained read (`history_reads: 1`). The second named failure: 32 newer prompt lines evict a labelled constraint from recall without any sign on the wire. The scripted summary leaves the constraint out, so this is a structured-recall loss; whether a live summarizer keeps the constraint is not measured. Both are pinned as current behavior. Each has a proposal with a success criterion in the contract, and neither is implemented.
+
+**Archived exchanges in `/history`, 2026-12-22.** `/history` now also lists exchanges that compaction moved to `history-N.json`, marked `archived`, and shows their results. The read-across-compaction cases report `history_reads: 2` in read-only and synchronized sessions, with no model request and an unchanged checkpoint. That closes the second box for `read_file` calls whose archives are readable; a damaged archive is named instead. Repeats are not labelled. The lost constraint is still pinned as current behavior, with its proposal open in the contract.
+
+Windows 11, Rust 1.100.1, Docker 29.10.1, scripted, on a working tree based on `9fd4d39`: formatting, Clippy, the release build and 305+1+2 tests passed. The 305 ran as three parallel shards, each serial. `tests/compatibility.ps1` against v0.1.0 and v0.0.11 and `tests/automation.ps1 -ExitCriteria` passed. The CLI cases use manual `/compact`; an [engine test](../src/session/tests.rs) covers three automatic compactions with reloads and lists every call exactly once. Reading an archive written by an older release was not run; the archive format in the code is unchanged since v0.0.8.
 
 ### OT-Intel-02
 

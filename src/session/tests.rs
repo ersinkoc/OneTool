@@ -303,6 +303,17 @@ async fn compaction_is_bounded_and_preserves_task_and_pairs() -> Result<()> {
                 .contains(&format!("{} tokens", (cycle + 1) * 35))
         );
         assert!(dir.join(format!("history-{cycle}.json")).exists());
+        // Archives repeat the groups that compaction kept; list each call once.
+        let show = |arg: &str| -> Result<String> {
+            let mut out = Vec::new();
+            super::activity::history(dir, Some(&state), arg, &mut out)?;
+            Ok(String::from_utf8(out)?)
+        };
+        let calls = (cycle + 1) * 8;
+        let index = show("")?;
+        assert!(!index.contains("Cannot read"), "{index}");
+        assert!(show(&calls.to_string())?.contains("archived"));
+        assert!(show(&(calls + 1).to_string()).is_err(), "{index}");
     }
     Ok(())
 }

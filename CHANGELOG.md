@@ -4,6 +4,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- `/history` also lists tool exchanges that compaction archived, marked `archived`, so earlier calls stay readable with their results. Local and read-only; nothing more is sent to the model.
 - Keep a bounded [record of each repair round](docs/outcomes.md#what-is-saved-per-round) in the checkpoint once a repair starts: outcome, counts and failure digests, without log text. Repair decisions, limits and machine output are unchanged, and tasks without a repair keep the earlier checkpoint shape.
 
 ## [0.2.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.2.0) - 2026-12-21

@@ -429,8 +429,15 @@ fn handle_changes(req: Request<'_>) -> Result<Option<Event>> {
 }
 
 fn handle_history(req: Request<'_>) -> Result<Option<Event>> {
-    let Request { session, arg, .. } = req;
-    super::activity::history(session, arg, &mut io::stderr())?;
+    let Request {
+        root,
+        session,
+        name,
+        arg,
+        ..
+    } = req;
+    let dir = root.join(format!("session-{name}"));
+    super::activity::history(&dir, session, arg, &mut io::stderr())?;
     Ok(None)
 }
 
