@@ -6,6 +6,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 - Show short multi-line [tool details](docs/cli.md#following-a-task) in the terminal: the changed lines of each patch with `+`/`-` counts, scripts line by line and the first and last lines of longer results. `/diff`, approval previews and passed or failed steps use green and red; `NO_COLOR` turns colour off. Answers, JSON and saved sessions are unchanged.
 - Add an [offline live/v1 benchmark helper](docs/outcomes.md#offline-planning-and-analysis) for fixture checks, budget previews, recorded attempt summaries and version comparisons. No model calls.
+- Print keychain and model catalog warnings on their own line instead of after the running timer.
 
 ## [0.3.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.3.0) - 2026-12-22
 

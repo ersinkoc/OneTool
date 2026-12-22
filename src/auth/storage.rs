@@ -124,9 +124,9 @@ impl Account {
             Err(_) => {
                 // A single invocation may reopen the account and save a refresh.
                 static WARNED: std::sync::Once = std::sync::Once::new();
-                WARNED.call_once(|| eprintln!(
+                WARNED.call_once(|| crate::progress::warn(format_args!(
                     "Warning: OS keychain unavailable; OAuth tokens stored in plaintext in session.json. Keep your account directory private."
-                ));
+                )));
                 None
             }
         }

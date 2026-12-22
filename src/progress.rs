@@ -224,11 +224,19 @@ pub fn bash_status(success: bool) -> String {
 const CLEAR: &str = "\r              \r";
 
 pub fn detail(message: std::fmt::Arguments<'_>) {
-    if quiet() {
-        return;
+    if !quiet() {
+        eprintln!("{}", over_timer(message, live()));
     }
-    let clear = if live() { CLEAR } else { "" };
-    eprintln!("{clear}{message}");
+}
+
+/// A warning that stays visible with `--quiet`, which has no timer to erase.
+pub fn warn(message: std::fmt::Arguments<'_>) {
+    eprintln!("{}", over_timer(message, live() && !quiet()));
+}
+
+fn over_timer(message: std::fmt::Arguments<'_>, live: bool) -> String {
+    let clear = if live { CLEAR } else { "" };
+    format!("{clear}{message}")
 }
 
 struct WaitLine(bool);
@@ -380,6 +388,18 @@ mod tests {
             usage(&serde_json::json!({"input_tokens":0})).as_deref(),
             Some("TOKENS   0 in")
         );
+    }
+
+    #[test]
+    fn messages_replace_the_timer_instead_of_joining_it() {
+        let timer = waiting("model", 0, true);
+        let text = over_timer(format_args!("Warning: x"), true);
+        assert_eq!(text.rsplit('\r').next(), Some("Warning: x"));
+        let blank = text.trim_start_matches('\r').split('\r').next();
+        assert!(
+            blank.is_some_and(|s| s.trim().is_empty() && s.len() >= timer.trim_matches('\r').len())
+        );
+        assert_eq!(over_timer(format_args!("Warning: x"), false), "Warning: x");
     }
 
     #[test]

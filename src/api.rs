@@ -116,9 +116,9 @@ pub async fn select_model(http: &Client, bearer: &str, requested: Option<&str>) 
         // catalog's context window, so say why instead of degrading silently.
         catalog
             .unwrap_or_else(|error| {
-                eprintln!(
+                crate::progress::warn(format_args!(
                     "Warning: model catalog unavailable ({error:#}); using {slug} with default context limits."
-                );
+                ));
                 Vec::new()
             })
             .into_iter()
