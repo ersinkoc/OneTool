@@ -25,6 +25,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Offline live/v1 benchmark helper (no model calls)
+        run: python3 -B tests/live/test_benchmark.py
       # rust-toolchain.toml is the single source of the toolchain and its components.
       - run: rustup toolchain install
       - run: cargo fmt --all -- --check

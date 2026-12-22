@@ -4,6 +4,8 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Add an [offline live/v1 benchmark helper](docs/outcomes.md#offline-planning-and-analysis) for fixture checks, budget previews, recorded attempt summaries and version comparisons. No model calls.
+
 ## [0.3.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.3.0) - 2026-12-22
 
 **Longer sessions keep more of what matters.** After compaction, constraints, decisions and questions you labelled outlast plain prompt lines, and `/history` still lists the archived tool calls. The checkpoint also records each repair round.
