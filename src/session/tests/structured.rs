@@ -116,8 +116,126 @@ async fn bounded_recall_prioritizes_user_decisions_and_closes_questions() -> Res
     assert!(recall.contains("prefer tabs"));
     assert!(recall.contains("--offline only"));
     assert!(!recall.contains("cache?"));
+    // Only assistant decisions were dropped, so no user note is missing.
+    assert!(!recall.contains(OMISSION), "{recall}");
     let saved = serde_json::to_value(Session::load(dir)?)?;
     assert_eq!(saved["structured"]["open_questions"], json!([]));
     assert_eq!(saved["structured"]["notes_omitted"], true);
+    Ok(())
+}
+
+// A goal, then `prompts` as answered tasks, then one more task whose first
+// request compacts. Returns the recalled context and the reloaded session.
+async fn recalled(prompts: &[String]) -> Result<(String, Value)> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    let mut queue: std::collections::VecDeque<String> = ["Build".into()].into();
+    queue.extend(prompts.iter().cloned());
+    queue.push_back("Inspect".into());
+    let mut s = Session::new("demo".into(), None, queue)?;
+    s.begin_context()?;
+    for _ in 0..=prompts.len() {
+        s.complete(dir, "ok".into())?;
+        s.publish(dir, &mut Vec::new()).await?;
+        assert!(s.next(dir)?);
+    }
+    s.agent.turns.push_back(vec![
+        json!({"role":"assistant","content":"x".repeat(70000)}),
+    ]);
+    let request = s.request(dir, 65536, async |_| Ok(answer("short"))).await?;
+    let text = request["input"][2]["content"].as_str().unwrap_or_default();
+    let extra =
+        serde_json::to_vec(&request)?.len() - serde_json::to_vec(&s.agent.assembled()?)?.len();
+    assert!(extra <= 4096, "{extra}");
+    let saved = serde_json::to_value(Session::load(dir)?)?;
+    Ok((text.into(), saved["structured"].clone()))
+}
+
+fn lines(n: usize, line: impl Fn(usize) -> String) -> String {
+    (0..n).map(|i| line(i) + "\n").collect()
+}
+
+const OMISSION: &str = "omitted \"Some earlier user notes are not listed";
+
+#[tokio::test]
+async fn plain_lines_and_repeats_never_evict_a_labelled_note() -> Result<()> {
+    let marker = "Constraint: keep-ascii";
+    let (text, saved) = recalled(&[
+        marker.into(),
+        lines(40, |i| format!("plain line {i}")),
+        "keep-ascii".into(),
+    ])
+    .await?;
+    assert!(text.contains("keep-ascii") && text.contains("plain line 39"));
+    assert!(!text.contains("plain line 0\"") && text.contains(OMISSION));
+    assert!(!text.contains("labelled"), "{text}");
+    let notes = saved["requirements"].as_array().context("notes")?;
+    assert_eq!(notes.len(), 32);
+    let kept = notes.iter().find(|n| n["text"] == "keep-ascii");
+    assert_eq!(kept.context("lost constraint")?["labelled"], true);
+
+    // Once labelled notes fill the list, a plain line is the one dropped.
+    let (text, _) = recalled(&[
+        lines(32, |i| format!("Requirement: rule {i}")),
+        "plain afterthought".into(),
+    ])
+    .await?;
+    assert!(text.contains("\"rule 0\"") && text.contains("\"rule 31\""));
+    assert!(!text.contains("plain afterthought") && text.contains(OMISSION));
+    Ok(())
+}
+
+#[tokio::test]
+async fn recall_puts_labelled_notes_first_and_reports_rows_that_do_not_fit() -> Result<()> {
+    let long = lines(8, |i| format!("plain {i} {}", "x".repeat(900)));
+    let (text, saved) = recalled(&["Constraint: keep-ascii".into(), long]).await?;
+    assert_eq!(saved["notes_omitted"], false);
+    assert!(
+        text.contains("keep-ascii") && text.contains(OMISSION),
+        "{text}"
+    );
+    let (text, _) = recalled(&["Constraint: keep-ascii".into(), "plain".into()]).await?;
+    assert!(text.contains("keep-ascii") && !text.contains(OMISSION));
+    // The later plain line is newer, but the label puts the constraint first.
+    assert!(text.find("keep-ascii") < text.find("\"plain\""), "{text}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn paths_that_do_not_fit_are_not_reported_as_missing_notes() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut s = Session::new("demo".into(), None, ["Build".into()].into())?;
+    s.begin_context()?;
+    s.agent.turns.push_back(vec![
+        json!({"role":"assistant","content":"x".repeat(70000)}),
+    ]);
+    let mut saved = serde_json::to_value(&s)?;
+    let path = |i| json!({"path": format!("{i}/{}", "p".repeat(200)), "change": "added"});
+    saved["structured"]["changes_task"] = json!(1);
+    saved["structured"]["changed_paths"] = (0..60).map(path).collect();
+    let mut s = Session::decode(&serde_json::to_vec(&saved)?)?;
+    let request = s
+        .request(tmp.path(), 65536, async |_| Ok(answer("short")))
+        .await?;
+    let text = request["input"][2]["content"].as_str().context("recall")?;
+    let rows = text.matches("sandbox ").count();
+    assert!((1..60).contains(&rows), "{rows}");
+    assert!(!text.contains(OMISSION), "{text}");
+    Ok(())
+}
+
+#[test]
+fn notes_from_older_checkpoints_load_as_plain_lines() -> Result<()> {
+    let mut s = Session::new("demo".into(), None, ["Requirement: old".into()].into())?;
+    s.begin_context()?;
+    let mut saved = serde_json::to_value(&s)?;
+    let note = &mut saved["structured"]["requirements"][0];
+    assert_eq!(note["labelled"], true);
+    note.as_object_mut().context("note")?.remove("labelled");
+    let old = Session::decode(&serde_json::to_vec(&saved)?)?;
+    assert_eq!(
+        serde_json::to_value(&old)?["structured"],
+        saved["structured"]
+    );
     Ok(())
 }

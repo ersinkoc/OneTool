@@ -152,14 +152,14 @@ Each case prints one `RETENTION` line with `fixture`, `case`, `mode` and the `ob
 | Project map | Not stored | Rebuilt by `/map` | No; terminal only |
 | Repeat guard (`LoopGuard`) | Not stored | Reset for every task | No; it adds a notice to a repeated result |
 
-Every user prompt line is a requirement note unless it is labelled as a decision or question. Recall keeps the newest 32 notes of each kind and drops the oldest. The `notes_omitted` flag is saved but is not sent to the model.
+Every user prompt line is a requirement note unless it is labelled as a decision or question. Recall keeps 32 notes of each kind. When a list is full, the oldest assistant note goes first, then the oldest unlabelled prompt line, then the oldest labelled one; a new note never evicts a higher class. Within each kind, labelled notes are also sent first. The recall ends with an `omitted` row when a user note after the first task was dropped (`user_notes_omitted`, saved) or does not fit the 4096 bytes. Dropped assistant notes, paths and checks do not trigger it. The row does not say which note is missing, and sessions that dropped user notes before this change do not report them.
 
 ### Detectors
 
 | Pattern | Definition | Evidence | Read-only case | Synchronized case |
 |---|---|---|---|---|
 | Repeated read of an unchanged file | A `read_file` call with the same arguments and the same output as an earlier one | `/history`, which lists retained and archived exchanges and shows each result; or turn groups in `state.json` plus every `history-N.json` | `a_read_before_compaction_stays_in_history_read_only` | `a_read_before_compaction_stays_in_history_synchronized`; control: `a_read_after_a_host_edit_is_not_a_repeat_synchronized` |
-| Lost constraint | A constraint from an earlier prompt is missing from the next request after compaction | Captured requests; `structured.notes_omitted` | `a_constraint_past_the_note_limit_is_lost_read_only`; control: `a_constraint_within_the_note_limit_is_kept_read_only` | `a_constraint_past_the_note_limit_is_lost_synchronized` |
+| Lost constraint | A constraint from an earlier prompt is missing from the next request after compaction | Captured requests; `structured.notes_omitted` | `a_constraint_survives_newer_plain_lines_read_only`, `a_constraint_past_the_labelled_limit_is_reported_read_only`; control: `a_constraint_within_the_note_limit_is_kept_read_only` | `a_constraint_survives_newer_plain_lines_synchronized`, `a_constraint_past_the_labelled_limit_is_reported_synchronized` |
 | Replayed completed work | A later request makes a completed prompt active again, or a completed tool effect is applied twice | Captured requests, `completed`, host files | The read-across-compaction cases count `replays` across compaction and resume; `replays_count_only_a_completed_prompt_made_active_again` is the positive control | [`retries_compaction_and_delivery_across_resume`](../src/acceptance/workflow/quality/accounting.rs): appends in `trace.txt` appear once after compaction and resume |
 | Stale verification evidence | A check counts as current when its `Evidence.snapshot` differs from the project digest | `plan.checks`, `structured.checks`, result v1 `verification` | [`structured_evidence_expires_on_edit_and_host_import_after_resume`](../src/acceptance/workflow/structured.rs): a host import before a read-only task clears the checks (resume, no compaction) | Same test, edit after resume (no compaction), and the `stale` task in `outcomes/v1` (one task) |
 
@@ -175,15 +175,16 @@ Windows 11, Rust 1.100.1, Docker 29.10.1, 2026-12-21, scripted:
 |---|---|---|
 | Read across compaction | Read-only and synchronized | `reads: 2`, `repeats: 1`, `retained_repeats: 0`, `history_reads: 2`, `replays: 0`, `completed: 3`, `compactions: 1` |
 | Read across compaction, host edit before the second read | Synchronized | `reads: 2`, `repeats: 0`, `history_reads: 2`, `replays: 0` |
-| Constraint past the note limit, 32 rules | Read-only and synchronized | `lost: true`, `newest_kept: true`, `requirements: 32`, `notes_omitted: true`, `compactions: 1` |
-| Constraint within the note limit, 20 rules | Read-only | `lost: false`, `requirements: 26`, `notes_omitted: false` |
+| Constraint, then 32 unlabelled rules | Read-only and synchronized | `lost: false`, `reported: true`, `newest_kept: true`, `requirements: 32`, `notes_omitted: true`, `compactions: 1` |
+| Constraint, then 32 labelled rules (33 labelled notes) | Read-only and synchronized | `lost: true`, `reported: true`, `newest_kept: true`, `requirements: 32`, `notes_omitted: true`, `compactions: 1` |
+| Constraint within the note limit, 20 labelled rules | Read-only | `lost: false`, `reported: false`, `requirements: 26`, `notes_omitted: false` |
 
-Six user notes besides the rules are recorded: the goal, the first line of the rules prompt, the constraint, two fillers and the next prompt. A run with 29 rules (35 notes) also lost the constraint.
+Six user notes besides the rules are recorded: the goal, the first line of the rules prompt, the constraint, two fillers and the next prompt. Before the 2026-12-22 change, a run with 29 rules (35 notes) also lost the constraint.
 
-Two named tasks failed measurably on 2026-12-21. The first is fixed; the tests still pin the second, so a fix must change them.
+Two named tasks failed measurably on 2026-12-21. The first is fixed. The second is fixed for unlabelled lines and reported otherwise.
 
 1. **Read across compaction. Fixed 2026-12-22.** The repeat was detectable only by joining the archive with `state.json`; `/history` listed one read (`history_reads: 1`). `/history` now continues into the `history-N.json` archives, read-only, and marks those entries `archived`. An archive also contains the groups that compaction kept, so they are listed once ([`history_lists_archived_exchanges_once`](../src/session/activity.rs)). The success criterion holds: `history_reads: 2` with the checkpoint unchanged. `/history` does not label repeats; the reader compares the listed inputs and results.
-2. **Constraint past the note limit.** After compaction, 32 newer user lines evict a labelled constraint from recall, and the request carries no sign that something was dropped. The scripted summary does not mention the constraint, so the loss is in structured recall. Whether a live summarizer would keep it is not measured here. Proposal, not implemented: evict unlabelled prompt lines before labelled constraints, and send an omission row when notes were dropped. Success means `lost: false` with the same 32 rules, and the 20-rule control unchanged.
+2. **Constraint past the note limit. Changed 2026-12-22.** After compaction, 32 newer user lines evicted a labelled constraint from recall, and the request carried no sign of it. Now unlabelled lines go first, and the request reports missing user notes. The old eviction ignored labels, so the earlier `lost: true` run is the baseline for both 32-rule cases. The original success criterion, `lost: false` with the same 32 rules, was wrong: those rules are labelled too, so 33 labelled notes compete for 32 places and the oldest is still dropped. The criterion is now `lost: false` after 32 unlabelled lines, `reported: true` after 32 labelled ones, and an unchanged 20-rule control. All three hold. The scripted summary does not mention the constraint, so this measures structured recall. Whether a live summarizer keeps the constraint, or a live model acts on the `omitted` row, is not measured.
 
 Not measured: summaries over 6144 bytes and recall over 4096 bytes. Both are already cut by the engine, and their effect on a live model is not observable with scripted replies.
 

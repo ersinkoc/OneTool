@@ -12,6 +12,7 @@ const NOTES: usize = 32;
 const TEXT_BYTES: usize = 1024;
 const PATHS: usize = 128;
 const RECALL_BYTES: usize = 4096;
+const OMITTED: &str = "omitted \"Some earlier user notes are not listed (retention limits).\"\n";
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -26,6 +27,17 @@ struct Note {
     task: u64,
     line: usize,
     text: String,
+    // The author marked it as a decision, requirement or question. Absent in
+    // older checkpoints, whose notes count as plain prompt lines.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    labelled: bool,
+}
+
+impl Note {
+    // What the model sees; the label only orders eviction and recall.
+    fn row(&self) -> Value {
+        json!({"source": self.source, "task": self.task, "line": self.line, "text": self.text})
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -54,6 +66,10 @@ pub(super) struct Structured {
     checks: Vec<Check>,
     paths_omitted: usize,
     notes_omitted: bool,
+    // A user note after the first task is gone; `notes_omitted` also covers
+    // assistant notes and the first prompt, which stays on the wire.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    user_notes_omitted: bool,
 }
 
 impl Structured {
@@ -119,17 +135,39 @@ impl Structured {
             // Never turn a truncated sentence into a different constraint.
             if value.len() > TEXT_BYTES {
                 self.notes_omitted = true;
+                self.user_notes_omitted |= source == Author::User && task > 1;
                 continue;
             }
-            list.retain(|n| n.text != value || n.source != source);
+            // Repeating a labelled line without its label does not demote it.
+            let mut labelled = section.is_some();
+            list.retain(|n| {
+                let same = n.text == value && n.source == source;
+                labelled |= same && n.labelled;
+                !same
+            });
             if list.len() == NOTES {
                 self.notes_omitted = true;
-                // Assistant prose cannot evict a user decision or question.
-                if let Some(pos) = list.iter().position(|n| n.source == Author::Assistant) {
-                    list.remove(pos);
-                } else if source == Author::User {
-                    list.remove(0);
-                } else {
+                // The oldest note of the lowest class goes: assistant prose,
+                // then plain user lines, then labelled ones. A new note never
+                // evicts a higher class; it is dropped instead.
+                let class = |source, labelled| match source {
+                    Author::Assistant => 0,
+                    Author::User => 1 + u8::from(labelled),
+                };
+                let lowest = list
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, n)| class(n.source, n.labelled))
+                    .map(|(i, n)| (i, class(n.source, n.labelled)));
+                let evicted = match lowest {
+                    Some((i, c)) if c <= class(source, labelled) => Some(list.remove(i)),
+                    _ => None,
+                };
+                let (author, from) = evicted
+                    .as_ref()
+                    .map_or((source, task), |n| (n.source, n.task));
+                self.user_notes_omitted |= author == Author::User && from > 1;
+                if evicted.is_none() {
                     continue;
                 }
             }
@@ -138,6 +176,7 @@ impl Structured {
                 task,
                 line: index + 1,
                 text: value.into(),
+                labelled,
             });
         }
     }
@@ -316,17 +355,21 @@ impl Session {
         // existing JSON string, so only their two enclosing quotes are free.
         let header = text.len();
         let mut used = 1 + serde_json::to_vec(&json!({"role":"assistant","content":text}))?.len();
+        // Reserve the omission row, so that a dropped row can always be reported.
+        used += serde_json::to_vec(OMITTED)?.len() - 2;
         if used >= free {
             return Ok(request);
         }
-        let mut append = |name: &str, data: Value| -> Result<()> {
+        let mut omitted = facts.user_notes_omitted;
+        let mut append = |name: &str, data: Value| -> Result<bool> {
             let row = format!("{name} {data}\n");
             let bytes = serde_json::to_vec(&row)?.len() - 2;
-            if used + bytes <= free {
+            let fits = used + bytes <= free;
+            if fits {
                 text.push_str(&row);
                 used += bytes;
             }
-            Ok(())
+            Ok(fits)
         };
         for author in [Author::User, Author::Assistant] {
             for (name, notes) in [
@@ -334,12 +377,19 @@ impl Session {
                 ("requirement", &facts.requirements),
                 ("question", &facts.open_questions),
             ] {
-                for n in notes.iter().rev().filter(|n| n.source == author) {
-                    // The initial goal and current prompt are already pinned.
-                    if author == Author::User && (n.task == 1 || n.task > self.completed) {
-                        continue;
+                for labelled in [true, false] {
+                    for n in notes
+                        .iter()
+                        .rev()
+                        .filter(|n| n.source == author && n.labelled == labelled)
+                    {
+                        // The initial goal and current prompt are already pinned.
+                        if author == Author::User && (n.task == 1 || n.task > self.completed) {
+                            continue;
+                        }
+                        let fits = append(name, n.row())?;
+                        omitted |= author == Author::User && !fits;
                     }
-                    append(name, json!(n))?;
                 }
             }
             if author == Author::User {
@@ -355,6 +405,9 @@ impl Session {
                     json!({"task": task,"snapshot":facts.snapshot,"delta":change}),
                 )?;
             }
+        }
+        if omitted {
+            text.push_str(OMITTED);
         }
         if text.len() > header {
             let item = json!({"role":"assistant","content":text});

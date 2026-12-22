@@ -214,15 +214,16 @@ const SYNCHRONIZED: [&str; 3] = [
 ];
 
 // A constraint is kept verbatim until compaction drops its prompt. After that
-// only structured recall carries it. Every user prompt line is a requirement
-// note and recall keeps the newest 32, so later lines evict the oldest. With
-// 20 rules (26 notes) the same scenario keeps the marker. The scripted summary
-// never mentions the constraint; a live summarizer may keep it.
+// only structured recall carries it, in 32 requirement notes. Plain prompt
+// lines are evicted before labelled ones, so only more than 32 labelled notes
+// can drop the marker, and then the request says that notes are missing. The
+// scripted summary never mentions the constraint; a live summarizer may.
 async fn constraint_past_the_note_limit(
     mode: &str,
     args: &[&str],
     read_only: bool,
     count: usize,
+    label: &str,
 ) -> Result<()> {
     let tmp = fixture()?;
     let root = tmp.path();
@@ -232,7 +233,7 @@ async fn constraint_past_the_note_limit(
     let marker = "Constraint: keep-ascii-marker";
     let mut rules = format!("{prefix}record the rules\n{marker}");
     for n in 1..=count {
-        rules.push_str(&format!("\nRequirement: rule-{n:02}"));
+        rules.push_str(&format!("\n{label}rule-{n:02}"));
     }
     let mut first = vec!["--name", name.as_str()];
     first.extend_from_slice(args);
@@ -280,34 +281,47 @@ async fn constraint_past_the_note_limit(
     let wire = after.requests[0]["input"].to_string();
     let state = saved(&dir, "state.json")?;
     let lost = !wire.contains("keep-ascii-marker");
+    let reported = wire.contains("Some earlier user notes are not listed");
     record(
         "constraint-past-note-limit",
         mode,
-        json!({"rules":count,"lost":lost,"newest_kept":wire.contains(&newest),
+        json!({"rules":count,"labelled":!label.is_empty(),"lost":lost,"reported":reported,"newest_kept":wire.contains(&newest),
                "requirements":state["structured"]["requirements"].as_array().map(Vec::len),
                "notes_omitted":state["structured"]["notes_omitted"],"compactions":state["compactions"]}),
     );
     assert_eq!(state["compactions"], 1);
     assert!(wire.contains(&newest) && wire.contains("short notes"));
-    // Current limit, pinned: past 32 notes the oldest user note is evicted and
-    // only the saved omission flag says so; the request does not.
+    // Six notes besides the rules; of those only the marker is labelled.
     let over = count + 6 > 32;
-    assert_eq!(lost, over, "{wire}");
+    assert_eq!(lost, !label.is_empty() && count + 1 > 32, "{wire}");
+    assert_eq!(reported, over, "{wire}");
     assert_eq!(state["structured"]["notes_omitted"], over);
     Ok(())
 }
 
+const LABEL: &str = "Requirement: ";
+
 #[tokio::test]
-async fn a_constraint_past_the_note_limit_is_lost_read_only() -> Result<()> {
-    constraint_past_the_note_limit("read-only", &[], true, 32).await
+async fn a_constraint_survives_newer_plain_lines_read_only() -> Result<()> {
+    constraint_past_the_note_limit("read-only-plain", &[], true, 32, "").await
+}
+
+#[tokio::test]
+async fn a_constraint_survives_newer_plain_lines_synchronized() -> Result<()> {
+    constraint_past_the_note_limit("synchronized-plain", &["--mode", "auto"], false, 32, "").await
+}
+
+#[tokio::test]
+async fn a_constraint_past_the_labelled_limit_is_reported_read_only() -> Result<()> {
+    constraint_past_the_note_limit("read-only", &[], true, 32, LABEL).await
+}
+
+#[tokio::test]
+async fn a_constraint_past_the_labelled_limit_is_reported_synchronized() -> Result<()> {
+    constraint_past_the_note_limit("synchronized", &["--mode", "auto"], false, 32, LABEL).await
 }
 
 #[tokio::test]
 async fn a_constraint_within_the_note_limit_is_kept_read_only() -> Result<()> {
-    constraint_past_the_note_limit("read-only-control", &[], true, 20).await
-}
-
-#[tokio::test]
-async fn a_constraint_past_the_note_limit_is_lost_synchronized() -> Result<()> {
-    constraint_past_the_note_limit("synchronized", &["--mode", "auto"], false, 32).await
+    constraint_past_the_note_limit("read-only-control", &[], true, 20, LABEL).await
 }

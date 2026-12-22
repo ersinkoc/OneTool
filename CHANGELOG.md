@@ -4,6 +4,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- After compaction, [labelled constraints, decisions and questions](docs/cli.md#structured-context) are kept ahead of unlabelled prompt lines when notes exceed the limit, and the request tells the model when user notes are missing. Existing sessions treat their saved notes as unlabelled.
 - `/history` also lists tool exchanges that compaction archived, marked `archived`, so earlier calls stay readable with their results. Local and read-only; nothing more is sent to the model.
 - Keep a bounded [record of each repair round](docs/outcomes.md#what-is-saved-per-round) in the checkpoint once a repair starts: outcome, counts and failure digests, without log text. Repair decisions, limits and machine output are unchanged, and tasks without a repair keep the earlier checkpoint shape.
 

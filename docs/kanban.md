@@ -7,7 +7,7 @@
 | State | Card | Needs / unblock condition |
 | --- | --- | --- |
 | Blocked | [OT-Core-06 · Windows ARM64](#ot-core-06--cross-platform-native-acceptance-matrix) | Windows 11 Arm with local Linux Arm Docker; matrix 5/6 |
-| Open proposals | [Constraints past the note limit](outcomes.md#measured-results), [blocked repair rounds read as unknown](outcomes.md#proposals) | Pinned as current behavior in OT-Intel-01 and OT-Intel-02; not scheduled |
+| Open proposal | [Blocked repair rounds read as unknown](outcomes.md#proposals) | Pinned as current behavior in OT-Intel-02; not scheduled |
 | Designed, not run | [OT-Eval-01 · Live evaluation](#ot-eval-01) | Authorization for live runs; model identity in machine output |
 | Waiting | [OT-Storage-01 · Checkpoint format](#ot-storage-01) | Measured transfer, durability or migration benefit, then an ADR |
 | Deferred | [OT-Int-01 · Integrations](#ot-int-01) | A baseline of measured task outcomes, then an ADR |
@@ -219,6 +219,10 @@ At that point the second box stayed open, because one of its conditions did not 
 **Archived exchanges in `/history`, 2026-12-22.** `/history` now also lists exchanges that compaction moved to `history-N.json`, marked `archived`, and shows their results. The read-across-compaction cases report `history_reads: 2` in read-only and synchronized sessions, with no model request and an unchanged checkpoint. That closes the second box for `read_file` calls whose archives are readable; a damaged archive is named instead. Repeats are not labelled. The lost constraint is still pinned as current behavior, with its proposal open in the contract.
 
 Windows 11, Rust 1.100.1, Docker 29.10.1, scripted, on a working tree based on `9fd4d39`: formatting, Clippy, the release build and 305+1+2 tests passed. The 305 ran as three parallel shards, each serial. `tests/compatibility.ps1` against v0.1.0 and v0.0.11 and `tests/automation.ps1 -ExitCriteria` passed. The CLI cases use manual `/compact`; an [engine test](../src/session/tests.rs) covers three automatic compactions with reloads and lists every call exactly once. Reading an archive written by an older release was not run; the archive format in the code is unchanged since v0.0.8.
+
+**Labelled notes first, 2026-12-22.** When a note list is full, unlabelled prompt lines are now evicted before labelled notes, and a compacted request says when user notes are missing. A constraint survives 32 newer unlabelled lines in read-only and synchronized sessions. The proposal's own criterion could not be met: its 32 rules are labelled too, so the oldest of 33 labelled notes is still dropped, now with a sign on the wire. The [contract](outcomes.md#context-retention-evaluation-retentionv1) records the corrected criterion. This changes what compacted sessions send to the model, and only scripted replies were used.
+
+Windows 11, Rust 1.100.1, Docker 29.10.1, scripted, on a working tree based on `2e71cb3`: formatting, Clippy, the release build and 311+1+2 tests passed. The 311 ran as three parallel shards, each serial. `tests/compatibility.ps1` against v0.1.0 and v0.0.11 and `tests/automation.ps1 -ExitCriteria` passed. The checkpoint gains two optional fields, `labelled` on notes and `user_notes_omitted`. [Engine tests](../src/session/tests/structured.rs) load notes without `labelled`; an older build reading the new fields was not run.
 
 ### OT-Intel-02
 
