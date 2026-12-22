@@ -127,7 +127,7 @@ export function Install({ version }: { version: string }) {
       {platforms.map(name => <button key={name} onClick={() => set(name)} aria-pressed={name === platform}>{name}</button>)}
     </div>
     <p>{win ? 'Windows x64, including x64 emulation on Windows 11 Arm. Use PowerShell 5.1 or 7.' : platform === 'Linux' ? 'Linux x64 or ARM64 with glibc, OpenSSL 3, curl and sha256sum or shasum.' : 'Apple Silicon or Intel Mac with curl and shasum.'}</p>
-    <p>Review the <a href={`https://github.com/ersinkoc/OneTool/blob/v${version}/install.${win ? 'ps1' : 'sh'}`}>v{version} installer</a> before running it. It checks the checksum and version, installs OneTool and updates PATH.</p>
+    <p>Choose your platform and review the <a href={`https://github.com/ersinkoc/OneTool/blob/v${version}/install.${win ? 'ps1' : 'sh'}`}>v{version} installer</a> before running this command. It verifies the build source, checksum and version before updating PATH.</p>
     <Snippet key={platform} text={win ? windows : unix}/>
     <p>Need help with PATH or Docker? See the <a href={sitePath('/docs/installation/')}>installation guide</a>.</p>
   </div>;

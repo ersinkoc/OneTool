@@ -39,7 +39,8 @@ export default function Home() {
       <Workspace/>
       <section id="install" className="wrap block split">
         <div><div className="label">03 / Installation</div><h2>Install OneTool.</h2>
-          <p>Choose your operating system and run the installer in your terminal. You’ll need Docker running Linux containers, a local browser and an <a href="https://developers.openai.com/siwc/token-sharing-open-source">eligible ChatGPT account</a>.</p>
+          <p>First, install a recent <a href="https://cli.github.com/">GitHub CLI</a> and sign in with <code>gh auth login</code>. The installer uses <code>gh attestation verify</code> to confirm that the OneTool release workflow built the download.</p>
+          <p>To run OneTool, you’ll need Docker running Linux containers, a local browser and an <a href="https://developers.openai.com/siwc/token-sharing-open-source">eligible ChatGPT account</a>.</p>
           <a className="inline" href={`${repo}/releases/tag/v${version}`}>Download v{version} binaries ↗</a>
         </div>
         <Install version={version}/>
@@ -141,6 +142,8 @@ export default function Home() {
         <div className="questions">
           <details><summary>Do I need an API key?</summary>
             <p>No. Run <code>onetool login</code> and <a href="#login">sign in with an eligible ChatGPT account</a> in your browser.</p></details>
+          <details><summary>What should I do before upgrading from v0.0.11?</summary>
+            <p>Finish pending syncs and restores, stop older clients and <a href={`${repo}/blob/main/docs/compatibility.md#before-opening-saved-work`}>back up your sessions</a>. Older clients can’t read encrypted logins or reliably resume sessions created with the new tool options.</p></details>
           <details><summary>Can I use OneTool offline?</summary>
             <p>The tools run in Docker without network access. The CLI needs a connection to OpenAI for model responses and may need to download Docker images before a task.</p></details>
           <details><summary>What does OpenAI receive?</summary>
@@ -158,7 +161,8 @@ export default function Home() {
       <section id="docs" className="wrap block split">
         <div><div className="label">09 / Resources</div><h2>Find a guide.</h2>
           <p>Resume a session, inspect a change or learn exactly which files OneTool can see.</p>
-          <a className="inline" href={sitePath('/changelog/')}>What’s new in v{version} →</a>
+          <a className="inline" href={sitePath(`/changelog/#v${version}`)}>What’s new in v{version} →</a>
+          <p>Since v0.2.0 you can also <a href={sitePath('/docs/cli/#project-guidance')}>share project guidance from AGENTS.md</a> or <a href={sitePath('/docs/cli/#dependent-milestones')}>split a task into milestones</a> that each need a passing check.</p>
         </div>
         <div className="links">{guides.map(([title, detail, href]) => <a key={title} href={sitePath(`${href}/`)}><strong>{title}</strong><small>{detail}</small><span>↗</span></a>)}</div>
       </section>
