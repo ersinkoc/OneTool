@@ -4,6 +4,14 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.3.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.3.0) - 2026-12-22
+
+**Longer sessions keep more of what matters.** After compaction, constraints, decisions and questions you labelled outlast plain prompt lines, and `/history` still lists the archived tool calls. The checkpoint also records each repair round.
+
+**Upgrading from v0.2.0:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. Checkpoint versions, default modes and machine output are unchanged. New optional checkpoint fields hold repair rounds and note labels, so roll back from a [fresh pre-upgrade copy](docs/compatibility.md#roll-back-on-a-copy). Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
+### Changes
+
 - After compaction, [labelled constraints, decisions and questions](docs/cli.md#structured-context) are kept ahead of unlabelled prompt lines when notes exceed the limit, and the request tells the model when user notes are missing. Existing sessions treat their saved notes as unlabelled.
 - `/history` also lists tool exchanges that compaction archived, marked `archived`, so earlier calls stay readable with their results. Local and read-only; nothing more is sent to the model.
 - Keep a bounded [record of each repair round](docs/outcomes.md#what-is-saved-per-round) in the checkpoint once a repair starts: outcome, counts and failure digests, without log text. Repair decisions, limits and machine output are unchanged, and tasks without a repair keep the earlier checkpoint shape.
