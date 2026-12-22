@@ -206,6 +206,15 @@ fn repair_round_trends_compare_identities_not_counts() {
         assert_eq!(current.trend(&previous), Trend::Unknown);
         assert_eq!(previous.trend(&current), Trend::Unknown);
     }
+    // Blocked rounds stay unknown even with identities that would compare.
+    for outcome in [Outcome::Dependency, Outcome::Environment] {
+        for failing in [vec![a, b], vec![a], vec![a, b, c]] {
+            let mut blocked = round(&failing);
+            blocked.outcome = outcome;
+            assert_eq!(blocked.trend(&previous), Trend::Unknown);
+            assert_eq!(previous.trend(&blocked), Trend::Unknown);
+        }
+    }
     // Running more tests than before is comparable; running fewer is not.
     assert_eq!(shrunk.trend(&previous), Trend::Unknown);
     assert_eq!(previous.trend(&shrunk), Trend::Growing);

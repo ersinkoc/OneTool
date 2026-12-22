@@ -308,14 +308,14 @@ async fn a_missing_dependency_is_saved_and_ends_repair() -> Result<()> {
             .starts_with("Not verified: blocked: dependency")
     );
     assert_eq!(r["rounds_saved"], 2);
-    // All tests still ran and the same one fails with a new diagnostic, so
-    // a blocked round with comparable evidence reads as changed, not unknown.
-    assert_eq!(r["trends"], json!(["changed"]));
+    // All tests still ran and the same one fails with a new diagnostic, but
+    // a blocked round is unknown even when its failures could be compared.
+    assert_eq!(r["trends"], json!(["unknown"]));
     assert_eq!(r["wasted_calls"], 1);
     Ok(())
 }
 
-// In band, module level: fewer tests run, so the blocked round is unknown.
+// In band, module level: fewer tests run. Also an unknown round.
 #[tokio::test]
 async fn an_unloadable_test_module_is_saved_as_an_unknown_round() -> Result<()> {
     let (r, _) = trace(

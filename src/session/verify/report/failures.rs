@@ -47,14 +47,20 @@ pub(in crate::session) enum Trend {
     Growing,
     /// Some failures gone and others new.
     Mixed,
-    /// Missing, ambiguous or incomplete evidence, a different check or scope,
-    /// or fewer tests run. Never counts as progress or as a stall.
+    /// A blocked round, missing, ambiguous or incomplete evidence, a different
+    /// check or scope, or fewer tests run. Never counts as progress or a stall.
     Unknown,
 }
 
 #[cfg(test)]
 impl Evidence {
     pub(in crate::session) fn trend(&self, previous: &Self) -> Trend {
+        // A blocked check says nothing about the repair, even when every test
+        // ran and the failures could be compared.
+        let blocked = |e: &Self| matches!(e.outcome, Outcome::Dependency | Outcome::Environment);
+        if blocked(previous) || blocked(self) {
+            return Trend::Unknown;
+        }
         let (Some(a), Some(b)) = (&previous.report, &self.report) else {
             return Trend::Unknown;
         };

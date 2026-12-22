@@ -225,11 +225,11 @@ The [classifier](../src/session/verify/report/failures.rs) compares two rounds o
 | Changed | Same failing tests, at least one diagnostic or the outcome different |
 | Growing | New failures and none gone |
 | Mixed | Some gone and some new |
-| Unknown | Missing, truncated or ambiguous evidence, a different check or scope, or fewer tests run. Never progress or a stall |
+| Unknown | A round blocked by a dependency or the environment, missing, truncated or ambiguous evidence, a different check or scope, or fewer tests run. Never progress or a stall |
 
 ### Unavailable environment
 
-- **In band.** A dependency or environment failure is saved as that round's evidence. It is not repairable, so the task ends `Not verified: blocked: …` with a next step. Measured with `ModuleNotFoundError`; exit 126 or 127 and `command not found` take the same path in [`report.rs`](../src/session/verify/report.rs) but are not traced here. The trend depends on where the import fails. Inside one function, all tests still run and the same test fails with a new diagnostic, so the round reads as `changed`. At module level, fewer tests run, so it reads as `unknown`.
+- **In band.** A dependency or environment failure is saved as that round's evidence. It is not repairable, so the task ends `Not verified: blocked: …` with a next step. Measured with `ModuleNotFoundError`; exit 126 or 127 and `command not found` take the same path in [`report.rs`](../src/session/verify/report.rs) but are not traced here. A blocked round reads as `unknown` wherever the import fails: inside one function, where all tests still run and the failures could be compared, or at module level, where fewer tests run.
 - **Out of band.** A check that outlives `--command-seconds` saves no evidence. The task exits 1 with `verification environment unavailable`. The repair edit has already cleared `plan.checks`, so only `plan.rounds` still holds the earlier round. Such a round has no trend and must not count as a stall. A check that cannot start, for example without Docker, returns the same error in [`verify.rs`](../src/session/verify.rs); only the timeout is traced.
 
 ### Counters
@@ -245,7 +245,7 @@ These are the rules of the [same-limit simulator](../src/session/verify/report/f
 
 ### Measured results
 
-Windows 11, Rust 1.100.1, Docker 29.10.1, 2026-12-21, scripted. Each repair used one tool call.
+Windows 11, Rust 1.100.1, Docker 29.10.1, 2026-12-21, scripted. Each repair used one tool call. The `dependency` trend was `changed` until proposal 2 was implemented on 2026-12-22.
 
 | Case | Saved outcomes | Trends | Verification | Repair calls | Wasted | Identity stop |
 |---|---|---|---|---|---|---|
@@ -253,7 +253,7 @@ Windows 11, Rust 1.100.1, Docker 29.10.1, 2026-12-21, scripted. Each repair used
 | `unchanged` | assertion ×3 | unchanged, unchanged | failed: assertion | 2 | 2 | after round 1, saves 1 call |
 | `growing` | assertion ×3 | growing, growing | failed: assertion | 2 | 2 | after round 1, saves 1 call |
 | `late` (unchanged, then fixed) | assertion, assertion, passed | unchanged, decreasing | passed | 2 | 0 | after round 1, **premature**, saves 1 call |
-| `dependency` (import inside one function) | assertion, dependency | changed | blocked: dependency | 1 | 1 | none |
+| `dependency` (import inside one function) | assertion, dependency | unknown | blocked: dependency | 1 | 1 | none |
 | `unloadable` (import at module level) | assertion, dependency | unknown | blocked: dependency | 1 | 1 | none |
 | `idle` (answer without an edit) | assertion ×2, same snapshot | unchanged | failed: assertion, no new snapshot | 0 | 0 | after round 1, saves 0 calls |
 | `timeout` | assertion (round 1 not saved) | none | unavailable, exit 1, `plan.checks` empty | 1 | 1 | none |
@@ -261,5 +261,5 @@ Windows 11, Rust 1.100.1, Docker 29.10.1, 2026-12-21, scripted. Each repair used
 ### Proposals
 
 1. **Keep a bounded round record. Implemented 2026-12-21 as `plan.rounds`.** Add an optional list to the plan with the check, snapshot, outcome, counts and failure digests of each round, at most `MAX_REPAIRS + 1` entries and no log text. Baseline: a finished session kept one of three rounds, and the `timeout` case kept none. Success: the same seven traces run without pauses report the same trends from the final checkpoint alone, `timeout` still shows round 0, and the [compatibility round trip](compatibility.md#reproduce-the-checks) passes. This changes the checkpoint shape, so it needs the compatibility check and a changelog entry.
-2. **Read blocked rounds as unknown.** Not implemented. Baseline: a blocked round with comparable evidence (`dependency`) reads `changed`; `unloadable` already reads `unknown`. Success: both read `unknown` and the unit trends stay the same. No decision depends on it today.
+2. **Read blocked rounds as unknown. Implemented 2026-12-22, in the test-only classifier.** Baseline: a blocked round with comparable evidence (`dependency`) read `changed`; `unloadable` already read `unknown`. Success: both read `unknown` and the unit trends stay the same. No decision depends on it today.
 3. **Do not change the repair policy yet.** On these traces an identity stop saves one call on each stuck trace and turns the verified `late` trace into a premature stop. Scripted traces cannot show how often a late fix happens; that needs the observed repair outcomes of `live/v1`. Changing `MAX_REPAIRS`, `REPAIR_CALLS`, `REPAIR_SECONDS` or the stop rule needs an ADR first, with these counters as its baseline.

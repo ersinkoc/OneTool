@@ -1,13 +1,12 @@
 # OneTool · Core development
 
-**Current state, 2026-12-21.** [v0.2.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.2.0) is the latest release. Earlier release records and the v0.1.0 pre-release board are under [Releases](#releases). [Roadmap](../roadmap.md) · [Reliability and evaluation](#reliability-and-evaluation) · [Later decisions](#later-decisions)
+**Current state, 2026-12-22.** [v0.2.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.2.0) is the latest release. Earlier release records and the v0.1.0 pre-release board are under [Releases](#releases). [Roadmap](../roadmap.md) · [Reliability and evaluation](#reliability-and-evaluation) · [Later decisions](#later-decisions)
 
 **Pull one card at a time.** Take the first ready P0; skip external blockers, never their checks. Move its row to In progress, then record the checks, revision or working tree, result and limits before moving to Done. Source completion is not release sign-off. Apply the [definition of done](../roadmap.md#definition-of-done) to every change. Cards do not authorize remote runs, paid inference, tags, commits or publication.
 
 | State | Card | Needs / unblock condition |
 | --- | --- | --- |
 | Blocked | [OT-Core-06 · Windows ARM64](#ot-core-06--cross-platform-native-acceptance-matrix) | Windows 11 Arm with local Linux Arm Docker; matrix 5/6 |
-| Open proposal | [Blocked repair rounds read as unknown](outcomes.md#proposals) | Pinned as current behavior in OT-Intel-02; not scheduled |
 | Designed, not run | [OT-Eval-01 · Live evaluation](#ot-eval-01) | Authorization for live runs; model identity in machine output |
 | Waiting | [OT-Storage-01 · Checkpoint format](#ot-storage-01) | Measured transfer, durability or migration benefit, then an ADR |
 | Deferred | [OT-Int-01 · Integrations](#ot-int-01) | A baseline of measured task outcomes, then an ADR |
@@ -240,6 +239,10 @@ At that point the first box stayed open: a finished session kept only its last r
 **Round record implemented, 2026-12-21.** Once a repair starts, the checkpoint keeps up to three rounds in `plan.rounds`: outcome, counts, failure digests and calls so far, without log text. Each of the seven traces now also runs without pauses, and an eighth pins a repair that answers without an edit (`unchanged`, no calls). The final checkpoint alone gives the same record as the paused run, and `timeout` still shows round 0. That closes the first box. Trends are still classified by test-only code; OneTool does not print them. No decision reads the record, so budgets and policy are unchanged and no ADR was needed. The other two proposals stay open in the contract. The record leaves out preserved regressions and milestone checks.
 
 Windows 11, Rust 1.100.1, Docker 29.10.1, scripted, on a working tree based on `b91e67b`: formatting, Clippy, the release build and 304+1+2 tests passed. The 304 ran as three parallel shards, each serial. `tests/compatibility.ps1` passed against v0.1.0 and v0.0.11, and `tests/automation.ps1 -ExitCriteria` passed. Those round trips never repair, so they do not exercise the new field; [unit tests](../src/session/workflow/tests.rs) cover loading a plan without it and reloading one with it. An older build opening a checkpoint that has the record is not tested.
+
+**Blocked rounds read as unknown, 2026-12-22.** The test-only classifier now returns `unknown` when either round was blocked by a dependency or the environment, so `dependency` and `unloadable` agree. Other trends are unchanged. Production code is unchanged. The dependency case is a CLI trace; the environment case is unit-tested only. One proposal stays open: no repair policy change before `live/v1` outcomes and an ADR.
+
+Windows 11, Rust 1.100.1, Docker 29.10.1, scripted: `cargo test --locked --bin onetool -- --test-threads=1 session::verify:: acceptance::workflow::repairs::` passed 25/25. On the same working tree, based on `b662b62`, formatting, Clippy, the release build, 311+1+2 tests (the 311 as three parallel shards), `tests/compatibility.ps1` against v0.1.0 and v0.0.11, and `tests/automation.ps1 -ExitCriteria` passed.
 
 ## Later decisions
 
