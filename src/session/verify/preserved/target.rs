@@ -1,5 +1,5 @@
 //! Recognize a narrow, reproducible target, not arbitrary build instructions.
-use super::Suite;
+use super::{Project, Suite};
 use std::collections::BTreeSet;
 
 pub(super) struct Target {
@@ -14,7 +14,14 @@ fn identifier(name: &str) -> bool {
 }
 
 impl Target {
-    pub fn select(path: &str, old: &str, new: &str, suites: &[Suite]) -> Option<Self> {
+    /// `project` is the checked copy; its layout decides the import root.
+    pub fn select(
+        path: &str,
+        old: &str,
+        new: &str,
+        suites: &[Suite],
+        project: &Project,
+    ) -> Option<Self> {
         if [old, new]
             .iter()
             .any(|s| s.len() > crate::project::review::MAX_TEXT || s.contains(['\0', '\u{fffd}']))
@@ -36,7 +43,9 @@ impl Target {
             let stem = path.strip_suffix(".py")?;
             let (suite, module) = match stem.strip_prefix("tests/") {
                 Some(file) if suites.contains(&Suite::TestsDir) => {
-                    (Suite::TestsDir, file.to_owned())
+                    let package = super::super::relative_tests(project);
+                    let prefix = if package { "tests." } else { "" };
+                    (Suite::TestsDir, format!("{prefix}{file}"))
                 }
                 Some(file) if identifier(file) => (Suite::Unittest, format!("tests.{file}")),
                 None if identifier(stem) => (Suite::Unittest, stem.to_owned()),
@@ -49,7 +58,7 @@ impl Target {
             python(new, &module)?;
             (
                 suite,
-                format!("{} -p {file}.py -v", suite.command()),
+                format!("{} -p {file}.py -v", suite.command_for(project)),
                 python(old, &module)?,
             )
         };

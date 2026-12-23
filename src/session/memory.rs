@@ -202,7 +202,7 @@ pub(super) fn command(
                 };
                 let value = match &entry.value {
                     Content::Note(note) => format!("note: {note}"),
-                    Content::Check(suite) => format!("check: {}", suite.command()),
+                    Content::Check(suite) => format!("check: {}", suite.command_for(&s.project)),
                 };
                 eprintln!(
                     "{key} [{status}] user {}#{} | {value}",
@@ -242,7 +242,7 @@ pub(super) fn command(
                         bail!("notes cannot be executed")
                     };
                     selected(s, suite)?;
-                    return Ok(Some(Event::Verify(suite.command().into())));
+                    return Ok(Some(Event::Verify(suite.command_for(&s.project).into())));
                 }
                 _ => bail!(HELP),
             };

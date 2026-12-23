@@ -4,6 +4,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Fix [Python checks](docs/cli.md#planning-and-verification) for a `tests/` package whose tests use relative imports such as `from .helper import value`. Correct projects failed verification with an import error, which could also start repair rounds. Other layouts run the same command as before.
 - The [live/v1 benchmark helper](docs/outcomes.md#offline-planning-and-analysis) can build attempt records from a saved run folder with `--collect`. Reports add first-attempt success, repair outcomes, and calls and tokens per verified success. No model calls.
 
 ## [0.4.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.4.0) - 2026-12-23

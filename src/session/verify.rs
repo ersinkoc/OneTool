@@ -39,6 +39,15 @@ impl Suite {
             Self::TestsDir => "python3 -B -m unittest discover -s tests",
         }
     }
+    /// The command for this snapshot. The suite and its label never depend on
+    /// the layout, so saved plans and baselines keep matching.
+    pub(super) fn command_for(self, project: &Project) -> &'static str {
+        if self == Self::TestsDir && relative_tests(project) {
+            "python3 -B -m unittest discover -s tests -t ."
+        } else {
+            self.command()
+        }
+    }
     pub(crate) fn reason(self) -> &'static str {
         match self {
             Self::Cargo => "Cargo.toml: cargo test --offline --workspace",
@@ -46,6 +55,39 @@ impl Suite {
             Self::TestsDir => "tests/test*.py: Python unittest discovery in tests/",
         }
     }
+}
+
+/// Whether a test module in the `tests` package has a top-level `from .x import`.
+/// Such a module cannot load unless `tests` is imported as a package. Indented
+/// imports may have a fallback, so they keep `tests/` as the import root.
+pub(super) fn relative_tests(project: &Project) -> bool {
+    let paths = project.tool_paths();
+    paths.contains(&"tests/__init__.py")
+        && paths.iter().any(|path| {
+            path.strip_prefix("tests/").is_some_and(|file| {
+                !file.contains('/') && file.starts_with("test") && file.ends_with(".py")
+            }) && project
+                .manifest(path)
+                .ok()
+                .flatten()
+                .is_some_and(|text| text.lines().any(relative_import))
+        })
+}
+
+fn relative_import(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("from .") else {
+        return false;
+    };
+    // `from . import x` or `from .a.b import x`; `..` is outside the package.
+    let Some((module, names)) = rest.split_once([' ', '\t']) else {
+        return false;
+    };
+    let name = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_');
+    (module.is_empty() || module.split('.').all(name))
+        && names
+            .trim_start()
+            .strip_prefix("import")
+            .is_some_and(|names| names.starts_with([' ', '\t', '(']))
 }
 
 pub(crate) fn select(project: &Project) -> Vec<Suite> {
@@ -150,7 +192,7 @@ pub(super) async fn run(
     baseline: &[Evidence],
 ) -> Result<Evidence> {
     let (command, label) = match suite {
-        Some(s) => (s.command(), s.reason()),
+        Some(s) => (s.command_for(project), s.reason()),
         None => (custom, name),
     };
     let prior = baseline
@@ -272,5 +314,96 @@ fn legacy_evidence_has_no_invented_counts() -> Result<()> {
     let evidence: Evidence = serde_json::from_value(old.clone())?;
     assert!(evidence.report.is_none());
     assert_eq!(serde_json::to_value(evidence)?, old);
+    Ok(())
+}
+
+#[cfg(test)]
+fn python_project(files: &[(&str, &str)]) -> Result<Project> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let mut data = serde_json::json!({});
+    for (path, text) in files {
+        data[path] = serde_json::json!([STANDARD.encode(text), false]);
+    }
+    Ok(serde_json::from_value(data)?)
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn tests_package_imports_run_from_the_right_directory() -> Result<()> {
+    const CASE: &str = "import unittest\nclass Case(unittest.TestCase):\n def test_value(self): self.assertEqual(VALUE, 1)\n";
+    let mut shell = Shell::default();
+    let result = async {
+        let mut outcomes = Vec::new();
+        for import in [
+            "from .helper import VALUE",
+            "from . import helper; VALUE = helper.VALUE",
+            // These already passed with tests/ as the import root.
+            "from helper import VALUE",
+            "from tests.helper import VALUE",
+            "try:\n from .helper import VALUE\nexcept ImportError:\n from helper import VALUE",
+        ] {
+            let project = python_project(&[
+                ("tests/__init__.py", ""),
+                ("tests/helper.py", "VALUE = 1\n"),
+                ("tests/test_case.py", &format!("{import}\n{CASE}")),
+            ])?;
+            assert_eq!(select(&project), [Suite::TestsDir], "{import}");
+            let check = run(
+                &mut shell,
+                &project,
+                30,
+                Some(Suite::TestsDir),
+                ("", ""),
+                &[],
+            )
+            .await?;
+            assert_eq!(check.check, Suite::TestsDir.reason());
+            outcomes.push((import, check.outcome));
+        }
+        Ok::<_, anyhow::Error>(outcomes)
+    }
+    .await;
+    for (import, outcome) in crate::finish(result, shell.close().await)? {
+        assert_eq!(outcome, Outcome::Passed, "{import}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn only_certain_relative_imports_change_the_import_root() -> Result<()> {
+    let command = |files: &[(&str, &str)]| -> Result<&str> {
+        Ok(Suite::TestsDir.command_for(&python_project(files)?))
+    };
+    let top = "python3 -B -m unittest discover -s tests -t .";
+    for (line, relative) in [
+        ("from .helper import x", true),
+        ("from .a.b import (", true),
+        ("from . import helper", true),
+        ("from .importer import x", true),
+        ("from .imports  import(x)", true),
+        ("from .helper important", false),
+        ("from ..pkg import x", false),
+        ("from ./dir import x", false),
+        ("from .helper", false),
+        (" from .helper import x", false),
+        ("from tests.helper import x", false),
+        ("# from .helper import x", false),
+    ] {
+        let package = [("tests/__init__.py", ""), ("tests/test_a.py", line)];
+        assert_eq!(command(&package)? == top, relative, "{line}");
+        // `-t .` needs an importable `tests`, and helpers alone prove nothing.
+        assert_eq!(command(&package[1..])?, Suite::TestsDir.command());
+        let helper = [("tests/__init__.py", ""), ("tests/helper.py", line)];
+        assert_eq!(command(&helper)?, Suite::TestsDir.command());
+    }
+    let project = python_project(&[
+        ("tests/__init__.py", ""),
+        ("tests/test_a.py", "from . import x"),
+    ])?;
+    assert_eq!(
+        Suite::Unittest.command_for(&project),
+        Suite::Unittest.command()
+    );
     Ok(())
 }

@@ -92,12 +92,11 @@ impl Preserved {
             let Ok(new) = current.manifest(path) else {
                 continue;
             };
-            let Some(target) =
-                Target::select(path, &old, new.as_deref().unwrap_or_default(), suites)
-            else {
+            let Some(copy) = current.with_original_test(before, path) else {
                 continue;
             };
-            let Some(copy) = current.with_original_test(before, path) else {
+            let new = new.as_deref().unwrap_or_default();
+            let Some(target) = Target::select(path, &old, new, suites, &copy) else {
                 continue;
             };
             let output = progress::watch(

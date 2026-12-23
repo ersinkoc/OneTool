@@ -72,7 +72,7 @@ impl Session {
         plan.show_preserved(&hash);
         for suite in &plan.suites {
             if !plan.checks.iter().any(|e| e.check == suite.reason()) {
-                eprintln!("Required: {} | not run", suite.command());
+                eprintln!("Required: {} | not run", suite.command_for(&self.project));
             }
         }
         for (scope, check) in plan

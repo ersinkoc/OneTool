@@ -103,6 +103,13 @@ fn unittest_rejects_ambiguous_incomplete_or_legacy_matches() {
     let after = evidence(Suite::Unittest, "", &log.replace("0.001s", "3.4s"));
     assert!(after.compare(&[check()]).all_existing());
     assert_eq!(after.compare(&[check(), check()]).unknown, 1);
+    // Changing the import root renames cases; a rename is neither match nor pass.
+    let renamed = evidence(Suite::Unittest, "", &log.replace("m.C", "tests.m.C"));
+    for (before, after) in [(check(), &renamed), (renamed.for_round(), &after)] {
+        let delta = after.compare(&[before]);
+        assert_eq!((delta.new, delta.unknown), (1, 1));
+        assert_eq!((delta.existing, delta.resolved), (0, 0));
+    }
     let mut baseline = check();
     baseline.report.as_mut().unwrap().scope = Some(Suite::TestsDir);
     assert_eq!(after.compare(&[baseline]).unknown, 1);

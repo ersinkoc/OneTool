@@ -148,7 +148,14 @@ async fn skipped_current_and_original_cases_are_not_passes() -> Result<()> {
 
 #[test]
 fn summaries_without_complete_matching_rows_are_unavailable() {
-    let target = Target::select("test_case.py", PY, "", &[Suite::Unittest]).unwrap();
+    let target = Target::select(
+        "test_case.py",
+        PY,
+        "",
+        &[Suite::Unittest],
+        &Project::default(),
+    )
+    .unwrap();
     let row = "test_value (test_case.Case.test_value) ... ok\n";
     let summary = "----------------------------------------------------------------------\nRan 1 test in 0.001s\n\nOK\n";
     for (text, truncated, expected) in [
@@ -196,5 +203,35 @@ async fn timeout_and_interruption_keep_disposable_cleanup_owned() -> Result<()> 
     // Same owner as main's Ctrl+C path; cleanup must work after dropping the future.
     shell.close().await?;
     assert!(interrupted.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn relative_package_test_is_replayed_as_part_of_its_package() -> Result<()> {
+    let test = "from .helper import EXPECTED\nimport unittest, value\nclass Case(unittest.TestCase):\n def test_value(self): self.assertEqual(value.number, EXPECTED)\n";
+    let weakened = test.replace("assertEqual(value.number, EXPECTED)", "assertTrue(True)");
+    let mut shell = Shell::default();
+    let files = |number: &'static str, test: &str| {
+        project(&[
+            ("tests/__init__.py", ""),
+            ("tests/helper.py", "EXPECTED = 2\n"),
+            ("tests/test_case.py", test),
+            ("value.py", number),
+        ])
+    };
+    let old = files("number = 1\n", test)?;
+    let mut seen = Vec::new();
+    // The second edit also drops the relative import from the current test.
+    let absolute = weakened.replace("from .helper import EXPECTED\n", "");
+    for (number, test) in [
+        ("number = 2\n", &weakened),
+        ("number = 1\n", &weakened),
+        ("number = 2\n", &absolute),
+    ] {
+        let new = files(number, test)?;
+        seen.push(replay(&mut shell, &old, &new, 30).await.summary());
+    }
+    shell.close().await?;
+    assert_eq!(seen, ["passed", "failed", "passed"]);
     Ok(())
 }
