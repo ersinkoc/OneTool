@@ -105,7 +105,7 @@ onetool --name "live-$stamp-$task-r$round" --mode auto --publish always --non-in
 
 ### Where each field comes from
 
-**Documented** fields come from the [v1 result](schemas/result-v1.schema.json) in the `task.result` event. **Derived** fields are read from stderr. Terminal wording is [not a contract](compatibility.md), so derived fields hold only for the recorded binary digest. Their patterns have not been exercised against a real run. A pattern that matches zero times, or more often than expected, makes the field null and flags the attempt. **Runner** fields are recorded by the person or script running the attempts.
+**Documented** fields come from the [v1 result](schemas/result-v1.schema.json) in the `task.result` event. **Derived** fields are read from stderr. Terminal wording is [not a contract](compatibility.md), so derived fields hold only for the recorded binary digest. A [scripted test](../src/acceptance/workflow/derived.rs) runs the command above on the `calculator` files and checks the model, call, tool, repair, token and time patterns against the requests sent, including a retry, a repair and a stopped attempt. They have not been exercised against a live run. A pattern that matches zero times, or more often than expected, makes the field null and flags the attempt. **Runner** fields are recorded by the person or script running the attempts.
 
 | Field | Source | Kind |
 |---|---|---|

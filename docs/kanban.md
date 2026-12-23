@@ -7,7 +7,7 @@
 | State | Card | Needs / unblock condition |
 | --- | --- | --- |
 | Blocked | [OT-Core-06 · Windows ARM64](#ot-core-06--cross-platform-native-acceptance-matrix) | Windows 11 Arm with local Linux Arm Docker; matrix 5/6 |
-| Designed, not run | [OT-Eval-01 · Live evaluation](#ot-eval-01) | Authorization for live runs; model identity in machine output |
+| Designed, not run | [OT-Eval-01 · Live evaluation](#ot-eval-01) | Authorization for live runs, including model, effort, rounds and token ceiling |
 | Waiting | [OT-Storage-01 · Checkpoint format](#ot-storage-01) | Measured transfer, durability or migration benefit, then an ADR |
 | Deferred | [OT-Int-01 · Integrations](#ot-int-01) | A baseline of measured task outcomes, then an ADR |
 | Done | [OT-Qual-01](#ot-qual-01), [OT-Qual-02](#ot-qual-02), [OT-Qual-03](#ot-qual-03), [OT-Qual-04](#ot-qual-04), [OT-Doc-01](#ot-doc-01), [OT-Intel-01](#ot-intel-01), [OT-Intel-02](#ot-intel-02) | — |
@@ -198,7 +198,9 @@ Windows 11 / Rust 1.100.1 / Linux Docker 29.10.1, per step: formatting, Clippy w
 
 The documented container command was run verbatim on scratch copies with the manifest image (Windows 11, Docker 29.10.1). Each start state fails; a correct fix passes the visible tests, held-out checks and the regression script; a correct `median` with a broken `mean` passes the held-out check and fails the regression script.
 
-The first box stays open. The model identifier, calls and retries are only on stderr (`MODEL    {model}`, `MODEL    Session:`), and no test in `src` or `tests` asserts either line. Terminal wording is not a contract, so the procedure has not been shown to extract them. Acceptance tests do assert the `RESULT` (`src/acceptance.rs:819`), `REPAIR` and `SAVED` lines. Closing the gap needs either acceptance assertions on the two `MODEL` lines or a v1 result field. The second box stays open too: the report defines every metric, but recovery is an unavailable row in `live/v1`, and calls per verified success rest on the same unexercised `MODEL    Session:` extraction. Reasoning effort and time to first action are not observable at all; the design records effort as passed by the runner and time to first action as unavailable.
+**Extraction test, scripted (2026-12-23):** the model identifier, calls and retries are only on stderr (`MODEL    {model}`, `MODEL    Session:`), and until now no test covered the full lines. [`live_design_fields_match_the_requests_sent`](../src/acceptance/workflow/derived.rs) runs the documented command on the `calculator` files and compares every derived field with the requests the loopback server received: one retry, one failed command, one repair, and an attempt stopped by its token cap. Rewording either `MODEL` line made it fail. `cargo test --locked --bin onetool derived::` on Windows 11 x64, Rust 1.100.1, Docker 29.10.1. No model was called.
+
+The first box stays open: no attempt records or full report have been assembled from run logs. The second box stays open too: the report defines every metric, but recovery is an unavailable row in `live/v1`. Reasoning effort and time to first action are not observable at all; the design records effort as passed by the runner and time to first action as unavailable.
 
 While mapping fields: `publication_status()` can return `pending` and `conflict`, which result v1 does not list. I found no path that emits them: delivery follows publication, and a failed publication returns before `deliver` (`src/session/publication.rs:153-156`).
 
