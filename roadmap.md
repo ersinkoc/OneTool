@@ -364,7 +364,7 @@ These are directions, not release commitments. Advance them only when representa
 
 | Target | Decision |
 |---|---|
-| v0.2.x and v0.3.x — Project intelligence | [v0.2.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.2.0), released 2026-12-21 from `aef849c`, adds dependent milestones and opt-in `AGENTS.md` guidance ([evidence](docs/kanban.md)). [v0.3.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.3.0), released 2026-12-22 from `831d3ba`, keeps labelled notes through compaction, lists archived tool calls in `/history` and records repair rounds. Evaluate symbol indexing, richer project memory and larger workspaces against retrieval and recovery costs. |
+| v0.2.x to v0.4.x — Project intelligence | [v0.2.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.2.0), released 2026-12-21 from `aef849c`, adds dependent milestones and opt-in `AGENTS.md` guidance ([evidence](docs/kanban.md)). [v0.3.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.3.0), released 2026-12-22 from `831d3ba`, keeps labelled notes through compaction, lists archived tool calls in `/history` and records repair rounds. v0.4.0 makes tool details and diffs easier to read in the terminal. Evaluate symbol indexing, richer project memory and larger workspaces against retrieval and recovery costs. |
 | Later — Optional integrations | Evaluate IDE adapters, MCP and reusable skills without expanding the four-tool core by default. |
 | v1.0.0 — Stable contracts | Publish long-term CLI and data compatibility guarantees, deprecation policy, migration paths and quality baselines. |
 

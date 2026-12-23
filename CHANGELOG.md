@@ -4,6 +4,14 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.4.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.4.0) - 2026-12-23
+
+**See what each step changed.** Patches, scripts and longer results now show a few real lines in the terminal instead of one squeezed line, and diffs use green and red.
+
+**Upgrading from v0.3.0:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. Checkpoints, default modes and machine output are unchanged. Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
+### Changes
+
 - Show short multi-line [tool details](docs/cli.md#following-a-task) in the terminal: the changed lines of each patch with `+`/`-` counts, scripts line by line and the first and last lines of longer results. `/diff`, approval previews and passed or failed steps use green and red; `NO_COLOR` turns colour off. Answers, JSON and saved sessions are unchanged.
 - Add an [offline live/v1 benchmark helper](docs/outcomes.md#offline-planning-and-analysis) for fixture checks, budget previews, recorded attempt summaries and version comparisons. No model calls.
 - Print keychain and model catalog warnings on their own line instead of after the running timer.
