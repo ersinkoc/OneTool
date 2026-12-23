@@ -5,10 +5,17 @@ from decimal import Decimal
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
 SUITE = Path(__file__).resolve().parent / 'v1'
+RECORDED = ('model', 'effort', 'version', 'fixture_revision', 'commit', 'binary_sha256',
+            'os', 'docker', 'started')
+UNAVAILABLE = {
+    'no_progress': 'live models cannot be scheduled to stall or repeat calls; see outcomes/v1',
+    'recovery': 'interruptions, conflicts and lost streams cannot be scheduled; see outcomes/v1',
+    'time_to_first_action': 'the CLI does not report it'}
 
 
 def require(condition, message):
@@ -16,11 +23,18 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def hashes(root):
+    # A link is never followed: it cannot equal a fixture file.
+    return {path.relative_to(root).as_posix():
+            'link' if path.is_symlink() else sha256(path.read_bytes()).hexdigest()
+            for path in root.rglob('*') if path.is_symlink() or path.is_file()}
+
+
 def fixture(root=SUITE):
     manifest = json.loads((root / 'manifest.json').read_bytes())
     require((manifest['source'], manifest['suite']) == ('live', 'live/v1'), 'wrong suite')
-    files = {path.relative_to(root).as_posix(): sha256(path.read_bytes()).hexdigest()
-             for path in root.rglob('*') if path.is_file() and path != root / 'manifest.json'}
+    files = hashes(root)
+    del files['manifest.json']
     require(files == manifest['sha256'], 'fixture file list or SHA-256 mismatch')
     return manifest
 
@@ -50,6 +64,88 @@ def preflight(manifest):
             'binary_sha256': sha256(Path(shutil.which('onetool')).read_bytes()).hexdigest(),
             'docker': run('docker', '--version'),
             'image_id': run('docker', 'image', 'inspect', '--format', '{{.Id}}', manifest['image'])}
+
+
+def derived(text, flags):
+    """Read the stderr fields. Wording is not a contract, so a miss is null and flagged."""
+    def one(name, pattern, last=False):
+        found = [match for line in text.splitlines() if (match := re.fullmatch(pattern, line))]
+        if len(found) == 1 or (found and last):
+            return found[-1].groups()
+        flags.append(f'{name}: {len(found)} matching lines')
+        return None
+
+    model = one('model', r'MODEL    (\S+)  \|  .+')
+    calls = one('calls', r'MODEL    Session: (\d+) attempts, (\d+) retries', last=True)
+    tools = one('tools', r'RESULT   [^|]+  \|  (?:Bash|Tools): (\d+) calls, (\d+) failed(?:  \|  .+)?')
+    saved = one('saved', r'SAVED    state\.json \| [^|]+ \| (\d+) ms \| '
+                         r'(?:(\d+) tokens|\d+ tokens \(partial\)|usage unavailable)')
+    number = lambda found, i: int(found[i]) if found and found[i] else None
+    return {'model': model and model[0], 'calls': number(calls, 0), 'retries': number(calls, 1),
+            'tool_calls': number(tools, 0), 'tool_failures': number(tools, 1),
+            # Without a RESULT line the log may be cut, so no REPAIR line proves nothing.
+            'repairs': len(re.findall(r'^REPAIR   \d', text, re.M)) if tools else None,
+            'active_ms': number(saved, 0), 'saved_tokens': number(saved, 1)}
+
+
+def task_result(path, flags):
+    try:
+        events = [json.loads(line) for line in path.read_text(encoding='utf-8-sig').splitlines()]
+        found = [event['result'] for event in events if event['event'] == 'task.result']
+        require(len(found) < 2, f'{len(found)} task results')
+        require(not found or found[0]['version'] == 1, 'unknown result version')
+        return found[0] if found else None
+    except (ValueError, TypeError, KeyError) as error:
+        flags.append(f'result.jsonl: {error}')
+        return None
+
+
+def attempt(folder, r, task, header, manifest):
+    flags = []
+    run = json.loads((folder / 'attempt.json').read_text(encoding='utf-8-sig'))
+    require(type(run['exit']) is int and count(run['wall_ms']), f'{folder.name}: exit or wall_ms')
+    result = task_result(folder / 'result.jsonl', flags)
+    if result is None and run['exit'] == 0:
+        flags.append('exit 0 without a task result')
+    fields = derived((folder / 'stderr.log').read_text(encoding='utf-8-sig', errors='replace'), flags)
+    if fields['model'] and fields['model'] != header['model']:
+        flags.append('model differs from the header')
+    require((folder / 'project').is_dir(), f'{folder.name}: missing project')
+    prefix = task['id'] + '/start/'
+    start = {name.removeprefix(prefix): value for name, value in manifest['sha256'].items()
+             if name.startswith(prefix)}
+    host = hashes(folder / 'project')
+    changed = sorted(name for name in start.keys() | host.keys() if start.get(name) != host.get(name))
+    export = folder / 'export'
+    same = hashes(export) == host if export.is_dir() else None
+    if same is None and result and result['publication'] == 'sync complete':
+        flags.append('no export to compare with the host')
+    checks = {}
+    for name, applies in (('visible', task['holdout']), ('holdout', task['holdout']),
+                          ('regression', task['regression'])):
+        value = run.get(name)
+        require(value is None or type(value) is bool, f'{folder.name}: {name} must be true, false or null')
+        checks[name] = value if applies else None
+        if applies and value is None:
+            flags.append(f'{name} did not run')
+    return {'round': r, 'task': task['id'], 'ok': not flags, 'flags': flags, 'exit': run['exit'],
+            'wall_ms': run['wall_ms'], **fields, **checks, 'changed': changed,
+            'unrelated': [name for name in changed if name not in task['permitted']],
+            'sandbox_matches_host': same, 'result': result}
+
+
+def collect(root, manifest):
+    """Turn one saved run into the --report input. Reads files only."""
+    header = json.loads((root / 'header.json').read_text(encoding='utf-8-sig'))
+    for field in RECORDED:
+        require(isinstance(header.get(field), str) and header[field].strip(), f'missing {field}')
+    for field in ('source', 'suite', 'image', 'budgets'):
+        require(header.get(field, manifest[field]) == manifest[field], f'incompatible {field}')
+        header[field] = manifest[field]
+    require(header.get('manifest_digest', digest(manifest)) == digest(manifest), 'different manifest')
+    header['manifest_digest'] = digest(manifest)
+    return [header] + [attempt(root / f"r{r}-{task['id']}", r, task, header, manifest)
+                       for r in range(manifest['rounds']) for task in manifest['tasks']]
 
 
 def count(value):
@@ -121,6 +217,37 @@ def usage(row, prices):
     return total, sum(n * price for n, price in zip(amounts, prices)) / 1_000_000
 
 
+def metrics(records):
+    """Contract metrics over checkable attempts. Any missing input makes a ratio null."""
+    rows = [(row, classify(task, row), task) for task, row in records if task['cohort'] == 'checkable']
+    good = [row for row, status, task in rows if status == 'expected' and task['expected'] == 'passed']
+    first = [row.get('repairs') for row in good]
+    repaired = Counter()
+    for row, status, task in rows:
+        if row.get('repairs') is None or (row['repairs'] and status == 'incomplete'):
+            repaired['unknown'] += 1
+        elif row['repairs']:
+            repaired['stopped' if row['result'] is None else
+                     'verified' if any(row is other for other in good) else 'failed'] += 1
+
+    def per_success(values):
+        values = list(values)
+        return sum(values) / len(good) if good and all(map(count, values)) else None
+
+    def tokens(row, key):
+        # A stopped attempt has a saved total but no input, output or cached split.
+        if row['result'] is None:
+            return row.get('saved_tokens') if key == 'total' else None
+        total = usage(row, None)[0]
+        return total if key == 'total' or total is None else row['result']['usage'].get(key)
+
+    return {'first_attempt': {'count': first.count(0) if None not in first else None, 'of': len(rows)},
+            'repairs': {key: repaired[key] for key in ('verified', 'failed', 'stopped', 'unknown')},
+            'calls_per_verified': per_success(row.get('calls') for row, _, _ in rows),
+            'tokens_per_verified': {key: per_success(tokens(row, key) for row, _, _ in rows)
+                                    for key in ('total', 'input', 'output', 'cached')}}
+
+
 def summary(records, prices):
     outcomes = Counter()
     eligible = solved = verified = 0
@@ -141,7 +268,8 @@ def summary(records, prices):
             'verified_rate': verified / eligible if eligible else None,
             'tokens': sum(tokens) if None not in tokens else None,
             'estimated_usd': str(sum(costs)) if None not in costs else None,
-            'outcomes': dict(outcomes), 'findings': findings(records)}
+            'outcomes': dict(outcomes), 'findings': findings(records),
+            'metrics': metrics(records)}
 
 
 def report(path, manifest, prices):
@@ -161,6 +289,7 @@ def report(path, manifest, prices):
         require((row['round'], row['task']) == (r, task['id']), 'wrong round or task order')
         records.append((task, row))
     return {'header': header, 'usd_per_million': list(map(str, prices)) if prices else None,
+            'unavailable': UNAVAILABLE,
             'all_summary': summary(records, prices),
             'warm_summary': summary(records[len(manifest['tasks']):], prices),
             'rounds': [summary([pair for pair in records if pair[1]['round'] == r], prices)
@@ -195,6 +324,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--dry-run', action='store_true')
     modes.add_argument('--preflight', action='store_true')
+    modes.add_argument('--collect', type=Path, metavar='RUN_DIR')
     modes.add_argument('--report', type=Path)
     modes.add_argument('--compare', type=Path, nargs=2, metavar=('BASE', 'CURRENT'))
     parser.add_argument('--markdown', action='store_true')
@@ -210,6 +340,10 @@ def main():
             result = compare(*(report(p, manifest, prices) for p in args.compare))
         else:
             require(not args.markdown and not prices, 'use --report or --compare')
+            if args.collect:
+                for row in collect(args.collect, manifest):
+                    print(json.dumps(row))
+                return
             result = preflight(manifest) if args.preflight else plan(manifest)
         if args.markdown:
             markdown(result)

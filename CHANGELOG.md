@@ -4,6 +4,8 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- The [live/v1 benchmark helper](docs/outcomes.md#offline-planning-and-analysis) can build attempt records from a saved run folder with `--collect`. Reports add first-attempt success, repair outcomes, and calls and tokens per verified success. No model calls.
+
 ## [0.4.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.4.0) - 2026-12-23
 
 **See what each step changed.** Patches, scripts and longer results now show a few real lines in the terminal instead of one squeezed line, and diffs use green and red.

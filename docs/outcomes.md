@@ -64,6 +64,7 @@ From the repository root, use Python 3.10+ (standard library only). These comman
 python3 tests/live/benchmark.py --dry-run
 python3 tests/live/benchmark.py --preflight
 python3 -B tests/live/test_benchmark.py
+python3 tests/live/benchmark.py --collect RUN_DIR > attempts.jsonl
 python3 tests/live/benchmark.py --report attempts.jsonl > summary.json
 python3 tests/live/benchmark.py --report attempts.jsonl --markdown > summary.md
 python3 tests/live/benchmark.py --compare baseline.jsonl attempts.jsonl
@@ -71,9 +72,21 @@ python3 tests/live/benchmark.py --compare baseline.jsonl attempts.jsonl
 
 Dry-run checks fixture hashes and lists the plan, manifest digest and nominal token budget. Preflight additionally requires Git, Docker, the cached image, an installed `onetool` and a clean checkout. It does not replace the version, doctor or authorization steps below. Keep outputs outside the checkout for preflight.
 
-**Input** is the raw prefix of the report described below, not CLI event output or a completed summary. Supply a UTF-8 JSONL header with the exact `suite`, `source`, `image`, `budgets`, `manifest_digest` from dry-run plus `model`, `effort`, `version` and `fixture_revision`. Follow with all 24 attempts in round and manifest order, no footer. Each row needs `round`, `task` (ID), `ok` (boolean), `exit` (integer), `result` (nested v1 result or null), `unrelated` (paths), and boolean `sandbox_matches_host`, `visible`, `holdout`, `regression` where applicable. A row with `ok: true` and a null in an applicable check is refused, so a check that did not run never reads as a result. Independent checks and `ok` must be supplied by the collector; this helper does not execute or authenticate them.
+**Collect** turns one saved run folder into the input for `--report`. It only reads files: the runner still starts the attempts and the independent checks. `RUN_DIR` holds `header.json` and one folder per attempt, named `r{round}-{task}`:
 
-**Analysis** is supplementary, not the full live report. Expected means a complete, zero-exit attempt matching the manifest verification with no unrelated edits and passing applicable publication and independent checks. It does not grade the architecture answer. Solvable uses only tasks expecting `passed`; verified uses the same successes over all checkable attempts, including `offline`. JSON includes exclusive failure categories (`outcomes`, first match only), independent `findings` counts for false passes, hidden regressions and unrelated edits (one attempt can count in several; denominators follow the metric table below, and `ok: false` attempts stay in them as `unknown`), per-round counts and rates, and current minus baseline rate differences for matching model, effort and fixture. Markdown shows counts side by side. Totals cover all attempts including controls; missing result usage makes totals unavailable rather than imputing stopped attempts. Optional `--prices INPUT CACHED OUTPUT` takes USD per million tokens. Cached input is subtracted before regular input pricing; unknown cached usage disables the estimate. Never mix these records with scripted runs.
+| File | Contents |
+|---|---|
+| `header.json` | Text fields `model`, `effort`, `version`, `fixture_revision`, `commit`, `binary_sha256`, `os`, `docker` and `started`; anything else is kept as is |
+| `result.jsonl`, `stderr.log` | The attempt's saved output |
+| `attempt.json` | `exit` and `wall_ms`, plus `visible`, `holdout` and `regression` as `true`, `false` or `null` when the check did not run |
+| `project/` | The host project after the attempt |
+| `export/` | The `--export` copy, needed after `sync complete` |
+
+Changed and unrelated paths and `sandbox_matches_host` are computed from those folders and the manifest hashes. A field that cannot be read is null, its reason goes in `flags` and `ok` becomes `false`. A missing folder or header field stops the command.
+
+**Input** is the raw prefix of the report described below, not CLI event output or a completed summary. Supply a UTF-8 JSONL header with the exact `suite`, `source`, `image`, `budgets`, `manifest_digest` from dry-run plus `model`, `effort`, `version` and `fixture_revision`. Follow with all 24 attempts in round and manifest order, no footer. Each row needs `round`, `task` (ID), `ok` (boolean), `exit` (integer), `result` (nested v1 result or null), `unrelated` (paths), and boolean `sandbox_matches_host`, `visible`, `holdout`, `regression` where applicable. A row with `ok: true` and a null in an applicable check is refused, so a check that did not run never reads as a result. The helper does not execute or authenticate the independent checks. Rows written by `--collect` also carry the derived fields that `metrics` needs.
+
+**Analysis** is supplementary, not the full live report. Expected means a complete, zero-exit attempt matching the manifest verification with no unrelated edits and passing applicable publication and independent checks. It does not grade the architecture answer. Solvable uses only tasks expecting `passed`; verified uses the same successes over all checkable attempts, including `offline`. JSON includes exclusive failure categories (`outcomes`, first match only), independent `findings` counts for false passes, hidden regressions and unrelated edits (one attempt can count in several; denominators follow the metric table below, and `ok: false` attempts stay in them as `unknown`), per-round counts and rates, and current minus baseline rate differences for matching model, effort and fixture. `metrics` adds first-attempt success, repair outcomes, and calls and tokens per verified success over the checkable attempts; a ratio is null when any attempt lacks its input, and `unavailable` lists the no-progress and recovery cases and time to first action with their reasons. Markdown shows counts side by side. Totals cover all attempts including controls; missing result usage makes totals unavailable rather than imputing stopped attempts. Optional `--prices INPUT CACHED OUTPUT` takes USD per million tokens. Cached input is subtracted before regular input pricing; unknown cached usage disables the estimate. Never mix these records with scripted runs.
 
 ### Permissions and budgets
 
@@ -82,8 +95,10 @@ Each attempt is a new one-task session in a fresh copy of `start/`, so the sessi
 ```powershell
 onetool --name "live-$stamp-$task-r$round" --mode auto --publish always --non-interactive --jsonl `
   --no-config --turns 24 --tokens 100000 --task-seconds 900 --command-seconds 60 `
-  -m $model -e $effort $prompt > result.jsonl 2> stderr.log
+  -m $model -e $effort $prompt > ../result.jsonl 2> ../stderr.log
 ```
+
+Run it from inside the attempt's `project/` folder, so the logs land beside the project and are not imported or counted as edits. Use PowerShell 7.4+ or a POSIX shell: Windows PowerShell 5.1 redirects as UTF-16, which `--collect` cannot read and flags.
 
 - `--mode auto --publish always` matches the scripted fixture; unrelated edits are measured on the host afterwards.
 - `--no-config` keeps user configuration out. Memory and `AGENTS.md` stay off (their defaults). Do not pass `--quiet`: it hides the `MODEL`, `RETRY` and `RESULT` lines. Do not pass `--repairs`: above a cap no `REPAIR` line prints, so repair counts and first-attempt success could not be shown.
@@ -91,17 +106,17 @@ onetool --name "live-$stamp-$task-r$round" --mode auto --publish always --non-in
 
 ### Procedure
 
-1. **Preflight.** A clean checkout at the recorded commit. Record `git rev-parse HEAD` and `git rev-parse HEAD:tests/live/v1` (the fixture revision), check every file against the manifest's SHA-256, and record the binary's SHA-256 and `onetool --version`. Record OS, Docker version and `docker image inspect` for the manifest image, and run `onetool doctor`. Any mismatch stops the run before a model call.
-2. **Attempts.** Round 0, then rounds 1 to 5. In each round run the tasks in manifest order. For each: copy `start/` into a new empty directory, run the command above from inside it, and record the exit code and the runner's wall-clock milliseconds.
+1. **Preflight.** A clean checkout at the recorded commit. Record `git rev-parse HEAD` and `git rev-parse HEAD:tests/live/v1` (the fixture revision), check every file against the manifest's SHA-256, and record the binary's SHA-256 and `onetool --version`. Record OS, Docker version and `docker image inspect` for the manifest image, and run `onetool doctor`. Any mismatch stops the run before a model call. Create a new run folder outside the checkout, named with the UTC start time, and write these values to its [`header.json`](#offline-planning-and-analysis).
+2. **Attempts.** Round 0, then rounds 1 to 5. In each round run the tasks in manifest order. For each: copy `start/` to `r{round}-{task}/project` in the run folder, run the command above from inside `project`, and record the exit code and the runner's wall-clock milliseconds as `exit` and `wall_ms` in `r{round}-{task}/attempt.json`.
 3. **Independent checks**, after every attempt including failed ones:
-   - Hash every host file and compare with `start/`. Changed paths outside `permitted` are unrelated edits. `onetool --resume NAME --export DIR` copies the saved sandbox without a model call, also after a stopped attempt; after `sync complete` it must equal the host.
-   - For tasks with a held-out check, run the visible tests and the held-out script in a fresh offline container, never in the agent's workspace. Run the task's `regression` script, if any, the same way as a separate check:
+   - Hash every host file and compare with `start/`. Changed paths outside `permitted` are unrelated edits. From inside `project`, `onetool --resume NAME --export ../export` copies the saved sandbox without a model call, also after a stopped attempt; after `sync complete` it must equal the host.
+   - For tasks with a held-out check, run the visible tests and the held-out script in a fresh offline container, never in the agent's workspace. Run the task's `regression` script, if any, the same way as a separate check. Record `visible`, `holdout` and `regression` in `attempt.json`; run the two halves of this command separately when it fails, to tell which one did:
 
      ```powershell
      docker run --rm --network none -v "${project}:/work:ro" -v "${suite}/${task}:/check:ro" -w /work `
        -e PYTHONPATH=/work $image sh -c 'python3 -B -m unittest && python3 -B /check/holdout.py'
      ```
-4. **Keep everything.** Store each attempt's `result.jsonl`, `stderr.log`, exit code and check output in a new folder named with the UTC start time. Never reuse or overwrite one.
+4. **Keep everything.** Save the check output in the attempt folder too. Never reuse or overwrite a run folder. Then build the records and the summary with `--collect` and `--report`.
 
 ### Where each field comes from
 
