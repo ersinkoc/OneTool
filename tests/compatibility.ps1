@@ -45,6 +45,7 @@ try {
         Copy-Item Cargo.toml, Cargo.lock, README.md, src -Destination $new -Recurse
         Copy-Item tests/answer.sse, tests/bash.sse -Destination "$new/tests"
         Copy-Item docs/cli.md, docs/compatibility.md -Destination "$new/docs"
+        Copy-Item tests/live -Destination "$new/tests" -Recurse
         foreach ($tree in $old, $new) {
             Copy-Item tests/compatibility/roundtrip.rs "$tree/src/acceptance/workflow/compatibility.rs"
             Add-Content -LiteralPath "$tree/src/acceptance/workflow.rs" -Value "`nmod compatibility;"
