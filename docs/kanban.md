@@ -1,6 +1,6 @@
 # OneTool · Core development
 
-**Current state, 2026-12-22.** [v0.3.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.3.0) is the latest release. Earlier release records and the v0.1.0 pre-release board are under [Releases](#releases). [Roadmap](../roadmap.md) · [Reliability and evaluation](#reliability-and-evaluation) · [Later decisions](#later-decisions)
+**Current state, 2026-12-23.** [v0.4.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.4.0) is the latest release. Earlier release records and the v0.1.0 pre-release board are under [Releases](#releases). [Roadmap](../roadmap.md) · [Reliability and evaluation](#reliability-and-evaluation) · [Later decisions](#later-decisions)
 
 **Pull one card at a time.** Take the first ready P0; skip external blockers, never their checks. Move its row to In progress, then record the checks, revision or working tree, result and limits before moving to Done. Source completion is not release sign-off. Apply the [definition of done](../roadmap.md#definition-of-done) to every change. Cards do not authorize remote runs, paid inference, tags, commits or publication.
 
@@ -270,6 +270,8 @@ Windows 11, Rust 1.100.1, Docker 29.10.1, scripted: `cargo test --locked --bin o
 - [ ] Re-evaluate only after v0.1.0 and a baseline of measured task outcomes.
 
 ## Releases
+
+**Released 2026-12-23:** [v0.4.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.4.0) was published from `d849289` (signed tag `v0.4.0`) with multi-line tool details, coloured diffs, warnings on their own line and the offline `live/v1` benchmark helper. Checkpoint fields and machine output are unchanged. Local Windows x64 qualification passed: 318+1+2 tests (the 318 as three parallel shards), `cargo deny`, checkpoint round trips against v0.3.0, v0.2.0, v0.1.0 and v0.0.11, automation checks, the installer test and the website check. Candidate CI passed on Windows x64, Linux x64 and ARM64, and macOS Intel and Apple Silicon. Release run [51305627889](https://github.com/ersinkoc/OneTool/actions/runs/51305627889) built, installer-tested and attested the five binaries. The public files, `SHA256SUMS`, tag-pinned scripts and attestations were checked after publication. Colours were seen in one Windows pseudo-console with scripted replies, not in other terminals. Not run: the native self-hosted matrix, the capacity budget check and live model runs.
 
 **Released 2026-12-22:** [v0.3.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.3.0) was published from `831d3ba` (signed tag `v0.3.0`) with labelled notes kept through compaction, archived tool calls in `/history` and the repair round record. Local Windows x64 qualification passed: 311+1+2 tests (the 311 as three parallel shards), `cargo deny`, checkpoint round trips against v0.2.0, v0.1.0 and v0.0.11, automation checks, the installer test and the website check. Candidate CI passed on Windows x64, Linux x64 and ARM64, and macOS Intel and Apple Silicon. Release run [51038453441](https://github.com/ersinkoc/OneTool/actions/runs/51038453441) built, installer-tested and attested the five binaries. The public files, `SHA256SUMS`, tag-pinned scripts and attestations were checked after publication. Not run: the native self-hosted matrix, the capacity budget check, live model runs and v0.2.0 opening a checkpoint with the new fields.
 
