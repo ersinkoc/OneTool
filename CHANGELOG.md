@@ -4,6 +4,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Verify Python projects whose tests sit only in packages, such as `tests/unit/` or `app/tests/`. OneTool now [finds these tests](docs/cli.md#planning-and-verification) instead of reporting verification as unavailable, so a failing test can start repair rounds and `--publish verified` can sync a passing change. Projects that already had a suite keep it, but edited tests in packages are now [replayed in their original form](docs/workspace.md#preserved-test-copies) instead of always counting as unavailable.
 - Fix [Python checks](docs/cli.md#planning-and-verification) for a `tests/` package whose tests use relative imports such as `from .helper import value`. Correct projects failed verification with an import error, which could also start repair rounds. Other layouts run the same command as before.
 - The [live/v1 benchmark helper](docs/outcomes.md#offline-planning-and-analysis) can build attempt records from a saved run folder with `--collect`. Reports add first-attempt success, repair outcomes, and calls and tokens per verified success. No model calls.
 

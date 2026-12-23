@@ -644,3 +644,35 @@ fn unrepaired_answers_name_the_failure_and_the_next_step() {
         );
     }
 }
+
+#[test]
+fn nested_suite_joins_a_resumed_plan_and_is_never_dropped() -> Result<()> {
+    let nested = json!({"tests/unit/__init__.py":["",false], "tests/unit/test_a.py":["",false]});
+    let project: Project = serde_json::from_value(nested)?;
+    // A task saved before nested discovery has no suite until its next edit.
+    let mut plan = Plan::new("Edit project", &Project::default());
+    assert_eq!(plan.status("current"), "unavailable");
+    assert!(!plan.verified_for_publication(&project, "current"));
+    plan.invalidate(&project);
+    assert_eq!(plan.suites, [Suite::TestsDir]);
+
+    // A package suite stays required after a direct test file takes over, so
+    // `verified` holds the changes for review instead of forgetting it.
+    let mut files = json!({"pkg/__init__.py":["",false], "pkg/test_a.py":["",false]});
+    let mut plan = Plan::new("Edit project", &serde_json::from_value(files.clone())?);
+    assert_eq!(plan.suites, [Suite::Unittest]);
+    files["tests/test_b.py"] = json!(["", false]);
+    let project: Project = serde_json::from_value(files)?;
+    plan.invalidate(&project);
+    assert_eq!(plan.suites, [Suite::Unittest, Suite::TestsDir]);
+    for suite in plan.suites.clone() {
+        plan.checks.push(serde_json::from_value(json!({
+            "snapshot": "current", "check": suite.reason(), "outcome":"passed", "diagnostic":"",
+            "report": {"scope":suite, "exit_code":0, "duration_ms":1,"complete":true, "truncated":false,
+                "counts":{"passed":1,"failed":0,"skipped":0}}
+        }))?);
+    }
+    assert_eq!(plan.status("current"), "passed");
+    assert!(!plan.verified_for_publication(&project, "current"));
+    Ok(())
+}

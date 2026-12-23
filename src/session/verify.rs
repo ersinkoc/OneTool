@@ -3,6 +3,7 @@ use super::{Project, Shell, progress};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 
 // Use the same compact serializer as checkpoints. The BTreeMap determines
 // key order; executable flags remain part of the digest.
@@ -57,33 +58,72 @@ impl Suite {
     }
 }
 
-/// Whether a test module in the `tests` package has a top-level `from .x import`.
-/// Such a module cannot load unless `tests` is imported as a package. Indented
-/// imports may have a fallback, so they keep `tests/` as the import root.
-pub(super) fn relative_tests(project: &Project) -> bool {
-    let paths = project.tool_paths();
-    paths.contains(&"tests/__init__.py")
-        && paths.iter().any(|path| {
-            path.strip_prefix("tests/").is_some_and(|file| {
-                !file.contains('/') && file.starts_with("test") && file.ends_with(".py")
-            }) && project
-                .manifest(path)
-                .ok()
-                .flatten()
-                .is_some_and(|text| text.lines().any(relative_import))
+/// A `test*.py` name without a directory.
+fn test_file(name: &str) -> bool {
+    !name.contains('/') && name.starts_with("test") && name.ends_with(".py")
+}
+
+/// A `test*.py` module that unittest discovery reaches from `root`.
+fn reachable(paths: &BTreeSet<&str>, root: &str, path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .is_some_and(|name| name.starts_with("test"))
+        && importable(paths, root, path)
+}
+
+/// A Python module below `root`, where every directory on the way is a package.
+/// `root` is empty or ends with a slash.
+fn importable(paths: &BTreeSet<&str>, root: &str, path: &str) -> bool {
+    let Some(file) = path.strip_prefix(root) else {
+        return false;
+    };
+    let name = file.rsplit('/').next().unwrap_or_default();
+    name.strip_suffix(".py").is_some_and(identifier)
+        && file.match_indices('/').all(|(end, _)| {
+            let dir = &path[..root.len() + end];
+            dir.rsplit('/').next().is_some_and(identifier)
+                && paths.contains(format!("{dir}/__init__.py").as_str())
         })
 }
 
-fn relative_import(line: &str) -> bool {
-    let Some(rest) = line.strip_prefix("from .") else {
+fn identifier(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// Whether a test module in the `tests` package has a top-level relative import
+/// that climbs to `tests` itself: `from .x` in `tests/`, `from ..x` one level
+/// down. It cannot load unless `tests` is imported as a package. Indented
+/// imports may have a fallback, so they keep `tests/` as the import root.
+/// Without a direct `tests/test*.py`, helpers and `__init__.py` count too. With
+/// one, the project may already pass and never import them.
+pub(super) fn relative_tests(project: &Project) -> bool {
+    let paths: BTreeSet<_> = project.tool_paths().into_iter().collect();
+    let direct = paths
+        .iter()
+        .any(|p| p.strip_prefix("tests/").is_some_and(test_file));
+    let module = if direct { reachable } else { importable };
+    paths.contains("tests/__init__.py")
+        && paths.iter().any(|path| {
+            module(&paths, "tests/", path)
+                && project.manifest(path).ok().flatten().is_some_and(|text| {
+                    let dots = path.matches('/').count();
+                    text.lines().any(|line| relative_import(line, dots))
+                })
+        })
+}
+
+fn relative_import(line: &str, dots: usize) -> bool {
+    let Some(rest) = line
+        .strip_prefix("from ")
+        .and_then(|rest| rest.strip_prefix(".".repeat(dots).as_str()))
+    else {
         return false;
     };
-    // `from . import x` or `from .a.b import x`; `..` is outside the package.
+    // `from . import x` or `from .a.b import x`; one more dot leaves `tests`.
     let Some((module, names)) = rest.split_once([' ', '\t']) else {
         return false;
     };
-    let name = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_');
-    (module.is_empty() || module.split('.').all(name))
+    (module.is_empty() || module.split('.').all(identifier))
         && names
             .trim_start()
             .strip_prefix("import")
@@ -91,20 +131,27 @@ fn relative_import(line: &str) -> bool {
 }
 
 pub(crate) fn select(project: &Project) -> Vec<Suite> {
-    let paths = project.tool_paths();
-    let test = |p: &str| !p.contains('/') && p.starts_with("test") && p.ends_with(".py");
+    let paths: BTreeSet<_> = project.tool_paths().into_iter().collect();
     let mut suites = Vec::new();
-    if paths.contains(&"Cargo.toml") {
+    if paths.contains("Cargo.toml") {
         suites.push(Suite::Cargo);
     }
-    if paths.iter().any(|p| test(p)) {
+    let mut root = paths.iter().any(|p| test_file(p));
+    let mut dir = paths
+        .iter()
+        .any(|p| p.strip_prefix("tests/").is_some_and(test_file));
+    // Only a project without any other suite falls back to nested packages, so
+    // the checks of already supported layouts never change.
+    if suites.is_empty() && !root && !dir {
+        root = paths
+            .iter()
+            .any(|p| !p.starts_with("tests/") && reachable(&paths, "", p));
+        dir = paths.iter().any(|p| reachable(&paths, "tests/", p));
+    }
+    if root {
         suites.push(Suite::Unittest);
     }
-    if paths
-        .iter()
-        .any(|p| p.strip_prefix("tests/").is_some_and(test))
-        && !(suites.contains(&Suite::Unittest) && paths.contains(&"tests/__init__.py"))
-    {
+    if dir && !(root && paths.contains("tests/__init__.py")) {
         suites.push(Suite::TestsDir);
     }
     suites
@@ -392,11 +439,43 @@ fn only_certain_relative_imports_change_the_import_root() -> Result<()> {
     ] {
         let package = [("tests/__init__.py", ""), ("tests/test_a.py", line)];
         assert_eq!(command(&package)? == top, relative, "{line}");
-        // `-t .` needs an importable `tests`, and helpers alone prove nothing.
+        // `-t .` needs an importable `tests`, and a helper beside a direct test
+        // file proves nothing: the project may pass without importing it.
         assert_eq!(command(&package[1..])?, Suite::TestsDir.command());
-        let helper = [("tests/__init__.py", ""), ("tests/helper.py", line)];
+        let helper = [
+            ("tests/__init__.py", ""),
+            ("tests/helper.py", line),
+            ("tests/test-a.py", ""),
+        ];
         assert_eq!(command(&helper)?, Suite::TestsDir.command());
     }
+    // The dots must climb exactly to `tests`, through packages.
+    for (path, line, relative) in [
+        ("tests/a/test_a.py", "from .x import y", false),
+        ("tests/a/test_a.py", "from ..x import y", true),
+        ("tests/a/test_a.py", "from .. import y", true),
+        ("tests/a/test_a.py", "from ...x import y", false),
+        ("tests/a/b/test_a.py", "from ...x import y", true),
+        ("tests/c/test_a.py", "from ..x import y", false),
+    ] {
+        let files = [
+            ("tests/__init__.py", ""),
+            ("tests/a/__init__.py", ""),
+            ("tests/a/b/__init__.py", ""),
+            (path, line),
+        ];
+        assert_eq!(command(&files)? == top, relative, "{path} {line}");
+    }
+    // Other modules count only where no direct test file was ever selected.
+    let mut files = vec![
+        ("tests/__init__.py", ""),
+        ("tests/a/__init__.py", ""),
+        ("tests/a/util.py", "from ..common import x"),
+        ("tests/a/test_a.py", "from .util import x"),
+    ];
+    assert_eq!(command(&files)?, top);
+    files.push(("tests/test_b.py", "from helper import x"));
+    assert_eq!(command(&files)?, Suite::TestsDir.command());
     let project = python_project(&[
         ("tests/__init__.py", ""),
         ("tests/test_a.py", "from . import x"),
@@ -405,5 +484,204 @@ fn only_certain_relative_imports_change_the_import_root() -> Result<()> {
         Suite::Unittest.command_for(&project),
         Suite::Unittest.command()
     );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn nested_packages_are_selected_only_without_another_suite() -> Result<()> {
+    use Suite::{Cargo, TestsDir, Unittest};
+    let layouts: &[(&[&str], &[Suite])] = &[
+        // Direct test files and Cargo.toml select what they always did.
+        (&["Cargo.toml"], &[Cargo]),
+        (&["test_a.py"], &[Unittest]),
+        (&["tests/test_a.py"], &[TestsDir]),
+        (&["test_a.py", "tests/test_b.py"], &[Unittest, TestsDir]),
+        (
+            &["test_a.py", "tests/__init__.py", "tests/test_b.py"],
+            &[Unittest],
+        ),
+        (
+            &[
+                "Cargo.toml",
+                "tests/unit/__init__.py",
+                "tests/unit/test_a.py",
+            ],
+            &[Cargo],
+        ),
+        (
+            &[
+                "test_a.py",
+                "tests/unit/__init__.py",
+                "tests/unit/test_b.py",
+            ],
+            &[Unittest],
+        ),
+        (
+            &["tests/test_a.py", "pkg/__init__.py", "pkg/test_b.py"],
+            &[TestsDir],
+        ),
+        // Otherwise use test files that discovery reaches through packages.
+        (
+            &["tests/unit/__init__.py", "tests/unit/test_a.py"],
+            &[TestsDir],
+        ),
+        (
+            &[
+                "tests/a/__init__.py",
+                "tests/a/b/__init__.py",
+                "tests/a/b/test_a.py",
+            ],
+            &[TestsDir],
+        ),
+        (
+            &[
+                "pkg/__init__.py",
+                "pkg/tests/__init__.py",
+                "pkg/tests/test_a.py",
+            ],
+            &[Unittest],
+        ),
+        (
+            &[
+                "pkg/__init__.py",
+                "pkg/test_a.py",
+                "tests/unit/__init__.py",
+                "tests/unit/test_b.py",
+            ],
+            &[Unittest, TestsDir],
+        ),
+        (
+            &[
+                "pkg/__init__.py",
+                "pkg/test_a.py",
+                "tests/__init__.py",
+                "tests/unit/__init__.py",
+                "tests/unit/test_b.py",
+            ],
+            &[Unittest],
+        ),
+        (&["tests/unit/test_a.py"], &[]),
+        (&["tests/a/b/__init__.py", "tests/a/b/test_a.py"], &[]),
+        (&["src/pkg/__init__.py", "src/pkg/test_a.py"], &[]),
+        (&["pkg/__init__.py", "pkg/test-a.py", "pkg/check.py"], &[]),
+    ];
+    for (paths, suites) in layouts {
+        let files: Vec<_> = paths.iter().map(|path| (*path, "")).collect();
+        assert_eq!(select(&python_project(&files)?), *suites, "{paths:?}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn tests_package_nested_suites_run_offline() -> Result<()> {
+    const CASE: &str = "import unittest\nclass Case(unittest.TestCase):\n def test_value(self): self.assertEqual(VALUE, 1)\n";
+    let case = |import: &str| format!("{import}\n{CASE}");
+    let (sibling, unit, parent, own) = (
+        case("from helper import VALUE"),
+        case("from .util import VALUE"),
+        case("from ..helper import VALUE"),
+        case("from . import VALUE"),
+    );
+    let helper = "VALUE = 1\n";
+    let pytest = "import pytest\ndef test_value(): assert True\n";
+    type Files<'a> = &'a [(&'a str, &'a str)];
+    let rows: &[(&str, Files, Suite, Outcome)] = &[
+        // Passed before nested discovery; `-t .` would break the first import.
+        (
+            "mixed",
+            &[
+                ("tests/__init__.py", ""),
+                ("tests/helper.py", helper),
+                ("tests/test_a.py", &sibling),
+                ("tests/unit/__init__.py", ""),
+                ("tests/unit/util.py", helper),
+                ("tests/unit/test_b.py", &unit),
+            ],
+            Suite::TestsDir,
+            Outcome::Passed,
+        ),
+        (
+            "parent",
+            &[
+                ("tests/__init__.py", ""),
+                ("tests/helper.py", helper),
+                ("tests/unit/__init__.py", ""),
+                ("tests/unit/test_b.py", &parent),
+            ],
+            Suite::TestsDir,
+            Outcome::Passed,
+        ),
+        (
+            "package",
+            &[
+                ("pkg/__init__.py", ""),
+                ("pkg/helper.py", helper),
+                ("pkg/tests/__init__.py", ""),
+                ("pkg/tests/test_a.py", &parent),
+            ],
+            Suite::Unittest,
+            Outcome::Passed,
+        ),
+        // Only a helper, or the package itself, climbs to `tests`.
+        (
+            "helper",
+            &[
+                ("tests/__init__.py", ""),
+                ("tests/common.py", helper),
+                ("tests/unit/__init__.py", ""),
+                ("tests/unit/util.py", "from ..common import VALUE\n"),
+                ("tests/unit/test_b.py", &unit),
+            ],
+            Suite::TestsDir,
+            Outcome::Passed,
+        ),
+        (
+            "init",
+            &[
+                ("tests/__init__.py", ""),
+                ("tests/common.py", helper),
+                ("tests/unit/__init__.py", "from ..common import VALUE\n"),
+                ("tests/unit/test_b.py", &own),
+            ],
+            Suite::TestsDir,
+            Outcome::Passed,
+        ),
+        // pytest projects must stay blocked or unverified, never repairable.
+        (
+            "pytest",
+            &[
+                ("tests/unit/__init__.py", ""),
+                ("tests/unit/test_a.py", pytest),
+            ],
+            Suite::TestsDir,
+            Outcome::Dependency,
+        ),
+        (
+            "functions",
+            &[
+                ("tests/unit/__init__.py", ""),
+                ("tests/unit/test_a.py", "def test_value(): assert True\n"),
+            ],
+            Suite::TestsDir,
+            Outcome::Skipped,
+        ),
+    ];
+    let mut shell = Shell::default();
+    let result = async {
+        let mut outcomes = Vec::new();
+        for (name, files, suite, expected) in rows {
+            let project = python_project(files)?;
+            assert_eq!(select(&project), [*suite], "{name}");
+            let checks = suites(&mut shell, &project, 30, &[*suite], &[]).await?;
+            outcomes.push((name, checks[0].outcome, *expected));
+        }
+        Ok::<_, anyhow::Error>(outcomes)
+    }
+    .await;
+    for (name, outcome, expected) in crate::finish(result, shell.close().await)? {
+        assert_eq!(outcome, expected, "{name}");
+    }
     Ok(())
 }

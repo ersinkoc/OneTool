@@ -15,7 +15,7 @@ env:
     session::tests::phases::scale:: session::tests::phases::storage::full_snapshot
     session::budget::tests::task_budget_legacy_timeout session::budget::tests::task_budget_timeout
     session::tests::cargo_init session::tests::chain_resumes session::tests::project_restores
-    session::verify::different_failures session::verify::tests_package_imports
+    session::verify::different_failures session::verify::tests_package_
     doctor_reports_all_checks
 jobs:
   unit:

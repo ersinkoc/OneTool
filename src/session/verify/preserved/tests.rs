@@ -235,3 +235,48 @@ async fn relative_package_test_is_replayed_as_part_of_its_package() -> Result<()
     assert_eq!(seen, ["passed", "failed", "passed"]);
     Ok(())
 }
+
+#[tokio::test]
+async fn nested_package_tests_replay_unless_the_name_is_ambiguous() -> Result<()> {
+    let weak = PY.replace("assertEqual(value.number, 2)", "assertTrue(True)");
+    let mut shell = Shell::default();
+    let mut seen = Vec::new();
+    for (dir, twin) in [
+        ("tests/unit", None),
+        ("pkg/tests", None),
+        // `-p` also matches the other file, so the replay proves nothing.
+        ("tests/unit", Some("tests/other")),
+    ] {
+        let files = |number: &str, test: &str| {
+            let mut files = vec![("value.py".to_owned(), number.to_owned())];
+            for dir in ["pkg", dir].into_iter().chain(twin) {
+                files.push((format!("{dir}/__init__.py"), String::new()));
+            }
+            files.push((format!("{dir}/test_case.py"), test.to_owned()));
+            files.extend(twin.map(|dir| (format!("{dir}/test_case.py"), PY.to_owned())));
+            let files: Vec<_> = files
+                .iter()
+                .map(|(a, b)| (a.as_str(), b.as_str()))
+                .collect();
+            project(&files)
+        };
+        let old = files("number = 1\n", PY)?;
+        for number in ["number = 2\n", "number = 1\n"] {
+            let new = files(number, &weak)?;
+            seen.push(replay(&mut shell, &old, &new, 30).await.summary());
+        }
+    }
+    shell.close().await?;
+    assert_eq!(
+        seen,
+        [
+            "passed",
+            "failed",
+            "passed",
+            "failed",
+            "unavailable",
+            "unavailable"
+        ]
+    );
+    Ok(())
+}

@@ -41,18 +41,20 @@ impl Target {
             )
         } else {
             let stem = path.strip_suffix(".py")?;
+            if !stem.split('/').all(identifier) {
+                return None;
+            }
             let (suite, module) = match stem.strip_prefix("tests/") {
                 Some(file) if suites.contains(&Suite::TestsDir) => {
                     let package = super::super::relative_tests(project);
                     let prefix = if package { "tests." } else { "" };
                     (Suite::TestsDir, format!("{prefix}{file}"))
                 }
-                Some(file) if identifier(file) => (Suite::Unittest, format!("tests.{file}")),
-                None if identifier(stem) => (Suite::Unittest, stem.to_owned()),
-                _ => return None,
+                _ => (Suite::Unittest, stem.to_owned()),
             };
+            let module = module.replace('/', ".");
             let file = stem.rsplit('/').next()?;
-            if !file.starts_with("test") || !identifier(file) || stem.matches('/').count() > 1 {
+            if !file.starts_with("test") {
                 return None;
             }
             python(new, &module)?;
