@@ -32,6 +32,8 @@ pub(in crate::session) struct Report {
 // Above this many failing tests a repair round keeps counts only, so a
 // comparison reads as unknown instead of growing the checkpoint.
 const ROUND_FAILURES: usize = 128;
+// The same bound for one check: beyond it, compare as unknown.
+const MAX_FAILURES: u64 = 256;
 
 impl Report {
     /// The part a repair round keeps: no command and no pass list.

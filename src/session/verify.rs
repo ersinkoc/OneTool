@@ -685,3 +685,102 @@ async fn tests_package_nested_suites_run_offline() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[tokio::test]
+async fn large_reports_verify_up_to_the_check_limit() -> Result<()> {
+    const MANIFEST: (&str, &str) = (
+        "Cargo.toml",
+        "[package]\nname='sample'\nversion='0.1.0'\nedition='2021'\n",
+    );
+    let many: String = (0..400)
+        .map(|i| format!("#[test]\nfn a_descriptive_test_name_{i:03}() {{}}\n"))
+        .collect();
+    let ignored = many.replacen("#[test]", "#[ignore] #[test]", 201).replacen(
+        "#[ignore] #[test]",
+        "#[test]",
+        200,
+    );
+    let failed = many.replace("name_200() {}", "name_200() { panic!(\"lost\") }");
+    let warnings: String = (0..100)
+        .map(|i| {
+            format!("fn unused_{i}() {{}}\n#[allow(dead_code)]\nfn used_{i}() {{ let x = 1; }}\n")
+        })
+        .chain(["#[test]\nfn value() {}\n".to_owned()])
+        .collect();
+    let noisy = |bytes: usize| {
+        format!(
+            "import sys, unittest\nclass Case(unittest.TestCase):\n def test_value(self): sys.stderr.write(('log' * 20 + '\\n') * {})\n",
+            bytes / 61
+        )
+    };
+    let (noisy, flood) = (noisy(40_000), noisy(2_000_000));
+    let rows = [
+        (
+            "tests",
+            vec![MANIFEST, ("src/lib.rs", &many)],
+            Suite::Cargo,
+            Outcome::Passed,
+        ),
+        (
+            "ignored",
+            vec![MANIFEST, ("src/lib.rs", &ignored)],
+            Suite::Cargo,
+            Outcome::Skipped,
+        ),
+        (
+            "failed",
+            vec![MANIFEST, ("src/lib.rs", &failed)],
+            Suite::Cargo,
+            Outcome::Assertion,
+        ),
+        (
+            "warnings",
+            vec![MANIFEST, ("src/lib.rs", &warnings)],
+            Suite::Cargo,
+            Outcome::Passed,
+        ),
+        (
+            "noisy",
+            vec![("test_a.py", &*noisy)],
+            Suite::Unittest,
+            Outcome::Passed,
+        ),
+        (
+            "flood",
+            vec![("test_a.py", &*flood)],
+            Suite::Unittest,
+            Outcome::Skipped,
+        ),
+    ];
+    let mut shell = Shell::default();
+    let result = async {
+        let mut seen = Vec::new();
+        for (name, files, suite, expected) in &rows {
+            let project = python_project(files)?;
+            let check = suites(&mut shell, &project, 90, &[*suite], &[])
+                .await?
+                .remove(0);
+            seen.push((name, check, *suite, *expected));
+        }
+        // A tool result keeps the small limit.
+        let tool = shell
+            .check("yes hi | head -c 9000", &Project::default(), 30)
+            .await?;
+        Ok::<_, anyhow::Error>((seen, tool.output))
+    }
+    .await;
+    let (seen, tool) = crate::finish(result, shell.close().await)?;
+    for (name, check, suite, expected) in seen {
+        assert_eq!(check.outcome, expected, "{name}: {}", check.details());
+        assert!(check.diagnostic.len() <= 2048, "{name}");
+        let report = check.report.as_ref().unwrap();
+        assert_eq!(
+            report.proves_pass(suite),
+            expected == Outcome::Passed,
+            "{name}"
+        );
+    }
+    assert!(tool.contains("[truncated]"));
+    Ok(())
+}

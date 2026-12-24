@@ -21,6 +21,9 @@ pub(crate) const IMAGE: &str =
 pub(crate) const DEV_IMAGE: &str =
     "rust@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c";
 pub(crate) const LIMIT: usize = 8192;
+// Verification parses the whole runner report locally, so it reads far more
+// than a tool result may send. A longer stream still cannot prove a pass.
+const CHECK_LIMIT: usize = 1 << 20;
 
 pub struct ToolResult {
     pub output: String,
@@ -283,16 +286,28 @@ impl Shell {
         project: &crate::project::Project,
         seconds: u64,
     ) -> Result<ToolResult> {
-        self.check_output(script, project, seconds)
+        self.check_bounded(script, project, seconds, LIMIT)
             .await
             .map(CommandOutput::into_tool)
     }
 
+    /// Like `check`, for engine evidence that is never sent as a tool result.
     pub(crate) async fn check_output(
         &mut self,
         script: &str,
         project: &crate::project::Project,
         seconds: u64,
+    ) -> Result<CommandOutput> {
+        self.check_bounded(script, project, seconds, CHECK_LIMIT)
+            .await
+    }
+
+    async fn check_bounded(
+        &mut self,
+        script: &str,
+        project: &crate::project::Project,
+        seconds: u64,
+        limit: usize,
     ) -> Result<CommandOutput> {
         ensure!(
             self.suspended.is_none(),
@@ -301,7 +316,7 @@ impl Shell {
         self.suspended = self.container.take();
         let result = async {
             self.restore(project).await?;
-            self.execute_output(script, seconds).await
+            self.execute_output(script, seconds, limit).await
         }
         .await;
         let cleanup = Self::remove(&mut self.container).await;
@@ -484,12 +499,17 @@ impl Shell {
     }
 
     async fn execute(&mut self, script: &str, seconds: u64) -> Result<ToolResult> {
-        self.execute_output(script, seconds)
+        self.execute_output(script, seconds, LIMIT)
             .await
             .map(CommandOutput::into_tool)
     }
 
-    async fn execute_output(&mut self, script: &str, seconds: u64) -> Result<CommandOutput> {
+    async fn execute_output(
+        &mut self,
+        script: &str,
+        seconds: u64,
+        limit: usize,
+    ) -> Result<CommandOutput> {
         let started = std::time::Instant::now();
         let name = self.container.as_deref().context("no sandbox")?;
         let mut child = docker()
@@ -507,8 +527,12 @@ impl Shell {
                 drop(stdin);
                 Ok::<_, std::io::Error>(())
             };
-            let ((), (out, stdout_bytes), (err, stderr_bytes), status) =
-                tokio::try_join!(send, capture(stdout), capture(stderr), child.wait())?;
+            let ((), (out, stdout_bytes), (err, stderr_bytes), status) = tokio::try_join!(
+                send,
+                capture(stdout, limit),
+                capture(stderr, limit),
+                child.wait()
+            )?;
             let duration = started.elapsed();
             let code = status
                 .code()
@@ -519,15 +543,15 @@ impl Shell {
             crate::progress::detail(format_args!(
                 "{} (exit {code})\n         stdout: {}  |  stderr: {}",
                 crate::progress::bash_status(status.success()),
-                stream_size(stdout_bytes),
-                stream_size(stderr_bytes)
+                stream_size(stdout_bytes, limit),
+                stream_size(stderr_bytes, limit)
             ));
             Ok(CommandOutput {
                 status,
                 duration,
                 stdout: out,
                 stderr: err,
-                truncated: stdout_bytes > LIMIT as u64 || stderr_bytes > LIMIT as u64,
+                truncated: stdout_bytes.max(stderr_bytes) > limit as u64,
             })
         })
         .await
@@ -558,22 +582,22 @@ impl Shell {
     }
 }
 
-fn stream_size(bytes: u64) -> String {
-    if bytes > LIMIT as u64 {
+fn stream_size(bytes: u64, limit: usize) -> String {
+    if bytes > limit as u64 {
         format!("{bytes} B (truncated)")
     } else {
         format!("{bytes} B")
     }
 }
 
-async fn capture(mut pipe: impl AsyncRead + Unpin) -> std::io::Result<(String, u64)> {
+async fn capture(mut pipe: impl AsyncRead + Unpin, limit: usize) -> std::io::Result<(String, u64)> {
     let mut data = Vec::with_capacity(LIMIT);
     (&mut pipe)
-        .take(LIMIT as u64)
+        .take(limit as u64)
         .read_to_end(&mut data)
         .await?;
     let mut bytes = data.len() as u64;
-    if data.len() < LIMIT {
+    if data.len() < limit {
         return Ok((String::from_utf8_lossy(&data).into_owned(), bytes));
     }
 
@@ -581,7 +605,7 @@ async fn capture(mut pipe: impl AsyncRead + Unpin) -> std::io::Result<(String, u
     // diagnostics without buffering the full log.
     let mut first = FirstDiagnostic::default();
     first.feed(&data);
-    let (head, tail) = data.split_at_mut(LIMIT / 2);
+    let (head, tail) = data.split_at_mut(limit / 2);
     let mut cursor = 0;
     loop {
         let n = pipe.read(&mut tail[cursor..]).await?;
@@ -592,12 +616,12 @@ async fn capture(mut pipe: impl AsyncRead + Unpin) -> std::io::Result<(String, u
         bytes += n as u64;
         cursor = (cursor + n) % tail.len();
     }
-    if bytes == LIMIT as u64 {
+    if bytes == limit as u64 {
         return Ok((String::from_utf8_lossy(&data).into_owned(), bytes));
     }
     tail.rotate_left(cursor);
-    let omitted = bytes - LIMIT as u64;
-    let excerpt = first.lost(bytes - tail.len() as u64);
+    let omitted = bytes - limit as u64;
+    let excerpt = first.lost(head.len() as u64, bytes - tail.len() as u64);
     // An excerpt replaces the end of the head, so the byte limit still holds.
     let head = String::from_utf8_lossy(&head[..head.len() - excerpt.len()]);
     let tail = String::from_utf8_lossy(tail);
@@ -617,9 +641,12 @@ async fn capture(mut pipe: impl AsyncRead + Unpin) -> std::io::Result<(String, u
 async fn stream_summary_counts_drained_bytes_without_growing_output() -> anyhow::Result<()> {
     for size in [0, LIMIT, LIMIT + 1, 3 * LIMIT] {
         let data = vec![b'x'; size];
-        let (output, bytes) = capture(data.as_slice()).await?;
+        let (output, bytes) = capture(data.as_slice(), LIMIT).await?;
         assert_eq!(bytes, size as u64);
-        assert_eq!(stream_size(bytes).contains("truncated"), size > LIMIT);
+        assert_eq!(
+            stream_size(bytes, LIMIT).contains("truncated"),
+            size > LIMIT
+        );
         if size > LIMIT {
             let half = "x".repeat(LIMIT / 2);
             let omitted = size - LIMIT;
@@ -649,7 +676,7 @@ mod tests {
             "a".repeat(LIMIT),
             "b".repeat(3 * LIMIT)
         );
-        let (text, bytes) = capture(data.as_bytes()).await?;
+        let (text, bytes) = capture(data.as_bytes(), LIMIT).await?;
         assert_eq!(bytes, data.len() as u64);
         assert!(text.starts_with("start\n") && text.ends_with("FAILED: final test"));
         assert!(text.contains("[truncated]") && !text.contains("private middle"));
@@ -661,7 +688,7 @@ mod tests {
         let noise = "compiling\n".repeat(2000);
         let error = "error[E0308]: mismatched types\n  --> src/a.rs:4:2\n";
         let data = format!("start\n{noise}{error}{noise}error: second\n{noise}FAILED: total");
-        let (text, bytes) = capture(data.as_bytes()).await?;
+        let (text, bytes) = capture(data.as_bytes(), LIMIT).await?;
         assert_eq!(bytes, data.len() as u64);
         assert!(text.starts_with("start\n") && text.ends_with("FAILED: total"));
         assert!(text.contains(error) && !text.contains("error: second"));
@@ -674,13 +701,13 @@ mod tests {
             format!("{error}{noise}error: second\n{noise}"),
             format!("{noise}{error}"),
         ] {
-            let (text, _) = capture(data.as_bytes()).await?;
+            let (text, _) = capture(data.as_bytes(), LIMIT).await?;
             assert!(text.contains(error) && !text.contains("first diagnostic"));
             assert!(!text.contains("error: second"));
         }
         // A line split by the head boundary is restored whole, without overlap.
         let data = format!("{}\n{error}{noise}", "x".repeat(LIMIT / 2 - 10));
-        let (text, _) = capture(data.as_bytes()).await?;
+        let (text, _) = capture(data.as_bytes(), LIMIT).await?;
         assert_eq!(text.matches("error[E0308]: mismatched types").count(), 1);
         assert!(!text.contains("error[E03\n"));
         Ok(())

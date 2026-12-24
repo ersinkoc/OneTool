@@ -131,6 +131,20 @@ fn unittest_rejects_ambiguous_incomplete_or_legacy_matches() {
     );
 }
 
+#[test]
+fn too_many_failures_compare_as_unknown_and_store_no_identities() {
+    for (count, kept) in [(256, true), (257, false)] {
+        let names: Vec<_> = (0..count).map(|i| format!("t{i}")).collect();
+        let tests: Vec<_> = names.iter().map(String::as_str).collect();
+        let failing: Vec<_> = tests.iter().map(|name| (*name, "x")).collect();
+        let check = || run_of(&tests, &failing);
+        assert_eq!(check().report.unwrap().failures.is_some(), kept, "{count}");
+        let delta = check().compare(&[check()]);
+        assert_eq!(delta.all_existing(), kept, "{count}");
+        assert_eq!(delta.unknown, if kept { 0 } else { count });
+    }
+}
+
 // A cargo run of tests a, b and c where `failing` lists (name, assertion).
 fn round(failing: &[(&str, &str)]) -> Evidence {
     run_of(&["a", "b", "c"], failing)

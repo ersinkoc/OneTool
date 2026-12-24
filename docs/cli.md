@@ -247,7 +247,7 @@ A root `Cargo.toml` selects `cargo test --offline --workspace`. Root `test*.py` 
 /verify python3 -B -m unittest tests.test_parser
 ```
 
-`/plan` shows the check's exit status, command duration (excluding workspace setup and cleanup) and available test counts. OneTool matches Cargo target summaries on stdout and the final unittest report on stderr. A test name containing `skipped` is not a skip. Missing, inconsistent or truncated reports cannot prove a pass. Older checkpoints retain their recorded outcomes without invented timings or counts.
+`/plan` shows the check's exit status, command duration (excluding workspace setup and cleanup) and available test counts. OneTool matches Cargo target summaries on stdout and the final unittest report on stderr. A test name containing `skipped` is not a skip. Missing, inconsistent or truncated reports cannot prove a pass. A required check, a replay or `/verify` reads up to 1 MiB from each of stdout and stderr; beyond that the report counts as truncated. The model still receives only a short failure excerpt. With more than 256 failing tests, comparisons read as unknown. Older checkpoints retain their recorded outcomes without invented timings or counts.
 
 For each required suite, `/plan` compares the latest check with the starting baseline. An **existing** failure matches the same runner, scope, test and diagnostic. A different diagnostic is **new**, even if the last 2 KiB look identical. **Resolved** requires the original test to pass; a missing or renamed test is **unknown**. Missing baselines, ambiguous identities and incomplete reports cannot prove a match. The checkpoint stores hashes for comparison, not longer failure logs.
 

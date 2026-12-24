@@ -1,5 +1,3 @@
-use super::LIMIT;
-
 /// Finds the first error line in a stream and the bytes that follow it, in
 /// case both fall between the retained start and end.
 #[derive(Default)]
@@ -38,10 +36,9 @@ impl FirstDiagnostic {
     }
 
     /// Empty unless the line is cut from the head and starts before the tail.
-    pub(super) fn lost(mut self, tail: u64) -> Vec<u8> {
+    pub(super) fn lost(mut self, head: u64, tail: u64) -> Vec<u8> {
         let first = self.line.split(|b| *b == b'\n').next().unwrap_or_default();
-        if !self.found || self.start + first.len() as u64 <= LIMIT as u64 / 2 || self.start >= tail
-        {
+        if !self.found || self.start + first.len() as u64 <= head || self.start >= tail {
             return Vec::new();
         }
         let room = usize::try_from(tail - self.start).unwrap_or(usize::MAX);

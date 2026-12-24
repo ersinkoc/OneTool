@@ -4,6 +4,8 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Verify projects with long test output. A [check](docs/cli.md#planning-and-verification) now reads up to 1 MiB per stream instead of 8 KiB, so a few hundred tests or many compiler warnings no longer leave a passing suite unverified. The same applies to replays of edited tests. With `--publish verified`, such changes can now sync instead of being held. Tool results sent to the model keep the 8 KiB limit.
+
 ## [0.5.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.5.0) - 2026-12-24
 
 **More Python projects are verified.** OneTool now finds `unittest` tests inside packages such as `tests/unit/` and `app/tests/`, and no longer fails correct tests that use relative imports.

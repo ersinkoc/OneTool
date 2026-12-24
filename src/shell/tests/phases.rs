@@ -68,6 +68,7 @@ impl Shell {
             fi
         "#,
                 30,
+                super::super::LIMIT,
             )
             .await?;
         ensure!(

@@ -242,7 +242,7 @@ async fn blocked_skipped_and_exhausted_are_not_success() -> Result<()> {
         ("empty", "# no tests", "skipped"),
         (
             "truncated",
-            "import unittest, sys\nclass Case(unittest.TestCase):\n def test_noisy(self): print('x' * 9000, file=sys.stderr)",
+            "import unittest, sys\nclass Case(unittest.TestCase):\n def test_noisy(self): print('x' * (1 << 20), file=sys.stderr)",
             "skipped",
         ),
         (

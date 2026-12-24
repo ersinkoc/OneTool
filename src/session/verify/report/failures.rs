@@ -240,6 +240,9 @@ pub(super) fn collect(scope: Suite, failed: u64, stdout: &str, stderr: &str) -> 
     if failed == 0 {
         return Some(Failures::new());
     }
+    if failed > super::MAX_FAILURES {
+        return None;
+    }
     let mut keys = Failures::new();
     let mut add = |name: &str, diagnostic: &str| {
         let normalized = diagnostic.trim().replace("\r\n", "\n");
