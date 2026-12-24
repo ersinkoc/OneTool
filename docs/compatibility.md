@@ -88,9 +88,11 @@ Restoring sessions does not undo project edits or recover work created after the
 
 ## Reproduce the checks
 
-Use PowerShell 7.4+, the pinned Rust toolchain, Git history containing [v0.3.0](https://github.com/ersinkoc/OneTool/commit/831d3ba4574f5741d46c80362b589b62f77f1ec4), [v0.2.0](https://github.com/ersinkoc/OneTool/commit/aef849c7bea5114a8f3c37b594a4f4900ea515a9), [v0.1.0](https://github.com/ersinkoc/OneTool/commit/99941fb679cec09151d10419cad5060e8a659ce1) and [v0.0.11](https://github.com/ersinkoc/OneTool/commit/df4d445db47e7d702ce2edcf969dc43fe330ed3f), their locked dependency sets and [local Linux Docker](installation.md#check-local-readiness). Run from the repository root:
+Use PowerShell 7.4+, the pinned Rust toolchain, Git history containing [v0.4.0](https://github.com/ersinkoc/OneTool/commit/d84928995aee83a91fdd59a52d48d087c2c3a063), [v0.3.0](https://github.com/ersinkoc/OneTool/commit/831d3ba4574f5741d46c80362b589b62f77f1ec4), [v0.2.0](https://github.com/ersinkoc/OneTool/commit/aef849c7bea5114a8f3c37b594a4f4900ea515a9), [v0.1.0](https://github.com/ersinkoc/OneTool/commit/99941fb679cec09151d10419cad5060e8a659ce1) and [v0.0.11](https://github.com/ersinkoc/OneTool/commit/df4d445db47e7d702ce2edcf969dc43fe330ed3f), their locked dependency sets and [local Linux Docker](installation.md#check-local-readiness). Run from the repository root:
 
 ```powershell
+pwsh -NoProfile -File ./tests/compatibility.ps1 -Baseline v0.4.0
+if ($LASTEXITCODE) { throw 'Checkpoint round trip failed' }
 pwsh -NoProfile -File ./tests/compatibility.ps1 -Baseline v0.3.0
 if ($LASTEXITCODE) { throw 'Checkpoint round trip failed' }
 pwsh -NoProfile -File ./tests/compatibility.ps1 -Baseline v0.2.0
@@ -103,4 +105,4 @@ pwsh -NoProfile -File ./tests/automation.ps1 -ExitCriteria
 if ($LASTEXITCODE) { throw 'Automation or recovery checks failed' }
 ```
 
-The [round trip](../tests/compatibility/roundtrip.rs) uses temporary source copies and the loopback test CLI. The selected release (`-Baseline`, default v0.3.0) creates three synchronized sessions (`auto`, `auto` with `never`, `edit`). The checkout reads their results, advances copies to task 2 and refuses version 255 without rewriting the invalid bytes. The release then reads a separate copy of the pre-upgrade backup. This tests session compatibility, not account migration, in-place downgrades or every historical release.
+The [round trip](../tests/compatibility/roundtrip.rs) uses temporary source copies and the loopback test CLI. The selected release (`-Baseline`, default v0.4.0) creates three synchronized sessions (`auto`, `auto` with `never`, `edit`). The checkout reads their results, advances copies to task 2 and refuses version 255 without rewriting the invalid bytes. The release then reads a separate copy of the pre-upgrade backup. This tests session compatibility, not account migration, in-place downgrades or every historical release.
