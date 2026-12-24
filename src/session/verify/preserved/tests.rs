@@ -22,7 +22,7 @@ async fn replay(shell: &mut Shell, before: &Project, after: &Project, seconds: u
         after,
         seconds,
         &super::super::select(before),
-        &[],
+        (&[], &[]),
         super::super::digest(after).unwrap(),
     )
     .await
@@ -183,7 +183,10 @@ fn summaries_without_complete_matching_rows_are_unavailable() {
             duration: Duration::ZERO,
             truncated,
         };
-        assert_eq!(target.evidence(output, &[], "snapshot").outcome, expected);
+        assert_eq!(
+            target.evidence(output, &[], &[], "snapshot").outcome,
+            expected
+        );
     }
 }
 

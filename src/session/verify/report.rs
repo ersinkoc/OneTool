@@ -1,6 +1,8 @@
 //! Parse bounded runner output, not the combined tool preview. Unknown or
 //! contradictory summaries are not proof that the required suite passed.
 mod failures;
+mod skips;
+pub(in crate::session) use skips::Skips;
 
 use super::{Outcome, Suite};
 use crate::shell::CommandOutput;
@@ -27,6 +29,12 @@ pub(in crate::session) struct Report {
     failures: Option<failures::Failures>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     confirmed_passes: std::collections::BTreeSet<String>,
+    // Every skipped test was already skipped before the pending edits.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    known_skips: bool,
+    // Only for comparing this run; the plan keeps the reference.
+    #[serde(skip)]
+    skips: Option<Skips>,
 }
 
 // Above this many failing tests a repair round keeps counts only, so a
@@ -52,7 +60,44 @@ impl Report {
                 .filter(|f| f.len() <= ROUND_FAILURES)
                 .cloned(),
             confirmed_passes: Default::default(),
+            known_skips: self.known_skips,
+            skips: None,
         }
+    }
+
+    pub(super) fn skips(&self) -> Option<&Skips> {
+        self.skips.as_ref()
+    }
+
+    pub(super) fn scope(&self) -> Option<Suite> {
+        self.scope
+    }
+
+    pub(super) fn known_skips(&self) -> bool {
+        self.known_skips
+    }
+
+    pub(super) fn accept_skips(&mut self, before: Option<&Skips>) -> bool {
+        self.known_skips = self
+            .skips
+            .as_ref()
+            .zip(before)
+            .is_some_and(|(now, before)| skips::known(now, before));
+        self.known_skips
+    }
+
+    /// Nothing but skipped tests, all named, keeps this run from passing.
+    pub(super) fn only_skips(&self) -> bool {
+        self.passes_with_skips() && self.skips.is_some()
+    }
+
+    pub(super) fn passes_with_skips(&self) -> bool {
+        self.complete
+            && self.exit_code == Some(0)
+            && self
+                .counts
+                .as_ref()
+                .is_some_and(|c| c.passed > 0 && c.failed == 0 && c.skipped > 0)
     }
 
     pub(in crate::session) fn counts(&self) -> serde_json::Value {
@@ -77,9 +122,14 @@ impl Report {
         let failures = scope.zip(counts.as_ref()).and_then(|(suite, counts)| {
             failures::collect(suite, counts.failed, &result.stdout, &result.stderr)
         });
+        let skips = scope
+            .zip(counts.as_ref())
+            .and_then(|(suite, c)| skips::collect(suite, c, &result.stdout, &result.stderr));
         let report = Self {
             command: None,
             confirmed_passes: Default::default(),
+            known_skips: false,
+            skips,
             failures,
             scope,
             exit_code,
@@ -104,14 +154,22 @@ impl Report {
     pub(super) fn proves_preserved_pass(&self, check: &str) -> bool {
         self.scope
             .is_some_and(|s| s.reason() == check && self.proves_pass(s))
-            && self.identified().is_some()
+            && (self.known_skips || self.identified().is_some())
     }
 
-    pub(super) fn consistent(&self, suite: Suite, passed: usize, failed: usize) -> bool {
+    pub(super) fn consistent(
+        &self,
+        suite: Suite,
+        passed: usize,
+        failed: usize,
+        skipped: usize,
+    ) -> bool {
         self.scope == Some(suite)
-            && self.identified().is_some()
+            && (self.known_skips || self.identified().is_some())
             && self.counts.as_ref().is_some_and(|c| {
-                usize::try_from(c.passed) == Ok(passed) && usize::try_from(c.failed) == Ok(failed)
+                usize::try_from(c.passed) == Ok(passed)
+                    && usize::try_from(c.failed) == Ok(failed)
+                    && usize::try_from(c.skipped) == Ok(skipped)
             })
             && self.exit_code
                 == Some(match (failed, suite) {
@@ -146,7 +204,9 @@ impl Report {
             return Outcome::Skipped;
         }
         match &self.counts {
-            Some(c) if c.passed == 0 || c.failed != 0 || c.skipped != 0 => Outcome::Skipped,
+            Some(c) if c.passed == 0 || c.failed != 0 || (c.skipped != 0 && !self.known_skips) => {
+                Outcome::Skipped
+            }
             _ => Outcome::Passed,
         }
     }
@@ -330,6 +390,8 @@ mod tests {
             truncated: false,
             failures: None,
             confirmed_passes: Default::default(),
+            known_skips: false,
+            skips: None,
             counts,
         }
         .classify(stderr)

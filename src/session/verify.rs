@@ -233,6 +233,12 @@ impl Outcome {
 pub(super) mod preserved;
 mod report;
 use report::Report;
+pub(super) use report::Skips;
+
+/// Skipped tests of one suite before the pending edits: in the last published
+/// project, or at the task start in an isolated session. `None` records
+/// that they could not be read, so later edits don't repeat a failing run.
+pub(super) type KnownSkips = (Suite, Option<Skips>);
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Evidence {
@@ -253,6 +259,33 @@ impl Evidence {
             outcome: self.outcome,
             diagnostic: String::new(),
             report: self.report.as_ref().map(Report::for_round),
+        }
+    }
+
+    pub(super) fn only_skips(&self) -> bool {
+        self.outcome == Outcome::Skipped && self.report.as_ref().is_some_and(Report::only_skips)
+    }
+
+    pub(super) fn skips(&self) -> Option<&Skips> {
+        self.report.as_ref()?.skips()
+    }
+
+    /// Turn a run that `only_skips` into a pass if `before` had all its skips.
+    pub(super) fn accept_skips(&mut self, before: Option<&Skips>) {
+        let accepted = self.only_skips()
+            && self
+                .report
+                .as_mut()
+                .is_some_and(|report| report.accept_skips(before));
+        if accepted {
+            self.outcome = Outcome::Passed;
+            self.diagnostic.clear();
+            eprintln!("SKIPS    accepted: all were already skipped before these edits");
+            eprintln!("{}", self.summary());
+        } else {
+            eprintln!(
+                "SKIPS    not verified: new skipped tests, or earlier ones could not be read"
+            );
         }
     }
 
@@ -290,15 +323,17 @@ pub(super) async fn run(
         .iter()
         .find(|e| e.check == label && e.outcome != Outcome::Passed)
         .and_then(|e| e.report.as_ref());
-    // Default unittest discovery only names failures. Request passing test IDs
-    // on a recheck, without another invocation or expanding the capture limit.
-    let command = if prior.is_some() && matches!(suite, Some(Suite::Unittest | Suite::TestsDir)) {
-        format!("{command} -v").into()
-    } else {
+    // Default unittest discovery only names failures. Request the other names
+    // on a recheck, or in a second run once skipped tests need them, so large
+    // suites keep a short report.
+    let quiet = matches!(suite, Some(Suite::Unittest | Suite::TestsDir)) && prior.is_none();
+    let mut command = if quiet {
         command
+    } else {
+        named(suite, command)
     };
     let snapshot = digest(project)?;
-    let result = progress::watch(
+    let mut result = progress::watch(
         &format!("Check | {label}"),
         shell.check_output(&command, project, seconds),
     )
@@ -306,7 +341,16 @@ pub(super) async fn run(
     .map_err(|e| {
         e.context("verification environment unavailable; check Docker and --command-seconds")
     })?;
-    let (mut report, outcome) = Report::read(suite, &result);
+    let (mut report, mut outcome) = Report::read(suite, &result);
+    if quiet && report.passes_with_skips() {
+        command = named(suite, command);
+        result = progress::watch(
+            &format!("Skipped test names | {label}"),
+            shell.check_output(&command, project, seconds),
+        )
+        .await?;
+        (report, outcome) = Report::read(suite, &result);
+    }
     report.command = Some(command.into_owned());
     if let Some(before) = prior {
         report.confirm_passes(&result.stdout, &result.stderr, before);
@@ -331,6 +375,35 @@ pub(super) async fn run(
         eprintln!("{}", evidence.summary());
     }
     Ok(evidence)
+}
+
+/// Make unittest name passing and skipped tests too. Cargo always does.
+fn named(suite: Option<Suite>, command: Cow<str>) -> Cow<str> {
+    if matches!(suite, Some(Suite::Unittest | Suite::TestsDir)) {
+        format!("{command} -v").into()
+    } else {
+        command
+    }
+}
+
+/// The skipped tests of an earlier snapshot, whether or not it passes. Without
+/// `--no-fail-fast`, Cargo would hide those after its first failing target.
+pub(super) async fn reference_skips(
+    shell: &mut Shell,
+    project: &Project,
+    seconds: u64,
+    suite: Suite,
+) -> Result<Option<Skips>> {
+    let mut command = named(Some(suite), suite.command_for(project));
+    if suite == Suite::Cargo {
+        command = format!("{command} --no-fail-fast").into();
+    }
+    let result = progress::watch(
+        &format!("Skipped tests before the edits | {}", suite.reason()),
+        shell.check_output(&command, project, seconds),
+    )
+    .await?;
+    Ok(Report::read(Some(suite), &result).0.skips().cloned())
 }
 
 pub(super) async fn suites(

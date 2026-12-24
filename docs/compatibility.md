@@ -1,5 +1,7 @@
 # Upgrading OneTool
 
+**Unreleased, skipped tests:** a suite whose only obstacle is tests that were already skipped in the last published project now passes, and `--publish verified` then syncs, including in unattended runs. JSON can report `outcome: passed` with a nonzero `skipped` count; it did not before. The checkpoint gains two optional fields for this evidence. v0.6.0 has no rule for them and should still hold such changes under `verified`, but opening an upgraded checkpoint with it is not tested; restore a pre-upgrade copy instead.
+
 **From v0.5.0 to v0.6.0**, checkpoint versions and fields, default modes, publication policies, exit codes and machine output formats are unchanged. Two verification changes let more projects pass or fail where they used to read as unverified. With `--publish verified`, a pass syncs changes that were held before; use `--publish ask` or `never` to keep reviewing them. Back up sessions as described below; to roll back, restore a fresh pre-upgrade copy, as for any downgrade.
 
 - **Long reports:** a check now reads up to 1 MiB per output stream instead of 8 KiB. A suite that was held as truncated can pass or gain test counts on its next run, the same applies to replays of edited tests, and with `--publish verified` a pass then syncs, including in unattended runs. Evidence already saved as truncated is not reinterpreted, and failures compared with it read as unknown.

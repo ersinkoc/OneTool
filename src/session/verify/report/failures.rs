@@ -232,7 +232,7 @@ fn cargo_targets(stderr: &str) -> impl Iterator<Item = &str> {
         .filter_map(|line| line.trim().strip_prefix("Running "))
 }
 
-fn hash(text: &str) -> String {
+pub(super) fn hash(text: &str) -> String {
     STANDARD.encode(Sha256::digest(text.as_bytes()))
 }
 

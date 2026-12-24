@@ -31,6 +31,19 @@ impl Session {
         Ok(())
     }
 
+    async fn replay(&self, plan: &Plan, shell: &mut Shell, seconds: u64, hash: &str) -> Preserved {
+        Preserved::run(
+            shell,
+            self.originals(),
+            &self.project,
+            seconds,
+            &plan.suites,
+            (&plan.baseline, &plan.known_skips),
+            hash.to_owned(),
+        )
+        .await
+    }
+
     pub(super) async fn check_preserved(
         &mut self,
         shell: &mut Shell,
@@ -42,16 +55,18 @@ impl Session {
         if !manual && plan.preserved.as_ref().is_some_and(|p| p.current(hash)) {
             return Ok(());
         }
-        let result = Preserved::run(
-            shell,
-            self.originals(),
-            &self.project,
-            seconds,
-            &plan.suites,
-            &plan.baseline,
-            hash.to_owned(),
-        )
-        .await;
+        let mut result = self.replay(plan, shell, seconds, hash).await;
+        // A task may enable the last skipped test, so only the replay has skips.
+        if let Some(suite) = result.unknown_skips(&plan.known_skips) {
+            let known = self.reference_skips(shell, seconds, suite).await;
+            self.plan
+                .as_mut()
+                .context("missing plan")?
+                .known_skips
+                .push((suite, known));
+            let plan = self.plan.as_ref().context("missing plan")?;
+            result = self.replay(plan, shell, seconds, hash).await;
+        }
         if result.status(hash) != "not applicable" {
             eprintln!("PRESERVED {}", result.status(hash));
         }

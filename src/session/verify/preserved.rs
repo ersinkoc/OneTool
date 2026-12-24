@@ -3,7 +3,7 @@
 mod target;
 #[cfg(test)]
 mod tests;
-use super::{Evidence, Outcome, Project, Report, Shell, Suite, progress};
+use super::{Evidence, KnownSkips, Outcome, Project, Report, Shell, Suite, progress};
 use crate::{project::review::changed_tests, shell::CommandOutput};
 use serde::{Deserialize, Serialize};
 use target::Target;
@@ -54,6 +54,15 @@ impl Preserved {
         }
     }
 
+    /// A suite whose replay only lacks the reference for its skipped tests.
+    pub(in crate::session) fn unknown_skips(&self, known: &[KnownSkips]) -> Option<Suite> {
+        self.checks
+            .iter()
+            .filter(|check| check.only_skips())
+            .filter_map(|check| check.report.as_ref()?.scope())
+            .find(|suite| !known.iter().any(|(known, _)| known == suite))
+    }
+
     pub(in crate::session) fn missing(snapshot: String) -> Self {
         Self {
             snapshot,
@@ -68,7 +77,7 @@ impl Preserved {
         current: &Project,
         seconds: u64,
         suites: &[Suite],
-        baseline: &[Evidence],
+        (baseline, known): (&[Evidence], &[KnownSkips]),
         snapshot: String,
     ) -> Self {
         let Some(before) = before else {
@@ -105,7 +114,7 @@ impl Preserved {
             )
             .await;
             let Ok(output) = output else { break };
-            let check = target.evidence(output, baseline, &result.snapshot);
+            let check = target.evidence(output, baseline, known, &result.snapshot);
             result.checks.push(check);
         }
         result
@@ -113,8 +122,19 @@ impl Preserved {
 }
 
 impl Target {
-    fn evidence(&self, output: CommandOutput, baseline: &[Evidence], snapshot: &str) -> Evidence {
-        let (mut report, outcome) = Report::read(Some(self.suite), &output);
+    fn evidence(
+        &self,
+        output: CommandOutput,
+        baseline: &[Evidence],
+        known: &[KnownSkips],
+        snapshot: &str,
+    ) -> Evidence {
+        let (mut report, mut outcome) = Report::read(Some(self.suite), &output);
+        // The same rule as for the whole suite, never a skip only seen here.
+        let before = known.iter().find(|(suite, _)| *suite == self.suite);
+        if report.only_skips() && report.accept_skips(before.and_then(|(_, s)| s.as_ref())) {
+            outcome = Outcome::Passed;
+        }
         let outcome = if matches!(outcome, Outcome::Passed | Outcome::Assertion)
             && self.confirmed(&output, &report)
         {
@@ -194,6 +214,7 @@ impl Target {
         };
         let mut missing = self.cases.clone();
         let mut failed = 0;
+        let mut skipped = 0;
         for line in rows.lines() {
             let Some((name, status)) = line.rsplit_once(" ... ") else {
                 continue;
@@ -210,9 +231,27 @@ impl Target {
                 (_, "ok") => (),
                 (true, "FAILED") => failed += 1,
                 (false, "FAIL") if report.identifies_failure(name) => failed += 1,
+                (true, status)
+                    if report.known_skips()
+                        && (status == "ignored" || status.starts_with("ignored, ")) =>
+                {
+                    skipped += 1
+                }
+                (false, status)
+                    if report.known_skips()
+                        && (status == "expected failure" || status.starts_with("skipped ")) =>
+                {
+                    skipped += 1
+                }
                 _ => return false,
             }
         }
-        missing.is_empty() && report.consistent(self.suite, self.cases.len() - failed, failed)
+        missing.is_empty()
+            && report.consistent(
+                self.suite,
+                self.cases.len() - failed - skipped,
+                failed,
+                skipped,
+            )
     }
 }

@@ -17,6 +17,7 @@ mod milestones;
 mod regressions;
 mod results;
 mod routing;
+mod skips;
 use milestones::Milestone;
 use routing::Access;
 
@@ -116,6 +117,9 @@ pub(super) struct Plan {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     preserved: Option<verify::preserved::Preserved>,
     manual: Option<Evidence>,
+    // Absent until a suite would pass apart from skipped tests.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    known_skips: Vec<verify::KnownSkips>,
     pub(super) repairs: u8,
     repair_calls: u8,
     repair_started: Option<u64>,
@@ -167,6 +171,7 @@ impl Plan {
             checks: Vec::new(),
             preserved: None,
             manual: None,
+            known_skips: Vec::new(),
             repairs: 0,
             repair_calls: 0,
             repair_started: None,
@@ -569,14 +574,8 @@ impl Session {
                 "MILESTONE {} | checking saved changes",
                 plan.milestone
             ));
-            plan.checks = verify::suites(
-                shell,
-                &self.project,
-                limits.command_seconds,
-                &plan.suites,
-                &plan.baseline,
-            )
-            .await?;
+            self.check_required(shell, limits, false).await?;
+            let plan = self.plan.as_mut().context("missing plan")?;
             if let Some(facts) = &mut self.structured {
                 facts.checks(self.completed + 1, "required", &plan.checks);
             }
@@ -740,15 +739,9 @@ impl Session {
                 .iter()
                 .any(|suite| !plan.checks.iter().any(|e| e.check == suite.reason()))
         {
-            plan.checks = verify::suites(
-                shell,
-                &self.project,
-                limits.command_seconds,
-                &plan.suites,
-                &plan.baseline,
-            )
-            .await?;
+            self.check_required(shell, limits, false).await?;
         }
+        let plan = self.plan.as_mut().context("missing plan")?;
         if let Some(facts) = &mut self.structured {
             facts.checks(self.completed + 1, "required", &plan.checks);
         }
@@ -836,14 +829,8 @@ impl Session {
                 !plan.suites.is_empty(),
                 "VERIFY   skipped: no supported suite; use /verify COMMAND"
             );
-            plan.checks = verify::suites(
-                shell,
-                &self.project,
-                limits.command_seconds,
-                &plan.suites,
-                &plan.baseline,
-            )
-            .await?;
+            self.check_required(shell, limits, true).await?;
+            let plan = self.plan.as_mut().context("missing plan")?;
             if let Some(facts) = &mut self.structured {
                 facts.checks(self.completed, "required", &plan.checks);
             }

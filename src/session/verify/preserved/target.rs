@@ -109,6 +109,7 @@ fn rust(text: &str) -> Option<BTreeSet<String>> {
                 match attribute {
                     "test" => test = true,
                     "ignore" | "should_panic" => (),
+                    reason if reason.starts_with("ignore = \"") => (),
                     _ => return None,
                 }
                 line = rest.trim_start();

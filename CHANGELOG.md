@@ -4,6 +4,8 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Verify suites that contain long-standing [skipped tests](docs/cli.md#planning-and-verification). One `#[ignore]`, ignored doc example or `@unittest.skip` used to leave a project unverified forever. Tests already skipped in the last published project no longer block a pass; new skips still do, even when an earlier task added them and its edits are held. This adds check runs only when a suite has skipped tests, and with `--publish verified` such changes can now sync.
+
 ## [0.6.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.6.0) - 2026-12-24
 
 **Larger projects are verified.** A few hundred tests or many compiler warnings no longer leave a passing suite unverified, and a Rust project in a subdirectory such as `backend/` is now checked.

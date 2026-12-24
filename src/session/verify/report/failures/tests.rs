@@ -27,6 +27,8 @@ fn evidence(scope: Suite, stdout: &str, stderr: &str) -> Evidence {
             duration_ms: 0,
             failures: collect(scope, failed, stdout, stderr),
             confirmed_passes: Default::default(),
+            known_skips: false,
+            skips: None,
         }),
     }
 }

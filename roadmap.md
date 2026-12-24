@@ -152,7 +152,7 @@ The other ten attempts were controls, not checkable tasks. Read-only inspection 
 - [x] Bound repairs by time, turns and new evidence. Stop with a next action when tooling is unavailable. After a repair rerun the failing check and relevant regressions. [Budget tests](src/session/workflow/tests.rs) · [Interrupted repair and rerun](src/acceptance/workflow.rs)
 - [x] Detect equivalent no-progress cycles without blocking a legitimate rerun after an edit. Compare false stops and wasted calls with v0.0.5. [Same-trace comparison](src/agent.rs): 5 redundant reads with exact matching vs. 2 with normalization, 0 false stops in either control trace. This is a scripted comparison, not a live benchmark.
 
-**Exit criteria:** Demonstrate a failed test, repair and passing rerun. Missing dependencies and skipped checks never produce a verified result. An interrupted repair resumes without repeating completed edits.
+**Exit criteria:** Demonstrate a failed test, repair and passing rerun. Missing dependencies and skipped checks never produce a verified result. (Changed after v0.6.0: tests already skipped in the last published project no longer block; new skips still do.) An interrupted repair resumes without repeating completed edits.
 
 ## v0.0.8 — Correctness & Measurement
 

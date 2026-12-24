@@ -125,6 +125,10 @@ impl Project {
             .transpose()
     }
 
+    pub(crate) fn same_files(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+
     /// Compare saved file contents and executable bits, not host sync eligibility.
     pub fn changes_since(&self, before: &Self) -> SnapshotChanges {
         let mut changes = SnapshotChanges::default();
