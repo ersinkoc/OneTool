@@ -43,17 +43,33 @@ impl Suite {
     /// The command for this snapshot. The suite and its label never depend on
     /// the layout, so saved plans and baselines keep matching.
     pub(super) fn command_for(self, project: &Project) -> Cow<'static, str> {
+        if self != Self::Cargo && needs_src(project) {
+            // `-m unittest` with one more entry at the end of the path. Setting
+            // PYTHONPATH would put `src/types.py` before the standard library.
+            return self
+                .discovery(project)
+                .replace(
+                    "-m unittest",
+                    r#"-c 'import sys, unittest; sys.path.append("/work/src"); unittest.main(module=None)'"#,
+                )
+                .into();
+        }
         match self {
-            Self::TestsDir if relative_tests(project) => {
-                "python3 -B -m unittest discover -s tests -t .".into()
-            }
             Self::Cargo => match crate_dir(project) {
                 Crate::Root => self.command().into(),
                 Crate::Nested(dir) => format!("cd {dir} && {}", self.command()).into(),
                 // Exit 0 without a report is unverified, never repairable.
                 Crate::Unclear => "echo 'No single Cargo project; use /verify COMMAND' >&2".into(),
             },
-            _ => self.command().into(),
+            _ => self.discovery(project).into(),
+        }
+    }
+
+    fn discovery(self, project: &Project) -> &'static str {
+        if self == Self::TestsDir && relative_tests(project) {
+            "python3 -B -m unittest discover -s tests -t ."
+        } else {
+            self.command()
         }
     }
     pub(crate) fn reason(self) -> &'static str {
@@ -151,6 +167,58 @@ pub(super) fn relative_tests(project: &Project) -> bool {
                     text.lines().any(|line| relative_import(line, dots))
                 })
         })
+}
+
+/// Whether a test module's top-level import names a module that exists only in
+/// `src/`. Without `src` on the path such a module cannot load, so a suite that
+/// passes today keeps its command. Tests that edit `sys.path` themselves are left alone.
+fn needs_src(project: &Project) -> bool {
+    let paths = project.tool_paths();
+    let provides = |root: &str, name: &str| {
+        paths.iter().any(|path| {
+            path.strip_prefix(root)
+                .and_then(|path| path.strip_prefix(name))
+                .is_some_and(|rest| rest == ".py" || rest.starts_with('/') && rest.ends_with(".py"))
+        })
+    };
+    let mut found = false;
+    for path in &paths {
+        let name = path.rsplit('/').next().unwrap_or_default();
+        if path.starts_with("src/") || !test_file(name) {
+            continue;
+        }
+        let Some(text) = project.manifest(path).ok().flatten() else {
+            continue;
+        };
+        if text.contains("sys.path") {
+            return false;
+        }
+        found = found
+            || text.lines().flat_map(imported).any(|name| {
+                provides("src/", name) && !provides("", name) && !provides("tests/", name)
+            });
+    }
+    found
+}
+
+/// Top-level modules named by an unindented `import a.b as c, d` or
+/// `from a.b import c`.
+fn imported(line: &str) -> Vec<&str> {
+    let modules: Vec<_> = if let Some(rest) = line.strip_prefix("import ") {
+        rest.split(',').collect()
+    } else if let Some((module, _)) = line
+        .strip_prefix("from ")
+        .and_then(|rest| rest.split_once(" import"))
+    {
+        vec![module]
+    } else {
+        Vec::new()
+    };
+    modules
+        .into_iter()
+        .filter_map(|module| module.split_whitespace().next()?.split('.').next())
+        .filter(|name| identifier(name))
+        .collect()
 }
 
 fn relative_import(line: &str, dots: usize) -> bool {
@@ -993,5 +1061,93 @@ async fn nested_crate_runs_and_unclear_ones_are_not_repairable() -> Result<()> {
     for (name, outcome, expected) in crate::finish(result, shell.close().await)? {
         assert_eq!(outcome, expected, "{name}");
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn src_joins_the_import_path_only_for_modules_found_nowhere_else() -> Result<()> {
+    let command = |files: &[(&str, &str)], suite: Suite| -> Result<bool> {
+        Ok(suite
+            .command_for(&python_project(files)?)
+            .contains(r#"sys.path.append("/work/src")"#))
+    };
+    const APP: (&str, &str) = ("src/app/core.py", "");
+    for (line, joined) in [
+        ("import app", true),
+        ("import os, app.core as core", true),
+        ("from app import core", true),
+        ("from app.core import value", true),
+        ("import application", false),
+        ("from .app import core", false),
+        ("# import app", false),
+        // A fallback may already work without `src`.
+        (" import app", false),
+        ("import sys; sys.path.insert(0, 'src')\nimport app", false),
+    ] {
+        for (path, suite) in [
+            ("test_a.py", Suite::Unittest),
+            ("tests/test_a.py", Suite::TestsDir),
+        ] {
+            assert_eq!(
+                command(&[APP, (path, line)], suite)?,
+                joined,
+                "{path} {line}"
+            );
+        }
+    }
+    let test = ("tests/test_a.py", "import app");
+    for other in ["app.py", "app/core.py", "tests/app.py", "tests/app/core.py"] {
+        assert!(
+            !command(&[APP, test, (other, "")], Suite::TestsDir)?,
+            "{other}"
+        );
+    }
+    assert!(command(&[("src/app.py", ""), test], Suite::TestsDir)?);
+    assert!(!command(&[test], Suite::TestsDir)?);
+    let both = [
+        ("tests/__init__.py", ""),
+        ("src/app.py", ""),
+        ("tests/test_a.py", "import app\nfrom .helper import x"),
+    ];
+    assert_eq!(
+        Suite::TestsDir.command_for(&python_project(&both)?),
+        r#"python3 -B -c 'import sys, unittest; sys.path.append("/work/src"); unittest.main(module=None)' discover -s tests -t ."#
+    );
+    assert!(!command(&both, Suite::Cargo)?);
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn tests_package_src_layout_is_verified() -> Result<()> {
+    let test = "import unittest\nfrom app import VALUE\nclass Case(unittest.TestCase):\n def test_value(self): self.assertEqual(VALUE, 1)\n";
+    let files = |value| {
+        [
+            ("src/app/__init__.py", value),
+            // Must not replace the standard library module.
+            ("src/types.py", "raise RuntimeError('shadowed')\n"),
+            ("tests/test_case.py", test),
+        ]
+    };
+    let mut shell = Shell::default();
+    let result = async {
+        let mut seen = Vec::new();
+        for value in [
+            "VALUE = 1\n",
+            "VALUE = 2\n",
+            "import missing_module\nVALUE = 1\n",
+        ] {
+            let project = python_project(&files(value))?;
+            let checks = suites(&mut shell, &project, 30, &select(&project), &[]).await?;
+            seen.push(checks[0].outcome);
+        }
+        Ok::<_, anyhow::Error>(seen)
+    }
+    .await;
+    assert_eq!(
+        crate::finish(result, shell.close().await)?,
+        [Outcome::Passed, Outcome::Assertion, Outcome::Dependency]
+    );
     Ok(())
 }

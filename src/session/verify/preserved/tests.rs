@@ -309,3 +309,22 @@ async fn nested_crate_test_is_replayed_from_its_own_directory() -> Result<()> {
     assert_eq!(seen, ["passed", "failed"]);
     Ok(())
 }
+
+#[tokio::test]
+async fn src_layout_test_is_replayed_with_the_same_import_path() -> Result<()> {
+    let test = PY.replace("import unittest, value", "import unittest\nimport value");
+    let weak = test.replace("assertEqual(value.number, 2)", "assertTrue(True)");
+    let files = |number: &str, test: &str| {
+        project(&[("src/value.py", number), ("tests/test_case.py", test)])
+    };
+    let old = files("number = 1\n", &test)?;
+    let mut shell = Shell::default();
+    let mut seen = Vec::new();
+    for number in ["number = 2\n", "number = 1\n"] {
+        let new = files(number, &weak)?;
+        seen.push(replay(&mut shell, &old, &new, 30).await.summary());
+    }
+    shell.close().await?;
+    assert_eq!(seen, ["passed", "failed"]);
+    Ok(())
+}
