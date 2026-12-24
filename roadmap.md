@@ -384,7 +384,7 @@ Use the §5 measurement design for the v0.0.8 baseline. Compare the same fixture
 
 Percentage targets are experiments, not measured results or release gates. Set performance budgets only after measuring baseline variance.
 
-**Live evaluation (designed, not run).** The [`live/v1` design](docs/outcomes.md#live-evaluation-design-livev1-not-run) fixes the cohorts, starting snapshots, prompts, permissions, held-out and hidden-regression checks, budgets, token ceiling and report format, using the files in [`tests/live/v1`](tests/live/v1/manifest.json). Live results go in their own report and are never pooled with scripted ones. A run needs separate maintainer authorization naming the model, effort, rounds and ceiling.
+**Live evaluation (designed; [four-attempt pilot](docs/outcomes.md#pilot-2026-12-24) only).** The [`live/v1` design](docs/outcomes.md#live-evaluation-design-livev1-not-run) fixes the cohorts, starting snapshots, prompts, permissions, held-out and hidden-regression checks, budgets, token ceiling and report format, using the files in [`tests/live/v1`](tests/live/v1/manifest.json). Live results go in their own report and are never pooled with scripted ones. A run needs separate maintainer authorization naming the model, effort, rounds and ceiling.
 
 ## Definition of done
 

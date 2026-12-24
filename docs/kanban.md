@@ -7,7 +7,7 @@
 | State | Card | Needs / unblock condition |
 | --- | --- | --- |
 | Blocked | [OT-Core-06 · Windows ARM64](#ot-core-06--cross-platform-native-acceptance-matrix) | Windows 11 Arm with local Linux Arm Docker; matrix 5/6 |
-| Designed, not run | [OT-Eval-01 · Live evaluation](#ot-eval-01) | Authorization for live runs, including model, effort, rounds and token ceiling |
+| Piloted, full run not done | [OT-Eval-01 · Live evaluation](#ot-eval-01) | Authorization for the full 24 attempts, including model, effort and token ceiling |
 | Waiting | [OT-Storage-01 · Checkpoint format](#ot-storage-01) | Measured transfer, durability or migration benefit, then an ADR |
 | Deferred | [OT-Int-01 · Integrations](#ot-int-01) | A baseline of measured task outcomes, then an ADR |
 | Done | [OT-Qual-01](#ot-qual-01), [OT-Qual-02](#ot-qual-02), [OT-Qual-03](#ot-qual-03), [OT-Qual-04](#ot-qual-04), [OT-Doc-01](#ot-doc-01), [OT-Intel-01](#ot-intel-01), [OT-Intel-02](#ot-intel-02) | — |
@@ -201,6 +201,8 @@ The documented container command was run verbatim on scratch copies with the man
 **Extraction test, scripted (2026-12-23):** the model identifier, calls and retries are only on stderr (`MODEL    {model}`, `MODEL    Session:`), and until now no test covered the full lines. [`live_design_fields_match_the_requests_sent`](../src/acceptance/workflow/derived.rs) runs the documented command on the `calculator` files and compares every derived field with the requests the loopback server received: one retry, one failed command, one repair, and an attempt stopped by its token cap. Rewording either `MODEL` line made it fail. `cargo test --locked --bin onetool derived::` on Windows 11 x64, Rust 1.100.1, Docker 29.10.1. No model was called.
 
 **Collector (2026-12-23):** [`benchmark.py --collect`](outcomes.md#offline-planning-and-analysis) builds the attempt records from a saved run folder, and `--report` now adds first-attempt success, repair outcomes, and calls and tokens per verified success. The [tests](../tests/live/test_benchmark.py) assemble a synthetic 24-attempt run from stderr lines captured in the scripted test above, and check that unreadable fields are null and flagged. Once, by hand, the collector also read the logs, host project and `--export` copy of one repaired and one stopped scripted `calculator` attempt: only `calc.py` changed, and the export matched the host. `python -B tests/live/test_benchmark.py`: 12 passed on Windows 11 x64, Python 3.15.2. No model was called.
+
+**Pilot, live (2026-12-24):** one authorized round, four attempts with `gpt-6.3-astra` at effort `medium` and the published v0.7.0 binary. All four matched the expected verification and used 32,119 tokens. The [record](outcomes.md#pilot-2026-12-24) lists the limits and the one finding: the model tried `python`, which the image lacks. One attempt per task is not a success rate, and the full collector and report were not run.
 
 The first box stays open: the report has only been assembled from a synthetic run folder, never from a complete run of the procedure. The second box stays open too: recovery is an unavailable row in `live/v1`. Reasoning effort and time to first action are not observable at all; the design records effort as passed by the runner and time to first action as unavailable.
 

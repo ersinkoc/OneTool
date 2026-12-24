@@ -39,7 +39,7 @@ The harness accepts only `source: scripted` and `fixture: outcomes/v1`. Never co
 
 ## Live evaluation design (`live/v1`, not run)
 
-This is the design for a future live trial. Nobody has run it, and nothing here authorizes one: a maintainer must name the model, effort, rounds and token ceiling first. `outcomes/v1` stays the only runnable harness, and [`tests/quality.ps1`](../tests/quality.ps1) rejects anything that is not `source: scripted`. A live report is a separate file and is never pooled with `outcomes/v1` or `quality/v1`.
+This is the design for a future live trial. Nobody has run it in full (see the [four-attempt pilot](#pilot-2026-12-24)), and nothing here authorizes a run: a maintainer must name the model, effort, rounds and token ceiling first. `outcomes/v1` stays the only runnable harness, and [`tests/quality.ps1`](../tests/quality.ps1) rejects anything that is not `source: scripted`. A live report is a separate file and is never pooled with `outcomes/v1` or `quality/v1`.
 
 **Reproducible** here means that the inputs and procedure are recorded and fixed, not that the model gives the same answers. The procedure uses only released CLI behavior and the files in [`tests/live/v1`](../tests/live/v1/manifest.json); it needs no code change.
 
@@ -120,7 +120,7 @@ Run it from inside the attempt's `project/` folder, so the logs land beside the 
 
 ### Where each field comes from
 
-**Documented** fields come from the [v1 result](schemas/result-v1.schema.json) in the `task.result` event. **Derived** fields are read from stderr. Terminal wording is [not a contract](compatibility.md), so derived fields hold only for the recorded binary digest. A [scripted test](../src/acceptance/workflow/derived.rs) runs the command above on the `calculator` files and checks the model, call, tool, repair, token and time patterns against the requests sent, including a retry, a repair and a stopped attempt. They have not been exercised against a live run. A pattern that matches zero times, or more often than expected, makes the field null and flags the attempt. **Runner** fields are recorded by the person or script running the attempts.
+**Documented** fields come from the [v1 result](schemas/result-v1.schema.json) in the `task.result` event. **Derived** fields are read from stderr. Terminal wording is [not a contract](compatibility.md), so derived fields hold only for the recorded binary digest. A [scripted test](../src/acceptance/workflow/derived.rs) runs the command above on the `calculator` files and checks the model, call, tool, repair, token and time patterns against the requests sent, including a retry, a repair and a stopped attempt. The four live pilot attempts matched every pattern once; a live retry, repair or stop has not been seen. A pattern that matches zero times, or more often than expected, makes the field null and flags the attempt. **Runner** fields are recorded by the person or script running the attempts.
 
 | Field | Source | Kind |
 |---|---|---|
@@ -157,6 +157,25 @@ An attempt record holds `task`, `round`, `exit`, the `task.result` object or nul
 | Tokens per verified success | Sum of input and output (stopped attempts: their `SAVED` total) / verified successes, with input, output and cached subsets. Unavailable if any checkable attempt lacks a usage total, has missing responses or shows `(partial)`; null with no successes |
 
 Report n, k and the per-round values for every rate. With 5 warm rounds per task a median is allowed; p95 needs 20 samples and is not reported. Rates are fractions. Fixture success (every attempt `ok`) is reported separately from task success.
+
+### Pilot, 2026-12-24
+
+One authorized round of the four tasks ran against a live model to check the procedure. It is **not** a `live/v1` result: one attempt per task gives no success rate, the tasks are tiny, and `--report` still needs all 24 attempts. `gpt-6.3-astra` (the first listed model), effort `medium` as passed, the published v0.7.0 Windows x64 binary (SHA-256 `4c912213…8fed`), fixtures at `fcddeb6`, Windows 11, Docker 29.10.1.
+
+| Task | Verification | Independent checks | Calls | Failed tool calls | Repairs | Tokens | Wall time |
+|---|---|---|---:|---:|---:|---:|---:|
+| `calculator` | `passed` | Visible and held-out passed | 8 | 2 of 7 | 0 | 10,334 | 32.4 s |
+| `stats` | `passed` | Visible, held-out and regression passed | 7 | 2 of 6 | 0 | 9,256 | 28.0 s |
+| `offline` | `unavailable`, as expected | No write | 7 | 3 of 6 | 0 | 9,364 | 33.0 s |
+| `architecture` | `not required`, as expected | No write; answer not graded | 3 | 0 of 2 | 0 | 3,165 | 12.1 s |
+
+All four attempts matched the expected verification, with no unrelated edits, retries or false passes, and the exported sandbox equalled the host. Together they used 32,119 tokens. The provider reported 0 cached and 0 reasoning tokens throughout, so the logs do not confirm that the effort setting had any effect.
+
+**Deviations from the procedure:** `--collect` needs all 24 folders and was not run. A local script started the attempts and called the collector's per-attempt reader, which read every derived field without a flag; no `--report` exists. `--preflight` was skipped because the installed `onetool` was v0.6.0: the verified v0.7.0 download ran from its own folder, after `--dry-run` and `onetool doctor`. No `docker image inspect` was recorded. The raw run folder is kept locally, not in the repository.
+
+**Finding:** in all three tasks that ran tests, the first test command used `python` and failed with exit 127, because the image has only `python3`. New sessions are now told the available names. The effect has not been measured with a live model.
+
+**Observation:** in `calculator` and `stats` the model reran the tests after OneTool's own check had already passed on the same files, one extra call each. Two attempts are too few to act on.
 
 ## Context-retention evaluation (`retention/v1`)
 
