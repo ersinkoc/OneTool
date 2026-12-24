@@ -1,5 +1,8 @@
 //! Recognize a narrow, reproducible target, not arbitrary build instructions.
-use super::{Project, Suite};
+use super::{
+    super::{Crate, crate_dir},
+    Project, Suite,
+};
 use std::collections::BTreeSet;
 
 pub(super) struct Target {
@@ -7,6 +10,8 @@ pub(super) struct Target {
     pub command: String,
     pub cases: BTreeSet<String>,
     pub path: String,
+    /// The path as Cargo prints it, relative to the crate.
+    pub runner: String,
 }
 
 fn identifier(name: &str) -> bool {
@@ -28,7 +33,16 @@ impl Target {
         {
             return None;
         }
+        let mut runner = path;
         let (suite, command, cases) = if let Some(name) = path.strip_suffix(".rs") {
+            let (name, cd) = match crate_dir(project) {
+                Crate::Root => (name, String::new()),
+                Crate::Nested(dir) => {
+                    runner = path.strip_prefix(dir)?.strip_prefix('/')?;
+                    (runner.strip_suffix(".rs")?, format!("cd {dir} && "))
+                }
+                Crate::Unclear => return None,
+            };
             let name = name.strip_prefix("tests/")?;
             if !identifier(name) || name.starts_with(|c: char| c.is_ascii_digit()) {
                 return None;
@@ -36,7 +50,7 @@ impl Target {
             rust(new)?;
             (
                 Suite::Cargo,
-                format!("cargo test --offline --test {name}"),
+                format!("{cd}cargo test --offline --test {name}"),
                 rust(old)?,
             )
         } else {
@@ -69,6 +83,7 @@ impl Target {
             command,
             cases,
             path: path.into(),
+            runner: runner.into(),
         })
     }
 }

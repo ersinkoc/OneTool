@@ -3,7 +3,7 @@ use super::{Project, Shell, progress};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::{borrow::Cow, collections::BTreeSet};
 
 // Use the same compact serializer as checkpoints. The BTreeMap determines
 // key order; executable flags remain part of the digest.
@@ -42,11 +42,18 @@ impl Suite {
     }
     /// The command for this snapshot. The suite and its label never depend on
     /// the layout, so saved plans and baselines keep matching.
-    pub(super) fn command_for(self, project: &Project) -> &'static str {
-        if self == Self::TestsDir && relative_tests(project) {
-            "python3 -B -m unittest discover -s tests -t ."
-        } else {
-            self.command()
+    pub(super) fn command_for(self, project: &Project) -> Cow<'static, str> {
+        match self {
+            Self::TestsDir if relative_tests(project) => {
+                "python3 -B -m unittest discover -s tests -t .".into()
+            }
+            Self::Cargo => match crate_dir(project) {
+                Crate::Root => self.command().into(),
+                Crate::Nested(dir) => format!("cd {dir} && {}", self.command()).into(),
+                // Exit 0 without a report is unverified, never repairable.
+                Crate::Unclear => "echo 'No single Cargo project; use /verify COMMAND' >&2".into(),
+            },
+            _ => self.command().into(),
         }
     }
     pub(crate) fn reason(self) -> &'static str {
@@ -55,6 +62,40 @@ impl Suite {
             Self::Unittest => "root test*.py: Python unittest discovery",
             Self::TestsDir => "tests/test*.py: Python unittest discovery in tests/",
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Crate<'a> {
+    /// Also when there is no manifest: Cargo's own error reports a removed one.
+    Root,
+    Nested(&'a str),
+    Unclear,
+}
+
+/// Where the Cargo suite runs: the root, or the one directory directly below it
+/// that holds every manifest. Never guess between projects. The name becomes
+/// part of a shell command, so only plain names count.
+pub(super) fn crate_dir(project: &Project) -> Crate<'_> {
+    let paths = project.tool_paths();
+    if paths.contains(&"Cargo.toml") {
+        return Crate::Root;
+    }
+    let mut dirs = paths.iter().filter_map(|p| p.strip_suffix("/Cargo.toml"));
+    let Some(first) = dirs.clone().find(|dir| !dir.contains('/')) else {
+        return match dirs.next() {
+            Some(_) => Crate::Unclear,
+            None => Crate::Root,
+        };
+    };
+    let plain = !first.starts_with(['-', '.'])
+        && first
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if plain && dirs.all(|dir| dir.split('/').next() == Some(first)) {
+        Crate::Nested(first)
+    } else {
+        Crate::Unclear
     }
 }
 
@@ -154,6 +195,9 @@ pub(crate) fn select(project: &Project) -> Vec<Suite> {
     if dir && !(root && paths.contains("tests/__init__.py")) {
         suites.push(Suite::TestsDir);
     }
+    if suites.is_empty() && matches!(crate_dir(project), Crate::Nested(_)) {
+        suites.push(Suite::Cargo);
+    }
     suites
 }
 
@@ -240,7 +284,7 @@ pub(super) async fn run(
 ) -> Result<Evidence> {
     let (command, label) = match suite {
         Some(s) => (s.command_for(project), s.reason()),
-        None => (custom, name),
+        None => (custom.into(), name),
     };
     let prior = baseline
         .iter()
@@ -248,24 +292,22 @@ pub(super) async fn run(
         .and_then(|e| e.report.as_ref());
     // Default unittest discovery only names failures. Request passing test IDs
     // on a recheck, without another invocation or expanding the capture limit.
-    let verbose;
     let command = if prior.is_some() && matches!(suite, Some(Suite::Unittest | Suite::TestsDir)) {
-        verbose = format!("{command} -v");
-        &verbose
+        format!("{command} -v").into()
     } else {
         command
     };
     let snapshot = digest(project)?;
     let result = progress::watch(
         &format!("Check | {label}"),
-        shell.check_output(command, project, seconds),
+        shell.check_output(&command, project, seconds),
     )
     .await
     .map_err(|e| {
         e.context("verification environment unavailable; check Docker and --command-seconds")
     })?;
     let (mut report, outcome) = Report::read(suite, &result);
-    report.command = Some(command.to_owned());
+    report.command = Some(command.into_owned());
     if let Some(before) = prior {
         report.confirm_passes(&result.stdout, &result.stderr, before);
     }
@@ -419,7 +461,7 @@ async fn tests_package_imports_run_from_the_right_directory() -> Result<()> {
 #[cfg(test)]
 #[test]
 fn only_certain_relative_imports_change_the_import_root() -> Result<()> {
-    let command = |files: &[(&str, &str)]| -> Result<&str> {
+    let command = |files: &[(&str, &str)]| -> Result<Cow<str>> {
         Ok(Suite::TestsDir.command_for(&python_project(files)?))
     };
     let top = "python3 -B -m unittest discover -s tests -t .";
@@ -782,5 +824,101 @@ async fn large_reports_verify_up_to_the_check_limit() -> Result<()> {
         );
     }
     assert!(tool.contains("[truncated]"));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn one_nested_crate_is_selected_only_without_another_suite() -> Result<()> {
+    use Suite::{Cargo, TestsDir, Unittest};
+    const ROOT: &str = "cargo test --offline --workspace";
+    const BACKEND: &str = "cd backend && cargo test --offline --workspace";
+    const SEVERAL: &str = "echo 'No single Cargo project; use /verify COMMAND' >&2";
+    let layouts: &[(&[&str], &[Suite], &str)] = &[
+        (&["Cargo.toml", "backend/Cargo.toml"], &[Cargo], ROOT),
+        (&["backend/Cargo.toml"], &[Cargo], BACKEND),
+        (
+            &[
+                "backend/Cargo.toml",
+                "backend/crates/a/Cargo.toml",
+                "web/package.json",
+            ],
+            &[Cargo],
+            BACKEND,
+        ),
+        // Another suite keeps deciding, but the crate still resolves.
+        (&["backend/Cargo.toml", "test_a.py"], &[Unittest], BACKEND),
+        (
+            &["backend/Cargo.toml", "tests/test_a.py"],
+            &[TestsDir],
+            BACKEND,
+        ),
+        (
+            &["backend/Cargo.toml", "pkg/__init__.py", "pkg/test_a.py"],
+            &[Unittest],
+            BACKEND,
+        ),
+        (&["a/Cargo.toml", "b/Cargo.toml"], &[], SEVERAL),
+        (
+            &["backend/Cargo.toml", "backend2/x/Cargo.toml"],
+            &[],
+            SEVERAL,
+        ),
+        (&["tests/fixtures/x/Cargo.toml"], &[], SEVERAL),
+        // Only plain directory names go into the shell command.
+        (&["back end/Cargo.toml"], &[], SEVERAL),
+        (&["$(id)/Cargo.toml"], &[], SEVERAL),
+        (&["a;b/Cargo.toml"], &[], SEVERAL),
+        (&["-x/Cargo.toml"], &[], SEVERAL),
+        // As before: a task that removed its only manifest gets the error.
+        (&["README.md"], &[], ROOT),
+    ];
+    for (paths, suites, command) in layouts {
+        let files: Vec<_> = paths.iter().map(|path| (*path, "")).collect();
+        let project = python_project(&files)?;
+        assert_eq!(select(&project), *suites, "{paths:?}");
+        assert_eq!(Cargo.command_for(&project), *command, "{paths:?}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn nested_crate_runs_and_unclear_ones_are_not_repairable() -> Result<()> {
+    const MANIFEST: &str = "[package]\nname='sample'\nversion='0.1.0'\nedition='2021'\n";
+    const PASS: &str = "#[test]\nfn value() {}\n";
+    let registry = format!("{MANIFEST}[dependencies]\nserde='1'\n");
+    let crate_ = |manifest, source| {
+        vec![
+            ("backend/Cargo.toml", manifest),
+            ("backend/src/lib.rs", source),
+        ]
+    };
+    let mut second = crate_(MANIFEST, PASS);
+    second.push(("other/Cargo.toml", MANIFEST));
+    let rows = [
+        ("pass", crate_(MANIFEST, PASS), Outcome::Passed),
+        (
+            "fail",
+            crate_(MANIFEST, "#[test]\nfn value() { panic!() }\n"),
+            Outcome::Assertion,
+        ),
+        ("registry", crate_(&registry, PASS), Outcome::Dependency),
+        ("second", second, Outcome::Skipped),
+    ];
+    let mut shell = Shell::default();
+    let result = async {
+        let mut seen = Vec::new();
+        for (name, files, expected) in &rows {
+            let project = python_project(files)?;
+            let checks = suites(&mut shell, &project, 90, &[Suite::Cargo], &[]).await?;
+            seen.push((name, checks[0].outcome, *expected));
+        }
+        Ok::<_, anyhow::Error>(seen)
+    }
+    .await;
+    for (name, outcome, expected) in crate::finish(result, shell.close().await)? {
+        assert_eq!(outcome, expected, "{name}");
+    }
     Ok(())
 }

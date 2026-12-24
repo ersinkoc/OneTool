@@ -158,7 +158,7 @@ impl Target {
                 .filter_map(|s| s.trim().strip_prefix("Running "));
             if !runs
                 .next()
-                .is_some_and(|s| s.starts_with(&format!("{} (", self.path)))
+                .is_some_and(|s| s.starts_with(&format!("{} (", self.runner)))
                 || runs.next().is_some()
                 || output
                     .stdout

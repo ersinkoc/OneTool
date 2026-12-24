@@ -242,7 +242,9 @@ pub(super) fn command(
                         bail!("notes cannot be executed")
                     };
                     selected(s, suite)?;
-                    return Ok(Some(Event::Verify(suite.command_for(&s.project).into())));
+                    return Ok(Some(Event::Verify(
+                        suite.command_for(&s.project).into_owned(),
+                    )));
                 }
                 _ => bail!(HELP),
             };

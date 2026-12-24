@@ -676,3 +676,35 @@ fn nested_suite_joins_a_resumed_plan_and_is_never_dropped() -> Result<()> {
     assert!(!plan.verified_for_publication(&project, "current"));
     Ok(())
 }
+
+#[test]
+fn nested_crate_stays_required_when_a_direct_suite_appears() -> Result<()> {
+    // Moving a root manifest keeps the suite and follows it.
+    let root: Project = serde_json::from_value(json!({"Cargo.toml":["",false]}))?;
+    let mut files = json!({"backend/Cargo.toml":["",false]});
+    let mut plan = Plan::new("Edit project", &root);
+    plan.invalidate(&serde_json::from_value(files.clone())?);
+    assert_eq!(plan.suites, [Suite::Cargo]);
+
+    let mut plan = Plan::new("Edit project", &serde_json::from_value(files.clone())?);
+    assert_eq!(plan.suites, [Suite::Cargo]);
+    files["tests/test_b.py"] = json!(["", false]);
+    let project: Project = serde_json::from_value(files)?;
+    plan.invalidate(&project);
+    assert_eq!(plan.suites, [Suite::Cargo, Suite::TestsDir]);
+    assert!(
+        Suite::Cargo
+            .command_for(&project)
+            .starts_with("cd backend && ")
+    );
+    for suite in plan.suites.clone() {
+        plan.checks.push(serde_json::from_value(json!({
+            "snapshot": "current", "check": suite.reason(), "outcome":"passed", "diagnostic":"",
+            "report": {"scope":suite, "exit_code":0, "duration_ms":1,"complete":true, "truncated":false,
+                "counts":{"passed":1,"failed":0,"skipped":0}}
+        }))?);
+    }
+    assert_eq!(plan.status("current"), "passed");
+    assert!(!plan.verified_for_publication(&project, "current"));
+    Ok(())
+}

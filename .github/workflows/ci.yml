@@ -16,6 +16,7 @@ env:
     session::budget::tests::task_budget_legacy_timeout session::budget::tests::task_budget_timeout
     session::tests::cargo_init session::tests::chain_resumes session::tests::project_restores
     session::verify::different_failures session::verify::tests_package_ session::verify::large_reports
+    session::verify::nested_crate_runs
     doctor_reports_all_checks
 jobs:
   unit:

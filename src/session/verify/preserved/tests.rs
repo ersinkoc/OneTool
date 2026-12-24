@@ -280,3 +280,29 @@ async fn nested_package_tests_replay_unless_the_name_is_ambiguous() -> Result<()
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn nested_crate_test_is_replayed_from_its_own_directory() -> Result<()> {
+    const MANIFEST: &str = "[package]\nname='sample'\nversion='0.1.0'\nedition='2021'\n";
+    let files = |value: &str, test: &str| {
+        project(&[
+            ("backend/Cargo.toml", MANIFEST),
+            (
+                "backend/src/lib.rs",
+                &format!("pub fn value() -> u8 {{ {value} }}"),
+            ),
+            ("backend/tests/value.rs", test),
+        ])
+    };
+    let weak = RS.replace("assert_eq!(sample::value(), 2)", "sample::value()");
+    let old = files("1", RS)?;
+    let mut shell = Shell::default();
+    let mut seen = Vec::new();
+    for value in ["2", "1"] {
+        let new = files(value, &weak)?;
+        seen.push(replay(&mut shell, &old, &new, 90).await.summary());
+    }
+    shell.close().await?;
+    assert_eq!(seen, ["passed", "failed"]);
+    Ok(())
+}
