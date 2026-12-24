@@ -91,10 +91,7 @@ fn unittest(stderr: &str) -> Option<Vec<String>> {
             // The description is free text, so it never replaces the ID.
             names.push(if test_id(previous) {
                 format!("{previous}\n{name}")
-            } else if previous.ends_with(')') && !previous.contains(" ... ") {
-                // An unusual ID, such as a generated name with spaces.
-                return None;
-            } else if test_id(name) || subtest(name) {
+            } else if finished(previous) && (test_id(name) || subtest(name)) {
                 name.trim_start().to_owned()
             } else {
                 return None;
@@ -103,6 +100,22 @@ fn unittest(stderr: &str) -> Option<Vec<String>> {
         previous = line;
     }
     Some(names)
+}
+
+/// The start of the output or the end of an earlier row. Any other line may be
+/// the ID of the next row, whose own line is then only a description.
+fn finished(line: &str) -> bool {
+    let status = line.split_once(" ... ").map_or(line, |(_, status)| status);
+    matches!(
+        status,
+        "" | "ok" | "FAIL" | "ERROR" | "expected failure" | "unexpected success"
+    ) || status.len() < line.len()
+        && status.strip_prefix("skipped ").is_some_and(|reason| {
+            reason.len() > 1
+                && ["'", "\""]
+                    .iter()
+                    .any(|quote| reason.starts_with(quote) && reason.ends_with(quote))
+        })
 }
 
 /// `test_a (module.Class.test_a)` or `setUpClass (module.Class)`, nothing else.
@@ -194,6 +207,29 @@ mod tests {
         let plain = read("test_b (t.A.test_b) ... skipped 'x'\n").unwrap();
         let posing = read("test_c (t.A.test_c)\ntest_b (t.A.test_b) ... skipped 'x'\n").unwrap();
         assert!(!known(&posing, &plain));
+        // A single-line ID counts only below a finished row. An ID line with an
+        // unusual end, here followed by a description, must not lend its place.
+        for above in [
+            "  test_c (t.A.test_c) [msg]",
+            "  test_c (t.A.test_c) [msg] (i=0)",
+            "  test_c (t.A.test_c) [x\ny ... ok]",
+            "  test_c (t.A.test_c) [x\ny ... skipped 'z']",
+            "odd\n (t.A.odd)",
+            "anything else",
+        ] {
+            let rows = format!("{above}\ntest_b (t.A.test_b) ... skipped 'x'\n");
+            assert!(read(&rows).is_none(), "{above}");
+        }
+        for above in [
+            "",
+            "test_a (t.A.test_a) ... ok\n",
+            "test_a (t.A.test_a) ... noise\nok\n",
+            "test_a (t.A.test_a) ... \n",
+            "test_a (t.A.test_a)\nDoc. ... FAIL\n",
+        ] {
+            let rows = format!("{above}test_b (t.A.test_b) ... skipped 'x'\n");
+            assert_eq!(read(&rows).as_ref(), Some(&plain), "{above}");
+        }
         // Rows without a recognizable ID stay unknown.
         for row in [
             "Calls the API (slow) ... skipped 'x'\n",
