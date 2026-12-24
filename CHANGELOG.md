@@ -4,6 +4,14 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.5.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.5.0) - 2026-12-24
+
+**More Python projects are verified.** OneTool now finds `unittest` tests inside packages such as `tests/unit/` and `app/tests/`, and no longer fails correct tests that use relative imports.
+
+**Upgrading from v0.4.0:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. With `--publish verified`, Python changes that v0.4.0 held as unavailable can now sync once their tests pass, including in unattended runs. Use `--publish ask` to keep approving them. Checkpoints, default modes and machine output formats are unchanged. Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
+### Changes
+
 - Verify Python projects whose tests sit only in packages, such as `tests/unit/` or `app/tests/`. OneTool now [finds these tests](docs/cli.md#planning-and-verification) instead of reporting verification as unavailable, so a failing test can start repair rounds and `--publish verified` can sync a passing change. Projects that already had a suite keep it, but edited tests in packages are now [replayed in their original form](docs/workspace.md#preserved-test-copies) instead of always counting as unavailable.
 - Fix [Python checks](docs/cli.md#planning-and-verification) for a `tests/` package whose tests use relative imports such as `from .helper import value`. Correct projects failed verification with an import error, which could also start repair rounds. Other layouts run the same command as before.
 - The [live/v1 benchmark helper](docs/outcomes.md#offline-planning-and-analysis) can build attempt records from a saved run folder with `--collect`. Reports add first-attempt success, repair outcomes, and calls and tokens per verified success. No model calls.
