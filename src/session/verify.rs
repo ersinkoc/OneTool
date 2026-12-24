@@ -330,6 +330,13 @@ impl Evidence {
         }
     }
 
+    /// The engine's own command of a required suite.
+    pub(super) fn suite_command(&self) -> Option<&str> {
+        let report = self.report.as_ref()?;
+        report.scope()?;
+        report.command.as_deref()
+    }
+
     pub(super) fn only_skips(&self) -> bool {
         self.outcome == Outcome::Skipped && self.report.as_ref().is_some_and(Report::only_skips)
     }

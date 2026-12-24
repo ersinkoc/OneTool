@@ -6,6 +6,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 - Verify Python projects that keep their code in [`src/`](docs/cli.md#planning-and-verification). Checks now add `src/` to the import path when a test imports a module found only there; these projects used to read as `blocked: dependency`. Failing tests can now start repair rounds, and with `--publish verified` a pass can sync.
 - Verify suites that contain long-standing [skipped tests](docs/cli.md#planning-and-verification). One `#[ignore]`, ignored doc example or `@unittest.skip` used to leave a project unverified forever. Tests already skipped in the last published project no longer block a pass; new skips still do, even when an earlier task added them and its edits are held. This adds check runs only when a suite has skipped tests, and with `--publish verified` such changes can now sync.
+- Tell the model which test command failed when it is asked for a [repair](docs/cli.md#planning-and-verification), so it can rerun the same check. The command matters for projects with their code in `src/` or a Rust project in a subdirectory.
 
 ## [0.6.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.6.0) - 2026-12-24
 
