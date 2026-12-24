@@ -12,7 +12,7 @@ pub(super) fn collect(scope: Suite, counts: &Counts, stdout: &str, stderr: &str)
     }
     let names = match scope {
         Suite::Cargo => cargo(stdout, stderr)?,
-        Suite::Unittest | Suite::TestsDir => unittest(stderr),
+        Suite::Unittest | Suite::TestsDir => unittest(stderr)?,
     };
     if u64::try_from(names.len()) != Ok(counts.skipped) {
         return None;
@@ -76,7 +76,7 @@ fn documented(name: &str) -> String {
     name.to_owned()
 }
 
-fn unittest(stderr: &str) -> Vec<String> {
+fn unittest(stderr: &str) -> Option<Vec<String>> {
     let mut names = Vec::new();
     let mut previous = "";
     for line in stderr.lines() {
@@ -88,15 +88,42 @@ fn unittest(stderr: &str) -> Vec<String> {
             && (status.starts_with("skipped ") || status == "expected failure")
         {
             // A docstring puts the test's ID on the line above its first line.
-            names.push(if name.ends_with(')') {
+            // The description is free text, so it never replaces the ID.
+            names.push(if test_id(previous) {
+                format!("{previous}\n{name}")
+            } else if previous.ends_with(')') && !previous.contains(" ... ") {
+                // An unusual ID, such as a generated name with spaces.
+                return None;
+            } else if test_id(name) || subtest(name) {
                 name.trim_start().to_owned()
             } else {
-                format!("{previous}\n{name}")
+                return None;
             });
         }
         previous = line;
     }
-    names
+    Some(names)
+}
+
+/// `test_a (module.Class.test_a)` or `setUpClass (module.Class)`, nothing else.
+fn test_id(line: &str) -> bool {
+    line.strip_suffix(')')
+        .and_then(|line| line.split_once(" ("))
+        .is_some_and(|(name, path)| {
+            let word = |s: &str, extra: &[char]| {
+                !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || extra.contains(&c))
+            };
+            word(name, &['_'])
+                && word(path, &['_', '.', '<', '>'])
+                && (path.contains('.') || name == "setUpModule")
+        })
+}
+
+/// An indented test ID followed by the parameters of one subtest.
+fn subtest(line: &str) -> bool {
+    line.strip_prefix("  ")
+        .and_then(|line| line.split_once(") "))
+        .is_some_and(|(id, _)| test_id(&format!("{id})")))
 }
 
 #[cfg(test)]
@@ -153,5 +180,28 @@ mod tests {
         let twice = read(&format!("{rows}setUpClass (t.C) ... skipped 'x'\n"), 5).unwrap();
         assert!(!known(&twice, &before) && known(&before, &twice));
         assert!(read(rows, 5).is_none() && read(rows, 257).is_none());
+    }
+
+    #[test]
+    fn a_docstring_never_stands_in_for_the_test_id() {
+        let end = "\n----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nOK\n";
+        let read = |rows: &str| collect(Suite::Unittest, &counts(1), "", &format!("{rows}{end}"));
+        let before = read("test_b (t.A.test_b)\nCalls the API (slow) ... skipped 'x'\n").unwrap();
+        // Another test with the same description is a new skip.
+        let other = read("test_c (t.A.test_c)\nCalls the API (slow) ... skipped 'x'\n").unwrap();
+        assert!(!known(&other, &before));
+        // So is one whose description imitates the ID of an old skip.
+        let plain = read("test_b (t.A.test_b) ... skipped 'x'\n").unwrap();
+        let posing = read("test_c (t.A.test_c)\ntest_b (t.A.test_b) ... skipped 'x'\n").unwrap();
+        assert!(!known(&posing, &plain));
+        // Rows without a recognizable ID stay unknown.
+        for row in [
+            "Calls the API (slow) ... skipped 'x'\n",
+            "  Calls (slow) (i=0) ... skipped 'x'\n",
+            "test_a (t.A.test_a) ... ok\nnoise) ... skipped 'x'\n",
+            "odd name (t.A.odd name)\ntest_b (t.A.test_b) ... skipped 'x'\n",
+        ] {
+            assert!(read(row).is_none(), "{row}");
+        }
     }
 }
