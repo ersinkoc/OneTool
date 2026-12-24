@@ -34,6 +34,16 @@ async fn pinned_tools_and_staged_sources_work_in_fresh_offline_checks() -> Resul
     )?;
     let (source, _) = sync::Workspace::preview(&project, &account)?;
     let mut shell = Shell::default();
+    // New sessions are told these names, so the model does not have to guess.
+    for source in [
+        include_str!("../../session.rs"),
+        include_str!("../../session/startup.rs"),
+    ] {
+        assert!(source.contains("run python3; python and pytest are not installed"));
+    }
+    let names = "! command -v python && ! command -v pytest && ! python3 -c 'import pytest'";
+    let names = shell.check_output(names, &Project::default(), 30).await?;
+    assert!(names.status.success(), "{}", names.stdout);
     let versions = shell.check_output("set -e\nrustc -V; cargo -V; gcc -dumpfullversion; python3 -V; test \"$CARGO_NET_OFFLINE\" = true; test $(id -u) != 0", &Project::default(), 30).await?;
     assert!(versions.status.success());
     let mut lines = versions.stdout.lines();
