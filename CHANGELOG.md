@@ -4,6 +4,14 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.7.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.0) - 2026-12-24
+
+**Skipped tests no longer block verification forever.** Tests that were already skipped are accepted, new skips still block, and Python projects with their code in `src/` are now checked.
+
+**Upgrading from v0.6.0:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. With `--publish verified`, changes that v0.6.0 held can now sync once tests pass, including in unattended runs. Use `--publish ask` to keep approving them. JSON can now report `passed` with skipped tests. Default modes and checkpoint versions are unchanged; two optional checkpoint fields are new. Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
+### Changes
+
 - Verify Python projects that keep their code in [`src/`](docs/cli.md#planning-and-verification). Checks now add `src/` to the import path when a test imports a module found only there; these projects used to read as `blocked: dependency`. Failing tests can now start repair rounds, and with `--publish verified` a pass can sync.
 - Verify suites that contain long-standing [skipped tests](docs/cli.md#planning-and-verification). One `#[ignore]`, ignored doc example or `@unittest.skip` used to leave a project unverified forever. Tests already skipped in the last published project no longer block a pass; new skips still do, even when an earlier task added them and its edits are held. This adds check runs only when a suite has skipped tests, and with `--publish verified` such changes can now sync.
 - Tell the model which test command failed when it is asked for a [repair](docs/cli.md#planning-and-verification), so it can rerun the same check. The command matters for projects with their code in `src/` or a Rust project in a subdirectory.
