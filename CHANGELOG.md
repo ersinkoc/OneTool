@@ -4,6 +4,14 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.6.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.6.0) - 2026-12-24
+
+**Larger projects are verified.** A few hundred tests or many compiler warnings no longer leave a passing suite unverified, and a Rust project in a subdirectory such as `backend/` is now checked.
+
+**Upgrading from v0.5.0:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. With `--publish verified`, changes that v0.5.0 held can now sync once tests pass, including in unattended runs. Use `--publish ask` to keep approving them. If a newly checked Rust build exceeds `--command-seconds`, the task stops; resume with a higher value, up to 600. Checkpoints, default modes and machine output formats are unchanged. Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
+### Changes
+
 - Verify a Rust project in a subdirectory, such as `backend/Cargo.toml`, when the project has [no other suite](docs/cli.md#planning-and-verification). It used to read as unavailable. Failing tests can now start repair rounds, and with `--publish verified` a pass syncs all pending edits, including those outside the Rust directory.
 - Verify projects with long test output. A [check](docs/cli.md#planning-and-verification) now reads up to 1 MiB per stream instead of 8 KiB, so a few hundred tests or many compiler warnings no longer leave a passing suite unverified. The same applies to replays of edited tests. With `--publish verified`, such changes can now sync instead of being held. Tool results sent to the model keep the 8 KiB limit.
 
