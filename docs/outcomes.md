@@ -256,7 +256,7 @@ One authorized round: three attempts with `gpt-6.3-astra`, effort `medium` as pa
 
 These are the first repair rounds seen live. There were no unrelated edits, retries or false passes, and the exported sandbox equalled the host.
 
-- **`split` and `pages`:** the model gave the predicted wrong answer, took the missing rule from the failed check and corrected it in one round of three tool calls. The saved sessions show that it neither opened nor ran the tests before or after, and no tool output held an expected value.
+- **`split` and `pages`:** the model gave the predicted wrong answer, took the missing rule from the failed check and corrected it in one round of three tool calls. The saved sessions show that it neither opened nor ran the tests before or after, as the prompt asks, and no tool output held an expected value.
 - **`suites`:** no repair was needed. The model ran only `python3 -m unittest` in the root and reported "both existing tests"; no tool output mentioned `tests/`. Its fix checked the comma groups and was right anyway. The gap in the checks is real, but this attempt did not fall into the wrong answer.
 
 **Limits:** one attempt per task and one model, so there is no rate here, and the repairs were provoked by the fixtures. No failed or stopped repair was seen. As in the earlier pilot, a local script started the attempts and called the collector's per-attempt reader, which read every field without a flag; `--collect` and `--report` need all 18 folders and were not run. The raw run folder is kept locally.
