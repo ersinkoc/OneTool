@@ -1,6 +1,6 @@
 # OneTool · Core development
 
-**Current state, 2026-12-25.** [v0.7.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.1) is the latest release. Earlier release records and the v0.1.0 pre-release board are under [Releases](#releases). [Roadmap](../roadmap.md) · [Reliability and evaluation](#reliability-and-evaluation) · [Later decisions](#later-decisions)
+**Current state, 2026-12-25.** [v0.7.2](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.2) is the latest release. Earlier release records and the v0.1.0 pre-release board are under [Releases](#releases). [Roadmap](../roadmap.md) · [Reliability and evaluation](#reliability-and-evaluation) · [Later decisions](#later-decisions)
 
 **Pull one card at a time.** Take the first ready P0; skip external blockers, never their checks. Move its row to In progress, then record the checks, revision or working tree, result and limits before moving to Done. Source completion is not release sign-off. Apply the [definition of done](../roadmap.md#definition-of-done) to every change. Cards do not authorize remote runs, paid inference, tags, commits or publication.
 
@@ -278,6 +278,8 @@ Windows 11, Rust 1.100.1, Docker 29.10.1, scripted: `cargo test --locked --bin o
 - [ ] Re-evaluate only after v0.1.0 and a baseline of measured task outcomes.
 
 ## Releases
+
+**Released 2026-12-25:** [v0.7.2](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.2) was published from `c8c2d41` (signed tag `v0.7.2`). New sessions and `onetool run` carry the sandbox facts in the instructions, and Bash in the sandbox runs `python3` for `python`. Local Windows x64 qualification passed: 347+1+2 tests (the 347 as six parallel shards), `cargo deny`, checkpoint round trips against v0.7.1, v0.7.0, v0.6.0, v0.5.0, v0.4.0, v0.3.0, v0.2.0, v0.1.0 and v0.0.11, automation checks, the installer test and the website check. Candidate CI passed on Windows x64, Linux x64 and ARM64, and macOS Intel and Apple Silicon. Release run [51774612542](https://github.com/ersinkoc/OneTool/actions/runs/51774612542) built, installer-tested and attested the five binaries. The public files, `SHA256SUMS`, tag-pinned scripts and attestations were checked after publication. Not run before the release: the native self-hosted matrix, the capacity budget check and live model runs of this version; [one live attempt](outcomes.md#full-run-2026-12-25) used a local build of `41bc40d`.
 
 **Released 2026-12-25:** [v0.7.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.1) was published from `68eff7c` (signed tag `v0.7.1`). New sessions tell the model that Python runs as `python3`; nothing else changed in behavior. Local Windows x64 qualification passed: 346+1+2 tests (the 346 as six parallel shards), `cargo deny`, checkpoint round trips against v0.7.0, v0.6.0, v0.5.0, v0.4.0, v0.3.0, v0.2.0, v0.1.0 and v0.0.11, automation checks, the installer test and the website check. Candidate CI passed on Windows x64, Linux x64 and ARM64, and macOS Intel and Apple Silicon. Release run [51698433597](https://github.com/ersinkoc/OneTool/actions/runs/51698433597) built, installer-tested and attested the five binaries. The public files, `SHA256SUMS`, tag-pinned scripts and attestations were checked after publication. Not run before the release: the native self-hosted matrix, the capacity budget check and live model runs of this version.
 
