@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install a versioned Linux or macOS release on the current user PATH without sudo.
 set -eu
-version=0.7.3
+version=0.7.4
 base="https://github.com/ersinkoc/OneTool/releases/download/v$version"
 
 die() { printf 'OneTool: %s\n' "$*" >&2; exit 1; }
@@ -68,7 +68,7 @@ if [ "$#" -ne 2 ]; then
     gh attestation verify "$file" --repo ersinkoc/OneTool \
         --signer-workflow ersinkoc/OneTool/.github/workflows/release.yml \
         --source-ref "refs/tags/v$version" --deny-self-hosted-runners ||
-        die "Release attestation verification failed; existing installation unchanged. If v$version predates attestations, use its tag-pinned installer from the README."
+        die "Release attestation verification failed; existing installation unchanged. If v$version predates attestations, use the installer from that release."
 fi
 chmod 755 "$file"
 result=$("$file" --version) || die 'Binary failed to start. Check the platform requirements in the README.'

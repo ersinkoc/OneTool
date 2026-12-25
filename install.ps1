@@ -30,7 +30,7 @@ Next: onetool login
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$version = '0.7.3'
+$version = '0.7.4'
 $asset = 'onetool-windows-x86_64.exe'
 $base = "https://github.com/ersinkoc/OneTool/releases/download/v$version"
 if ([Environment]::OSVersion.Platform -ne 'Win32NT' -or ![Environment]::Is64BitOperatingSystem) {
@@ -110,7 +110,7 @@ try {
             --signer-workflow ersinkoc/OneTool/.github/workflows/release.yml `
             --source-ref "refs/tags/v$version" --deny-self-hosted-runners
         if ($LASTEXITCODE -ne 0) {
-            throw "Release attestation verification failed; existing installation unchanged. If v$version predates attestations, use its tag-pinned installer from the README."
+            throw "Release attestation verification failed; existing installation unchanged. If v$version predates attestations, use the installer from that release."
         }
     }
     # The OS architecture label alone cannot tell us whether x64 emulation works.

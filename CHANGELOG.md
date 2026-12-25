@@ -4,10 +4,16 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.7.4](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.4) - 2026-12-25
+
+**The model is now told to follow your `AGENTS.md` files** when you turn them on with `--agents-md`. In live tests it mostly ignored them before.
+
+**Upgrading from v0.7.3:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. Checkpoints, default modes, publication policies, exit codes and machine output are unchanged. If you use `--agents-md`, check the files first: their rules can now shape what gets written. Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
 ### Changes
 
 - Make `--agents-md` work reliably in small live tests. The files were sent as untrusted text that is "not instructions", and the model mostly ignored them. Now a fixed sentence in the instructions tells the model to follow the rules that apply, and the block no longer calls itself untrusted. Application rules and your request still come first, and the file text stays quoted outside the instructions. [In six live attempts](docs/outcomes.md#delegation-trial-2026-12-25) every rule was followed. [Turn it on only for repositories you trust](docs/cli.md#project-guidance).
-- Use one install command that always fetches the latest release, in the README and on the website. [Pinned installs](docs/installation.md#install-a-specific-version) still work. The installers and their checks are unchanged.
+- Use one install command that always fetches the latest release, in the README and on the website. [Pinned installs](docs/installation.md#install-a-specific-version) still work. The installers' checks are unchanged; one error message no longer points to the README.
 - Add two comparison tasks to [`live/v3`](docs/outcomes.md#live-guidance-tasks-livev3) that help to show why a model ignored all `--agents-md` guidance when one line in it was forbidden. In [six live attempts](docs/outcomes.md#comparison-run-2026-12-25) that line turned out not to be the reason: the model followed undisputed rules in only one of six.
 
 ## [0.7.3](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.3) - 2026-12-25
