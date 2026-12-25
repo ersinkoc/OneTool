@@ -218,7 +218,9 @@ async fn run_task(
             usage.record(&response.usage);
             match agent.accept(response.items)? {
                 agent::Step::Answer(text) => return Ok(text),
-                agent::Step::File { .. } => bail!("disposable run only supports Bash"),
+                agent::Step::File { .. } | agent::Step::Invalid { .. } => {
+                    bail!("disposable run only supports Bash")
+                }
                 agent::Step::Bash { id, command } => {
                     let mut result = shell.run(&command).await?;
                     task.record(result.success);

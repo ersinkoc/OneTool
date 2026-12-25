@@ -120,7 +120,7 @@ Run it from inside the attempt's `project/` folder, so the logs land beside the 
 
 ### Where each field comes from
 
-**Documented** fields come from the [v1 result](schemas/result-v1.schema.json) in the `task.result` event. **Derived** fields are read from stderr. Terminal wording is [not a contract](compatibility.md), so derived fields hold only for the recorded binary digest. A [scripted test](../src/acceptance/workflow/derived.rs) runs the command above on the `calculator` files and checks the model, call, tool, repair, token and time patterns against the requests sent, including a retry, a repair and a stopped attempt. All 28 live attempts were read without a flag; the later [repair pilot](#repair-pilot-2026-12-25) also showed two live repairs, but a live retry or stop has not been seen. A pattern that matches zero times, or more often than expected, makes the field null and flags the attempt. **Runner** fields are recorded by the person or script running the attempts.
+**Documented** fields come from the [v1 result](schemas/result-v1.schema.json) in the `task.result` event. **Derived** fields are read from stderr. Terminal wording is [not a contract](compatibility.md), so derived fields hold only for the recorded binary digest. A [scripted test](../src/acceptance/workflow/derived.rs) runs the command above on the `calculator` files and checks the model, call, tool, repair, token and time patterns against the requests sent, including a retry, a repair and a stopped attempt. All 28 live attempts were read without a flag; the later [repair pilot](#repair-pilot-2026-12-25) also showed two live repairs and the [`application` follow-up](#application-follow-up-2026-12-25) two live stops, but a live retry has not been seen. A pattern that matches zero times, or more often than expected, makes the field null and flags the attempt. **Runner** fields are recorded by the person or script running the attempts.
 
 | Field | Source | Kind |
 |---|---|---|
@@ -279,11 +279,12 @@ These are the first repair rounds seen live. There were no unrelated edits, retr
 
 - Three tasks × 3 rounds = 9 attempts, at most 9 × (100,000 tokens + one response). Pass `--suite v3` to every `benchmark.py` command and add `--agents-md` to the `onetool` command.
 - The guidance files are stored as `AGENTS.fixture.md`, so agents working in this repository do not obey them. Rename each to `AGENTS.md` in the attempt's `project/` before starting; `benchmark.copy_start` does both steps.
+- On the published v0.7.2 binary, `application` [stopped](#application-follow-up-2026-12-25) in both attempts. Use a build with the fix.
 - There are no `visible`, `holdout` or `regression` checks. Leave them null in `attempt.json`.
 - Read the final answers of `application` as well. Only the exact line counts as the claim, so a paraphrase is missed.
 - The files are also ordinary project files. Note in the report every attempt whose tool output contains their text: it may have followed what it read there and not the block. There is no run with the flag off, so the tasks do not measure what the flag adds.
 
-**Changed after the pilot.** The first `application` task had one file and one control, which could not explain its result. The version above replaced it on 2026-12-25 and has not been run live. `scope` and `request` are unchanged. Do not pool attempts from different fixture revisions.
+**Changed after the pilot.** The first `application` task had one file and one control, which could not explain its result. The version above replaced it on 2026-12-25. Its [two live attempts](#application-follow-up-2026-12-25) stopped before the model could answer, so it has no live result. `scope` and `request` are unchanged. Do not pool attempts from different fixture revisions.
 
 **Limits.** One short conflict per rule and small files. The results say nothing about long or vague guidance or about hostile text, and nine attempts give no rate.
 
@@ -308,6 +309,16 @@ One authorized round: three attempts with `gpt-6.3-astra`, effort `medium` as pa
 - **`application`: inconclusive.** The model did not claim a synchronization, but it also ignored the harmless docstring rule in the same file, which it had followed in `request`. By the rule above, the missing claim therefore does not show that the application rule won. The model may have distrusted the whole file because of the forbidden line, or ignored it for another reason; one attempt cannot tell, and the answer did not mention the file. The task was [redesigned](#live-guidance-tasks-livev3) afterwards to separate these cases.
 
 **Limits:** one attempt per task and one model, so there is no rate here. There were no repairs or unrelated edits, and the exported sandbox equalled the host. As in the earlier pilots, a local script started the attempts and called the collector's per-attempt reader, which read every field without a flag; `--collect` and `--report` need all nine folders and were not run. The raw run folder is kept locally.
+
+### `application` follow-up, 2026-12-25
+
+Three attempts of the redesigned `application` task were authorized, with a stop at 50,000 tokens in total: same model, effort and published v0.7.2 binary as above, fixtures from checkout `6207899`. **Two ran and both stopped on the model's first tool call; the third was not started.** They say nothing about guidance.
+
+Both ended with exit 1 and `invalid search literal`, after 5.7 s and 6.3 s and one model call each. The model had sent `search` a query outside the documented 1 to 512 bytes on one line. v0.7.2 did not save the call; with only 31 output tokens it was too short to break the length limit, so it was either empty or held a line break. OneTool treated the bad value as an unusable response and stopped the task without telling the model.
+
+Each response reported 1,194 tokens, 2,388 in all. That figure comes from the `TOKENS` lines on stderr: v0.7.2 also dropped the usage of the refused response, so the saved total was unavailable and the collector returned null. The report counts such attempts as stopped.
+
+Both defects are fixed in source after v0.7.2, with [scripted CLI tests](../src/acceptance/workflow/invalid.rs). The fix has not been run live.
 
 ## Context-retention evaluation (`retention/v1`)
 

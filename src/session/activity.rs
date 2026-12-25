@@ -158,11 +158,19 @@ fn file_details(action: &FileCall) -> String {
     )
 }
 
+// Refused arguments fit no tool's own preview, so show the start of the text.
+fn refused(name: &str, arguments: &str) -> String {
+    format!("{name} (refused) {}", snippet(arguments, 120))
+}
+
 pub(super) fn input(step: &Step) -> Option<String> {
     match step {
         Step::Answer(_) => None,
         Step::Bash { command, .. } => Some(bash_details(command)),
         Step::File { action, .. } => Some(file_details(action)),
+        Step::Invalid {
+            name, arguments, ..
+        } => Some(refused(name, arguments)),
     }
 }
 
@@ -225,7 +233,13 @@ fn saved_input(call: &Value, details: bool) -> Option<String> {
         return Some(show(args["command"].as_str()?));
     }
     let show = if details { file_details } else { file_input };
-    Some(show(&FileCall::parse(name, raw).ok()?))
+    match FileCall::parse(name, raw) {
+        Ok(call) => Some(show(&call)),
+        Err(_) if matches!(name, "read_file" | "search" | "apply_patch") => {
+            Some(refused(name, raw))
+        }
+        Err(_) => None,
+    }
 }
 
 type Groups = VecDeque<Vec<Value>>;

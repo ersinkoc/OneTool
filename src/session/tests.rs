@@ -34,41 +34,11 @@ fn strict_tool_calls_and_legacy_checkpoint() -> Result<()> {
         vec![unfinished],
         vec![valid.clone(), bash("another", "true").items.remove(0)],
         vec![call("unknown", "{}")],
-        vec![call("search", r#"{"query":"a","query":"b"}"#)],
         vec![call("search", r#"["hello"]"#)],
-        vec![call("search", r#"{"query":"x","extra":true}"#)],
-        vec![call(
-            "search",
-            &json!({"query":"a".repeat(513)}).to_string(),
-        )],
-        vec![call("read_file", r#"{"path":"a","start_line":1}"#)],
-        vec![call(
-            "read_file",
-            r#"{"path":"a","start_line":1,"end_line":201}"#,
-        )],
-        vec![call(
-            "apply_patch",
-            r#"{"path":"src/lib.rs","old_text":"","new_text":"x"}"#,
-        )],
-        vec![call(
-            "apply_patch",
-            r#"{"path":"src/lib.rs","old_text":"x","new_text":"y","all":true}"#,
-        )],
+        vec![call("search", r#"{"query":"#)],
+        vec![call("search", r#"{"query":""}"#), valid.clone()],
     ] {
         assert!(session.agent.accept(items).is_err());
-    }
-    for path in [
-        "../escape",
-        "src/./file",
-        "/etc/passwd",
-        "C:/file",
-        "src\\file",
-        ".env",
-        "key.pem",
-        "node_modules/a",
-    ] {
-        let raw = json!({"path":path,"start_line":1,"end_line":2}).to_string();
-        assert!(session.agent.accept(vec![call("read_file", &raw)]).is_err());
     }
     assert!(session.agent.turns.is_empty());
     session.agent.accept(vec![valid.clone()])?;
@@ -88,6 +58,100 @@ fn strict_tool_calls_and_legacy_checkpoint() -> Result<()> {
     assert!(!saved.agent.coding_tools());
     assert!(saved.agent.accept(vec![valid]).is_err());
     saved.agent.accept(bash("id", "pwd").items)?;
+    Ok(())
+}
+
+/// Bad values in a known call are feedback for the model, never an action. The
+/// saved exchange must stay readable by everything that later walks the history.
+#[tokio::test]
+async fn refused_calls_are_saved_and_stay_readable() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    let mut session = Session::new("demo".into(), None, ["task".into()].into())?;
+    let mut calls: Vec<(&str, String)> = [
+        ("search", r#"{"query":"a","query":"b"}"#),
+        ("search", r#"{"query":"x","extra":true}"#),
+        ("search", r#"{"query":""}"#),
+        ("search", r#"{"query":"a\nb"}"#),
+        ("read_file", r#"{"path":"a","start_line":1}"#),
+        ("read_file", r#"{"path":"a","start_line":1,"end_line":201}"#),
+        (
+            "apply_patch",
+            r#"{"path":"src/lib.rs","old_text":"","new_text":"x"}"#,
+        ),
+        (
+            "apply_patch",
+            r#"{"path":"src/lib.rs","old_text":"x","new_text":"y","all":true}"#,
+        ),
+        ("bash", r#"{"command":" "}"#),
+        ("bash", r#"{"command":"true","extra":1}"#),
+    ]
+    .map(|(name, raw)| (name, raw.to_owned()))
+    .into();
+    calls.push(("search", json!({"query":"a".repeat(513)}).to_string()));
+    for path in [
+        "../escape",
+        "src/./file",
+        "/etc/passwd",
+        "C:/file",
+        "src\\file",
+        ".env",
+        "key.pem",
+        "node_modules/a",
+    ] {
+        let raw = json!({"path":path,"start_line":1,"end_line":2}).to_string();
+        calls.push(("read_file", raw));
+    }
+    for (n, (name, raw)) in calls.iter().enumerate() {
+        let id = format!("call-{n}");
+        let item = json!({"type":"function_call","namespace":"shell","name":name,"call_id":id,"arguments":raw});
+        let step = session.agent.accept(vec![item.clone()])?;
+        let crate::agent::Step::Invalid {
+            id: found, reason, ..
+        } = step
+        else {
+            anyhow::bail!("not refused: {raw}")
+        };
+        assert_eq!(found, id);
+        // The id is spent, also after a reload.
+        assert!(session.agent.accept(vec![item]).is_err());
+        let output = format!("Nothing ran: {reason}.");
+        session.agent.result(id.clone(), output.clone());
+        session.save(dir)?;
+        session = Session::load(dir)?;
+        let request = session
+            .request(dir, 96 * 1024, async |_: &Value| unreachable!())
+            .await?;
+        let input = request["input"].as_array().unwrap();
+        let [.., call, result] = &input[..] else {
+            anyhow::bail!("missing pair")
+        };
+        assert_eq!(
+            (&call["call_id"], &call["arguments"]),
+            (&json!(id), &json!(raw))
+        );
+        assert_eq!(result["output"], output);
+    }
+    let mut shown = Vec::new();
+    super::activity::history(dir, Some(&session), "", &mut shown)?;
+    super::activity::history(dir, Some(&session), "1", &mut shown)?;
+    let shown = String::from_utf8(shown)?;
+    assert!(shown.contains("read_file (refused)"), "{shown}");
+    assert!(!shown.contains("(input unavailable)"), "{shown}");
+
+    session.agent.turns.push_back(vec![
+        json!({"role":"assistant","content":"x".repeat(80000)}),
+    ]);
+    let mut summaries = 0;
+    session
+        .request(dir, 64 * 1024, async |_: &Value| {
+            summaries += 1;
+            Ok(answer("short summary"))
+        })
+        .await?;
+    assert_eq!(summaries, 1);
+    session.save(dir)?;
+    Session::load(dir)?;
     Ok(())
 }
 

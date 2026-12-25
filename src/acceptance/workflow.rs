@@ -720,6 +720,7 @@ mod config;
 mod derived;
 mod diagnostics;
 mod exits;
+mod invalid;
 mod manual_compact;
 mod memory;
 mod milestones;

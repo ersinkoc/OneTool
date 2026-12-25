@@ -1,5 +1,7 @@
 # Upgrading OneTool
 
+**After v0.7.2 (unreleased)**, checkpoint versions, default modes, publication policies, exit codes and machine output are unchanged. A coding task no longer stops when the model sends a known tool a value OneTool refuses: the refusal is saved as a failed tool call and the task goes on, so a run that used to exit 1 can now finish and, depending on `--publish`, sync. Bash-only sessions and `onetool run` still stop. v0.7.2 should read such a checkpoint like any other, but that is not tested; restore a pre-upgrade copy to roll back.
+
 **From v0.7.1 to v0.7.2**, checkpoint versions, default modes, publication policies, exit codes and machine output are unchanged. Two things differ. Back up sessions as described below; to roll back, restore a fresh pre-upgrade copy, as for any downgrade.
 
 **Sandbox facts in v0.7.2:** new sessions carry them in the saved instructions instead of the tool description. Saved sessions keep both texts as they are, and the checkpoint format is unchanged.

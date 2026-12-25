@@ -20,8 +20,8 @@ impl<'a> Pause<'a> {
         }
     }
 
-    // A task timeout can land after a complete model response but before the
-    // corresponding command finishes. Keep its cost, never its partial work.
+    // A task can stop after a complete model response but before its work is
+    // saved. Keep its cost, never its partial work.
     pub fn record_spend(&mut self, session: &Session) {
         self.spend = Some((session.usage.clone(), session.task_usage.clone()));
     }

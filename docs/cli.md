@@ -327,6 +327,8 @@ result: {"changed_paths":[{"change":"modified","path":"src/lib.rs"}],"duration_m
 
 `changed_paths` is the net change to the saved project, at most 32 paths or 2 KiB of names. It is empty for disposable checks and excludes filtered files and build output. OneTool ignores the duration when it looks for repeated results.
 
+When the model sends one of these tools a value outside its limits, such as an empty query or a path outside the project, nothing runs. The model gets the reason as a failed result and the task goes on; stderr shows `rejected, nothing ran`. Three identical refusals in a row stop the task, as with any repeated call. An unknown tool, several calls at once or arguments that are not valid JSON stop it at once.
+
 ## Verbose diagnostics
 
 In four-tool coding requests, OneTool shortens Bash results of at least 2 KiB when they contain six or more consecutive lines of recognizable Cargo build progress or passing Rust or Python unittest cases. It keeps the first and last lines of each run and counts the omitted lines. This is separate from the `[truncated]` marker for bytes lost during capture.

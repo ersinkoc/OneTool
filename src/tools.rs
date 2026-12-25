@@ -198,7 +198,7 @@ impl FileCall {
                             && r.end_line <= MAX_LINE
                             && r.end_line >= r.start_line
                             && (a.outline() || r.end_line - r.start_line < 200)),
-                    "invalid read_file range"
+                    "invalid read_file range; lines start at 1, end_line is not before start_line, up to 200 lines in total and 8 ranges"
                 );
                 Self::ReadFile(a)
             }
@@ -208,7 +208,7 @@ impl FileCall {
                     !a.query.is_empty()
                         && a.query.len() <= 512
                         && !a.query.contains(['\n', '\r', '\0']),
-                    "invalid search literal"
+                    "invalid search literal; query needs 1 to 512 bytes on one line"
                 );
                 ensure!(
                     [&a.glob, &a.after]
@@ -234,7 +234,7 @@ impl FileCall {
                             .map(|(old, new)| old.len() + new.len())
                             .sum::<usize>()
                             <= 2 * MAX_TEXT,
-                    "invalid patch text"
+                    "invalid patch text; old_text must not be empty or equal new_text, each up to 8192 bytes, 16384 in total, 16 edits"
                 );
                 Self::ApplyPatch(a)
             }
@@ -243,7 +243,7 @@ impl FileCall {
         for path in call.paths() {
             ensure!(
                 path.len() <= 1024 && path.split('/').all(crate::project::sync::eligible),
-                "expected an eligible relative project path"
+                "expected an eligible relative project path using /, without links or dot components"
             );
         }
         Ok(call)

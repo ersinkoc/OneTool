@@ -320,6 +320,12 @@ impl Session {
                 Step::File { id, action } => {
                     self.run_file(id, &action, denied, shell, turn).await?
                 }
+                Step::Invalid {
+                    id,
+                    name,
+                    arguments,
+                    reason,
+                } => invalid_call(id, name, &arguments, &reason),
             };
             if details {
                 eprintln!("  OUT    {}", activity::output(label, &result.output));
@@ -522,6 +528,25 @@ impl Session {
 /// A tool call's result id, loop-guard key, display label and output.
 type Executed = (String, String, &'static str, ToolResult);
 
+/// Answer a call whose arguments were refused, without touching the sandbox.
+fn invalid_call(id: String, name: &'static str, arguments: &str, reason: &str) -> Executed {
+    eprintln!(
+        "{} ({reason})",
+        progress::paint(
+            &format!("{name}: rejected, nothing ran"),
+            progress::Ink::Removed
+        )
+    );
+    let result = ToolResult {
+        output: format!("Nothing ran: {reason}. Correct the arguments and call again."),
+        success: false,
+        changed: false,
+        report: None,
+    };
+    let label = if name == "bash" { "Bash" } else { name };
+    (id, format!("invalid:{name}:{arguments}"), label, result)
+}
+
 /// Where the open session lives and how it reaches the model.
 #[derive(Clone, Copy)]
 struct Host<'a> {
@@ -607,6 +632,11 @@ impl Session {
                 let allowance = remaining.unwrap_or(deadline).min(deadline);
                 match timeout(allowance, self.task(dir, shell, limits, &mut respond)).await {
                     Ok(result) => {
+                        // A response that ends the task was still paid for. A
+                        // legacy session without a plan keeps its file as it is.
+                        if result.is_err() && self.plan.is_some() {
+                            pause.record_spend(self);
+                        }
                         result?;
                     }
                     Err(error) => {

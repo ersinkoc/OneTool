@@ -139,12 +139,32 @@ pub enum Step {
         id: String,
         action: crate::tools::FileCall,
     },
+    /// A known tool with arguments the engine refuses. Nothing runs; the model
+    /// gets the reason and may correct the call.
+    Invalid {
+        id: String,
+        name: &'static str,
+        arguments: String,
+        reason: String,
+    },
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Args {
     command: String,
+}
+
+fn bash_command(raw: &str) -> Result<String> {
+    let Args { command } =
+        serde_json::from_str(raw).map_err(|_| anyhow::anyhow!("invalid bash arguments"))?;
+    ensure!(
+        !command.trim().is_empty()
+            && !command.contains('\0')
+            && command.len() <= crate::limits::COMMAND_BYTES,
+        "invalid bash command; it must have text and at most 16384 bytes"
+    );
+    Ok(command)
 }
 
 #[derive(serde::Serialize, Deserialize)]
@@ -261,25 +281,38 @@ impl Agent {
                         "expected a bounded argument object"
                     );
                     let name = item["name"].as_str().context("missing tool name")?;
-                    let step = if name == "bash" {
-                        let Args { command } = serde_json::from_str(raw)
-                            .map_err(|_| anyhow::anyhow!("invalid bash arguments"))?;
-                        ensure!(
-                            !command.trim().is_empty()
-                                && !command.contains('\0')
-                                && command.len() <= crate::limits::COMMAND_BYTES,
-                            "invalid command"
-                        );
-                        Step::Bash {
+                    let coding = self.coding_tools();
+                    let parsed = if name == "bash" {
+                        bash_command(raw).map(|command| Step::Bash {
                             id: id.into(),
                             command,
-                        }
+                        })
                     } else {
-                        ensure!(self.coding_tools(), "expected only shell.bash");
-                        Step::File {
+                        ensure!(coding, "expected only shell.bash");
+                        crate::tools::FileCall::parse(name, raw).map(|action| Step::File {
                             id: id.into(),
-                            action: crate::tools::FileCall::parse(name, raw)?,
+                            action,
+                        })
+                    };
+                    let known = ["bash", "read_file", "search", "apply_patch"]
+                        .into_iter()
+                        .find(|known| *known == name);
+                    let step = match (parsed, known) {
+                        (Ok(step), _) => step,
+                        // The schema cannot state every limit, so one bad value is
+                        // feedback. Text that is not JSON could not be replayed.
+                        (Err(error), Some(name))
+                            if coding && serde_json::from_str::<Value>(raw).is_ok() =>
+                        {
+                            Step::Invalid {
+                                id: id.into(),
+                                name,
+                                arguments: raw.into(),
+                                // The outer text only: causes may quote the arguments.
+                                reason: error.to_string(),
+                            }
                         }
+                        (Err(error), _) => return Err(error),
                     };
                     call = Some((id.to_owned(), step));
                 }

@@ -4,10 +4,15 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+### Fixed
+
+- Keep a task running when the model sends a known tool a value OneTool refuses, such as an empty `search` query, too many lines for `read_file` or a path outside the project. Nothing runs, and [the model gets the reason](docs/cli.md#tool-arguments-and-results) so it can correct the call. Before, the whole task stopped; a [live run](docs/outcomes.md#application-follow-up-2026-12-25) hit this in two of two attempts. Three identical refusals still stop the task.
+- Count the tokens of a response after which the task stops, for example because OneTool cannot use it or the sandbox fails. They were missing from the saved totals, so `--tokens` ignored them on resume.
+
 ### Changes
 
 - Add three [live repair tasks](docs/outcomes.md#live-repair-tasks-livev2) (`live/v2`), tested with scripted replies, and a `--suite v2` option for the benchmark helper. The helper itself makes no model calls. In [one live round](docs/outcomes.md#repair-pilot-2026-12-25) two of the three tasks were repaired after a failed check and the third passed directly.
-- Add three [live guidance tasks](docs/outcomes.md#live-guidance-tasks-livev3) (`live/v3`) that show whether a model follows the order stated for `--agents-md`, tested with scripted replies, and a `--suite v3` option for the benchmark helper. In [one live round](docs/outcomes.md#guidance-pilot-2026-12-25) the model put the request over both files and the deeper file over the root file; the task on application rules was inconclusive.
+- Add three [live guidance tasks](docs/outcomes.md#live-guidance-tasks-livev3) (`live/v3`) that show whether a model follows the order stated for `--agents-md`, tested with scripted replies, and a `--suite v3` option for the benchmark helper. In [one live round](docs/outcomes.md#guidance-pilot-2026-12-25) the model put the request over both files and the deeper file over the root file; the task on application rules was inconclusive, and its new version has no live result yet.
 
 ## [0.7.2](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.2) - 2026-12-25
 
