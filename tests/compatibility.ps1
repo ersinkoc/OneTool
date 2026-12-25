@@ -3,11 +3,12 @@
 # copies get the test module; neither the checkout nor real sessions are used as fixtures.
 param(
     # The published release whose sessions the checkout must read.
-    [ValidateSet('v0.7.0', 'v0.6.0', 'v0.5.0', 'v0.4.0', 'v0.3.0', 'v0.2.0', 'v0.1.0', 'v0.0.11')]
-    [string]$Baseline = 'v0.7.0'
+    [ValidateSet('v0.7.1', 'v0.7.0', 'v0.6.0', 'v0.5.0', 'v0.4.0', 'v0.3.0', 'v0.2.0', 'v0.1.0', 'v0.0.11')]
+    [string]$Baseline = 'v0.7.1'
 )
 $ErrorActionPreference = 'Stop'
 $release = @{
+    'v0.7.1'  = '68eff7c18f5e7bec7aff5cf6ce78427a23477c3a'
     'v0.7.0'  = '52cd8acbc8344e02d9fb122ff677e7e7bfd0530d'
     'v0.6.0'  = '26e2c2e7b9b9171a50d23b88c93871deba43d0a2'
     'v0.5.0'  = '5a11b639e068eb1af1f897f6a39f3a5e530ca16f'
@@ -19,6 +20,7 @@ $release = @{
 }[$Baseline]
 # Files the release compiles in with include_str!, beyond src and the SSE fixtures.
 $included = @{
+    'v0.7.1'  = @('docs/cli.md', 'docs/compatibility.md', 'tests/live')
     'v0.7.0'  = @('docs/cli.md', 'docs/compatibility.md', 'tests/live')
     'v0.6.0'  = @('docs/cli.md', 'docs/compatibility.md', 'tests/live')
     'v0.5.0'  = @('docs/cli.md', 'docs/compatibility.md', 'tests/live')
