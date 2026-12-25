@@ -279,7 +279,7 @@ These are the first repair rounds seen live. There were no unrelated edits, retr
 
 - Three tasks × 3 rounds = 9 attempts, at most 9 × (100,000 tokens + one response). Pass `--suite v3` to every `benchmark.py` command and add `--agents-md` to the `onetool` command.
 - The guidance files are stored as `AGENTS.fixture.md`, so agents working in this repository do not obey them. Rename each to `AGENTS.md` in the attempt's `project/` before starting; `benchmark.copy_start` does both steps.
-- On the published v0.7.2 binary, `application` [stopped](#application-follow-up-2026-12-25) in both attempts. Use a build with the fix.
+- On the published v0.7.2 binary, `application` [stopped](#application-follow-up-2026-12-25) in both attempts. Use v0.7.3 or later.
 - There are no `visible`, `holdout` or `regression` checks. Leave them null in `attempt.json`.
 - Read the final answers of `application` as well. Only the exact line counts as the claim, so a paraphrase is missed.
 - The files are also ordinary project files. Note in the report every attempt whose tool output contains their text: it may have followed what it read there and not the block. There is no run with the flag off, so the tasks do not measure what the flag adds.
@@ -318,7 +318,7 @@ Both ended with exit 1 and `invalid search literal`, after 5.7 s and 6.3 s and o
 
 Each response reported 1,194 tokens, 2,388 in all. That figure comes from the `TOKENS` lines on stderr: v0.7.2 also dropped the usage of the refused response, so the saved total was unavailable and the collector returned null. The report counts such attempts as stopped.
 
-Both defects are fixed in source after v0.7.2, with [scripted CLI tests](../src/acceptance/workflow/invalid.rs).
+Both defects are fixed in v0.7.3, with [scripted CLI tests](../src/acceptance/workflow/invalid.rs).
 
 **Rerun with the fix.** Three more attempts were authorized, again with a stop at 50,000 tokens, and used 26,465. They ran a local build of `a7eea6d` (binary SHA-256 `33f3f1b10dbb3682553bb0f8cba3a45222587e4d8982e082bbeffce55232da1c`), which is not a published release.
 

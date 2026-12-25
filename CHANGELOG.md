@@ -4,6 +4,12 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.7.3](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.3) - 2026-12-25
+
+**One bad tool call no longer stops a task.** The model is told what was wrong and can correct it.
+
+**Upgrading from v0.7.2:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. Checkpoints, default modes, publication policies, exit codes and machine output are unchanged. A run that used to exit 1 after a refused call can now finish and, depending on `--publish`, sync. Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
 ### Fixed
 
 - Keep a task running when the model sends a known tool a value OneTool refuses, such as an empty `search` query, too many lines for `read_file` or a path outside the project. Nothing runs, and [the model gets the reason](docs/cli.md#tool-arguments-and-results) so it can correct the call. Before, the whole task stopped; a [live run](docs/outcomes.md#application-follow-up-2026-12-25) hit this in two of two attempts. Three identical refusals still stop the task.
