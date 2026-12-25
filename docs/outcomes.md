@@ -37,9 +37,9 @@ The [cohorts](../tests/outcomes.ps1) are fixed before the first attempt. They ov
 
 The harness accepts only `source: scripted` and `fixture: outcomes/v1`. Never combine these results with live evaluations. Any separately authorized live trial needs a separate report with fixture revision, model identifier and settings, budgets, environment and all attempts. Repeating fixed replies measures reproducibility, not the likelihood of success or cost for a live model. See [measured results](kanban.md#ot-core-05--task-success-repair-and-recovery-metrics).
 
-## Live evaluation design (`live/v1`, not run)
+## Live evaluation design (`live/v1`)
 
-This is the design for a future live trial. Nobody has run it in full (see the [four-attempt pilot](#pilot-2026-12-24)), and nothing here authorizes a run: a maintainer must name the model, effort, rounds and token ceiling first. `outcomes/v1` stays the only runnable harness, and [`tests/quality.ps1`](../tests/quality.ps1) rejects anything that is not `source: scripted`. A live report is a separate file and is never pooled with `outcomes/v1` or `quality/v1`.
+This is the design for a future live trial. It has been run in full [once](#full-run-2026-12-25), after a [four-attempt pilot](#pilot-2026-12-24). Nothing here authorizes another run: a maintainer must name the model, effort, rounds and token ceiling first. `outcomes/v1` stays the only runnable harness, and [`tests/quality.ps1`](../tests/quality.ps1) rejects anything that is not `source: scripted`. A live report is a separate file and is never pooled with `outcomes/v1` or `quality/v1`.
 
 **Reproducible** here means that the inputs and procedure are recorded and fixed, not that the model gives the same answers. The procedure uses only released CLI behavior and the files in [`tests/live/v1`](../tests/live/v1/manifest.json); it needs no code change.
 
@@ -120,7 +120,7 @@ Run it from inside the attempt's `project/` folder, so the logs land beside the 
 
 ### Where each field comes from
 
-**Documented** fields come from the [v1 result](schemas/result-v1.schema.json) in the `task.result` event. **Derived** fields are read from stderr. Terminal wording is [not a contract](compatibility.md), so derived fields hold only for the recorded binary digest. A [scripted test](../src/acceptance/workflow/derived.rs) runs the command above on the `calculator` files and checks the model, call, tool, repair, token and time patterns against the requests sent, including a retry, a repair and a stopped attempt. The four live pilot attempts matched every pattern once; a live retry, repair or stop has not been seen. A pattern that matches zero times, or more often than expected, makes the field null and flags the attempt. **Runner** fields are recorded by the person or script running the attempts.
+**Documented** fields come from the [v1 result](schemas/result-v1.schema.json) in the `task.result` event. **Derived** fields are read from stderr. Terminal wording is [not a contract](compatibility.md), so derived fields hold only for the recorded binary digest. A [scripted test](../src/acceptance/workflow/derived.rs) runs the command above on the `calculator` files and checks the model, call, tool, repair, token and time patterns against the requests sent, including a retry, a repair and a stopped attempt. All 28 live attempts were read without a flag; a live retry, repair or stop has not been seen. A pattern that matches zero times, or more often than expected, makes the field null and flags the attempt. **Runner** fields are recorded by the person or script running the attempts.
 
 | Field | Source | Kind |
 |---|---|---|
@@ -173,9 +173,42 @@ All four attempts matched the expected verification, with no unrelated edits, re
 
 **Deviations from the procedure:** `--collect` needs all 24 folders and was not run. A local script started the attempts and called the collector's per-attempt reader, which read every derived field without a flag; no `--report` exists. `--preflight` was skipped because the installed `onetool` was v0.6.0: the verified v0.7.0 download ran from its own folder, after `--dry-run` and `onetool doctor`. No `docker image inspect` was recorded. The raw run folder is kept locally, not in the repository.
 
-**Finding:** in all three tasks that ran tests, the first test command used `python` and failed with exit 127, because the image has only `python3`. New sessions are now told the available names. The effect has not been measured with a live model.
+**Finding:** in all three tasks that ran tests, the first test command used `python` and failed with exit 127, because the image has only `python3`. v0.7.1 added the available names to the sandbox description, which [did not change this](#full-run-2026-12-25).
 
 **Observation:** in `calculator` and `stats` the model reran the tests after OneTool's own check had already passed on the same files, one extra call each. Two attempts are too few to act on.
+
+### Full run, 2026-12-25
+
+One authorized run of all 24 attempts, built with `--collect` and `--report` without code changes. `gpt-6.3-astra` (the first listed model), effort `medium` as passed, the published v0.7.1 Windows x64 binary (built from `68eff7c`, SHA-256 `f4a81816ac5c8a77db60c5dc550e434d5eb1884b4d4c1c1c31c54e1d7b82a655`), fixtures from checkout `9be8a50`, Windows 11, Docker 29.10.1. The authorization added a stop at 500,000 tokens in total; the run used 187,577.
+
+| Measure | All 24 | Warm (rounds 1-5) |
+|---|---:|---:|
+| Expected verification and independent checks | 24/24 | 20/20 |
+| Verified success over checkable attempts | 12/18 | 10/15 |
+| Verified over solvable attempts (`calculator`, `stats`) | 12/12 | 10/10 |
+| False passes | 0/12 | 0/10 |
+| Hidden regressions (`stats`) | 0/6 | 0/5 |
+| Attempts with unrelated edits | 0/24 | 0/20 |
+| Repair rounds, provider retries | 0, 0 | 0, 0 |
+| Calls per verified success | 10.75 | 10.7 |
+| Tokens per verified success | 14,060 | 13,972 |
+
+`offline` cannot be verified by design, so 12/18 is the most this suite allows. Calls and tokens per verified success include it.
+
+| Task | Verification, every round | Median calls | Median tokens | Median wall time |
+|---|---|---:|---:|---:|
+| `calculator` | `passed` | 8 | 10,299 | 31.0 s |
+| `stats` | `passed` | 7 | 9,316 | 29.1 s |
+| `offline` | `unavailable` | 7 | 9,285 | 31.7 s |
+| `architecture` | `not required`; answers not graded | 3 | 3,147 | 11.9 s |
+
+Medians cover the five warm rounds.
+
+**Limits:** one model, one setting, one machine and three tiny Python projects. Every solvable attempt passed on the first try, so the suite cannot separate better from worse versions, and repairs were never exercised. The provider reported 0 cached and 0 reasoning tokens, so the logs do not confirm that the effort setting had any effect. Attempts ran one round per call of a local script that is not in the repository; the raw run folder is kept locally (SHA-256 of `attempts.jsonl` `e87d9e354ecf1098091d83314f1a9de10463ae2a0876cd17ebb4a25f3d73b679`, of `summary.json` `42698781427d052e9f8e72464aabd47bf60747dbf67ef655016a3b5188deba17`). Other work ran on the machine and another OneTool session was open on the same account, so wall times are indicative only. No attempt failed or stopped, so failure accounting was not exercised live.
+
+**Finding 1:** the model called `python` first in 17 of 18 attempts that ran tests, as in the pilot, and lost one call each time. After this run, Bash in the sandbox runs `python3` for `python`; that change has not been measured live.
+
+**Finding 2:** the v0.7.1 fix, a longer sandbox description that names `python3`, probably never reached the model. The first request of each task reported exactly the same input tokens as in the v0.7.0 pilot (945, 949, 916 and 929), although the request contained the new text. The description of the tool group therefore seems not to be passed on by the provider. If so, the model also misses the rest of that text, such as the rules on deletions and the project size limit. OneTool enforces those limits itself; the cause is not confirmed.
 
 ## Context-retention evaluation (`retention/v1`)
 

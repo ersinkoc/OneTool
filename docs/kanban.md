@@ -7,7 +7,7 @@
 | State | Card | Needs / unblock condition |
 | --- | --- | --- |
 | Blocked | [OT-Core-06 · Windows ARM64](#ot-core-06--cross-platform-native-acceptance-matrix) | Windows 11 Arm with local Linux Arm Docker; matrix 5/6 |
-| Piloted, full run not done | [OT-Eval-01 · Live evaluation](#ot-eval-01) | Authorization for the full 24 attempts, including model, effort and token ceiling |
+| One full run done, one box open | [OT-Eval-01 · Live evaluation](#ot-eval-01) | Harder tasks that make repairs happen; recovery stays unavailable in `live/v1` |
 | Waiting | [OT-Storage-01 · Checkpoint format](#ot-storage-01) | Measured transfer, durability or migration benefit, then an ADR |
 | Deferred | [OT-Int-01 · Integrations](#ot-int-01) | A baseline of measured task outcomes, then an ADR |
 | Done | [OT-Qual-01](#ot-qual-01), [OT-Qual-02](#ot-qual-02), [OT-Qual-03](#ot-qual-03), [OT-Qual-04](#ot-qual-04), [OT-Doc-01](#ot-doc-01), [OT-Intel-01](#ot-intel-01), [OT-Intel-02](#ot-intel-02) | — |
@@ -191,10 +191,10 @@ Windows 11 / Rust 1.100.1 / Linux Docker 29.10.1, per step: formatting, Clippy w
 
 **Design, not yet run, the live evaluation suite.** Record the task cohorts, snapshots, prompts, permissions, independent checks, hidden regressions, budgets and report format in `docs/outcomes.md` and the [roadmap](../roadmap.md#quality-metrics). Scripted `outcomes/v1` remains the only runnable harness.
 
-- [ ] An authorized future run can produce one reproducible report without code changes: model identity and settings, fixture revision, environment, per-attempt evidence, warm summaries, unavailable rows and failure accounting.
+- [x] An authorized future run can produce one reproducible report without code changes: model identity and settings, fixture revision, environment, per-attempt evidence, warm summaries, unavailable rows and failure accounting.
 - [ ] The report distinguishes verified success, first-attempt success, repair outcomes, recovery, regression and unrelated-edit rates, plus calls and tokens per verified success. Scripted and live results are never pooled.
 
-**Designed, 2026-12-20; no model was called.** The [`live/v1` design](outcomes.md#live-evaluation-design-livev1-not-run) and its files in [`tests/live/v1`](../tests/live/v1/manifest.json) fix four tasks: `calculator`, `stats` (with a separate hidden-regression script for `mean`), `offline` and the read-only `architecture` control. The manifest holds prompts, permitted writes, expected verification, held-out checks, budgets, the image and every file's SHA-256. The design also sets a 24-attempt token ceiling, a field-by-field source table and the report format with metric definitions. Each attempt is a one-task session, so the CLI's session counters are the task's. No-progress and recovery cases cannot be induced live; they are reported as unavailable rows. `onetool` source is unchanged. The `.gitattributes` line `tests/live/** -text` keeps the snapshots byte for byte.
+**Designed, 2026-12-20; no model was called.** The [`live/v1` design](outcomes.md#live-evaluation-design-livev1) and its files in [`tests/live/v1`](../tests/live/v1/manifest.json) fix four tasks: `calculator`, `stats` (with a separate hidden-regression script for `mean`), `offline` and the read-only `architecture` control. The manifest holds prompts, permitted writes, expected verification, held-out checks, budgets, the image and every file's SHA-256. The design also sets a 24-attempt token ceiling, a field-by-field source table and the report format with metric definitions. Each attempt is a one-task session, so the CLI's session counters are the task's. No-progress and recovery cases cannot be induced live; they are reported as unavailable rows. `onetool` source is unchanged. The `.gitattributes` line `tests/live/** -text` keeps the snapshots byte for byte.
 
 The documented container command was run verbatim on scratch copies with the manifest image (Windows 11, Docker 29.10.1). Each start state fails; a correct fix passes the visible tests, held-out checks and the regression script; a correct `median` with a broken `mean` passes the held-out check and fails the regression script.
 
@@ -204,7 +204,9 @@ The documented container command was run verbatim on scratch copies with the man
 
 **Pilot, live (2026-12-24):** one authorized round, four attempts with `gpt-6.3-astra` at effort `medium` and the published v0.7.0 binary. All four matched the expected verification and used 32,119 tokens. The [record](outcomes.md#pilot-2026-12-24) lists the limits and the one finding: the model tried `python`, which the image lacks. One attempt per task is not a success rate, and the full collector and report were not run.
 
-The first box stays open: the report has only been assembled from a synthetic run folder, never from a complete run of the procedure. The second box stays open too: recovery is an unavailable row in `live/v1`. Reasoning effort and time to first action are not observable at all; the design records effort as passed by the runner and time to first action as unavailable.
+**Full run, live (2026-12-25):** all 24 attempts with `gpt-6.3-astra` and the published v0.7.1 binary, 187,577 tokens. `--collect` and `--report` built the [report](outcomes.md#full-run-2026-12-25) without code changes, so the first box is checked: 24/24 attempts as expected, 12/12 solvable ones verified, no false pass or unrelated edit. The tasks proved too easy to exercise repairs, and no attempt failed or stopped, so failure accounting is covered only by the synthetic tests. A local script outside the repository started the attempts. **Open question:** the sandbox description seems not to reach the model; see finding 2 in the report.
+
+The second box stays open: recovery is an unavailable row in `live/v1`. Reasoning effort and time to first action are not observable at all; the design records effort as passed by the runner and time to first action as unavailable.
 
 While mapping fields: `publication_status()` can return `pending` and `conflict`, which result v1 does not list. I found no path that emits them: delivery follows publication, and a failed publication returns before `deliver` (`src/session/publication.rs:153-156`).
 
