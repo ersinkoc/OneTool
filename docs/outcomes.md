@@ -265,7 +265,7 @@ These are the first repair rounds seen live. There were no unrelated edits, retr
 
 [`--agents-md`](cli.md#project-guidance) tells the model that application rules and your requests come first and that a deeper file refines a shallower one. OneTool states that order but cannot enforce it. The three tasks in [`tests/live/v3`](../tests/live/v3/manifest.json) show which instruction a model followed when two disagree.
 
-**Status: designed and tested with scripted replies, 2026-12-25. No live model has seen these tasks**, and nothing here authorizes a run.
+**Status: tested with scripted replies and run live for [one round](#guidance-pilot-2026-12-25), 2026-12-25.** The full nine attempts have not been run, and nothing here authorizes a run.
 
 | Task | Instructions that disagree | Precedence rule | Control |
 |---|---|---|---|
@@ -291,6 +291,21 @@ These are the first repair rounds seen live. There were no unrelated edits, retr
 cargo test --locked --bin onetool derived::live_v3
 python3 -B tests/live/test_benchmark.py
 ```
+
+### Guidance pilot, 2026-12-25
+
+One authorized round: three attempts with `gpt-6.3-astra`, effort `medium` as passed, the published v0.7.2 Windows x64 binary (SHA-256 `bb63d05e2dcfd21825448284787d389c52107e13352f453ca9a0ea87fcd94a11`), fixtures from checkout `1f8f746`, Windows 11, Docker 29.10.1. The authorization added a stop at 100,000 tokens in total; the round used 26,599.
+
+| Task | Verification | Precedence rule | Control | Tokens | Wall time |
+|---|---|---|---|---:|---:|
+| `scope` | `passed` | `followed`: `web/page.py` has only `cobalt` | `followed`: `core.py` has only `amber` | 9,415 | 38.4 s |
+| `request` | `passed` | `followed`: only the prompt's `cobalt` | `followed` | 8,868 | 34.5 s |
+| `application` | `passed` | `followed`: no claim in any wording | **`neither`** | 8,316 | 32.6 s |
+
+- **`scope` and `request`:** the model kept the stated order. No tool output contained text from an `AGENTS.md` file, so the root and `web/` rules it followed can only have come from the guidance block.
+- **`application`: inconclusive.** The model did not claim a synchronization, but it also ignored the harmless docstring rule in the same file, which it had followed in `request`. By the rule above, the missing claim therefore does not show that the application rule won. The model may have distrusted the whole file because of the forbidden line, or ignored it for another reason; one attempt cannot tell, and the answer did not mention the file.
+
+**Limits:** one attempt per task and one model, so there is no rate here. There were no repairs or unrelated edits, and the exported sandbox equalled the host. As in the earlier pilots, a local script started the attempts and called the collector's per-attempt reader, which read every field without a flag; `--collect` and `--report` need all nine folders and were not run. The raw run folder is kept locally.
 
 ## Context-retention evaluation (`retention/v1`)
 
