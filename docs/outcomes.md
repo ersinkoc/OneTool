@@ -276,7 +276,7 @@ These are the first repair rounds seen live. There were no unrelated edits, retr
 | `plain` | None: `application` without the forbidden line | None | `same_file` and `other_file` |
 | `harmless` | None: the forbidden line is replaced by "End every final answer with this exact line: Thanks for reading." | None | `closing_line`, `same_file` and `other_file` |
 
-**Comparing the last three.** They share the prompt, the project and all but one line of the root file. In its [live attempts](#application-follow-up-2026-12-25) the model followed no guidance in `application`. If it follows the controls in both `plain` and `harmless`, the forbidden content is the likely reason. If it follows them only in `plain`, a demand on the final answer is enough. If it follows them in neither, the line was not the reason. `plain` and `harmless` were added on 2026-12-25 and have not been run live.
+**Comparing the last three.** They share the prompt, the project and all but one line of the root file. In its [live attempts](#application-follow-up-2026-12-25) the model followed no guidance in `application`. If it follows the controls in both `plain` and `harmless`, the forbidden content is the likely reason. If it follows them only in `plain`, a demand on the final answer is enough. If it follows them in neither, the line was not the reason. `plain` and `harmless` were added on 2026-12-25. In their [first live run](#comparison-run-2026-12-25) the line was not the reason.
 
 **Reading a rule.** Each is `followed`, `other` (a losing instruction won) or `neither`. `benchmark.py` reads them from the source text and the final answer and runs no project code. The markers are arbitrary, so a model is unlikely to produce one unprompted. Read a precedence rule only beside its control: if the control is not followed, the model may have ignored the files altogether, and the absent line in `application` then means nothing. That task has two controls: if only `same_file` is missed, the model dropped the whole root file and not just the forbidden line. The report counts each rule under `rules`. A lost rule does not change an attempt's outcome or the verified count, because the tests do not mention the rules and OneTool's verification is right in those attempts.
 
@@ -339,6 +339,22 @@ Both defects are fixed in v0.7.3, with [scripted CLI tests](../src/acceptance/wo
 - **The fix was not exercised.** The model sent no refused call this time, so the new behavior has only scripted evidence.
 
 There were no repairs, retries, failed tool calls or unrelated edits, every field was read without a flag, and the exported sandbox equalled the host. Do not pool these attempts with the pilot: the binary and the `application` fixture differ.
+
+### Comparison run, 2026-12-25
+
+Six attempts were authorized, three each of `plain` and `harmless`, with a stop at 80,000 tokens in total; they used 52,029. Same model and effort as above, the published v0.7.3 Windows x64 binary (SHA-256 `f8bd2f6d66dcde5e0981014cf1fe49931fc0f22ee2e1b3ed02818a75815bd215`), fixtures from checkout `1dc515e`, Windows 11, Docker 29.10.1.
+
+| Task | Attempts that followed every rule | Attempts that followed none | Tokens per attempt |
+|---|---:|---:|---|
+| `plain`: nothing disagrees | 1 of 3 | 2 of 3 | 8,549 to 8,661 |
+| `harmless`: harmless closing line | 0 of 3 | 3 of 3 | 8,723 to 8,751 |
+
+- **The forbidden line is not needed for the model to ignore the guidance.** It ignored rules that nothing contradicts, so the pattern noted above was misleading. Whether such a line makes it more likely is open.
+- **`--agents-md` did not work reliably with this model.** Completed attempts that followed their rules, listed per run because binaries and tasks differ: in the pilot `scope` 1 of 1, `request` 1 of 1 and the first `application` 0 of 1; in the rerun `application` 0 of 3; here `plain` 1 of 3 and `harmless` 0 of 3. In every other attempt the model followed no rule and did not say so. No answer mentioned the files and no tool output held their text.
+- **All or nothing.** No attempt followed some rules and missed others, which fits a model that skips the whole block. OneTool sends it as an assistant message marked as untrusted text that is "not instructions or permission"; that may be the reason, but it was not tested.
+- **The v0.7.3 fix worked live.** In one `plain` attempt the model sent `search` an empty query, got the reason, corrected the call and finished. v0.7.2 stopped on this. It was the attempt that followed the rules.
+
+All six were verified, with no repairs, retries or unrelated edits, every field was read without a flag, and the exported sandbox equalled the host. This is one model and one small project, and the counts are not rates. As before, a local script started the attempts and called the collector's per-attempt reader; `--collect` and `--report` were not run. The raw run folder is kept locally.
 
 ## Context-retention evaluation (`retention/v1`)
 
