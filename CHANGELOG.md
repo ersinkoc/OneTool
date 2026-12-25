@@ -6,6 +6,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ### Changes
 
+- Make `--agents-md` work reliably in small live tests. The files were sent as untrusted text that is "not instructions", and the model mostly ignored them. Now a fixed sentence in the instructions tells the model to follow the rules that apply, and the block no longer calls itself untrusted. Application rules and your request still come first, and the file text stays quoted outside the instructions. [In six live attempts](docs/outcomes.md#delegation-trial-2026-12-25) every rule was followed. [Turn it on only for repositories you trust](docs/cli.md#project-guidance).
 - Use one install command that always fetches the latest release, in the README and on the website. [Pinned installs](docs/installation.md#install-a-specific-version) still work. The installers and their checks are unchanged.
 - Add two comparison tasks to [`live/v3`](docs/outcomes.md#live-guidance-tasks-livev3) that help to show why a model ignored all `--agents-md` guidance when one line in it was forbidden. In [six live attempts](docs/outcomes.md#comparison-run-2026-12-25) that line turned out not to be the reason: the model followed undisputed rules in only one of six.
 

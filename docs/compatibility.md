@@ -1,5 +1,7 @@
 # Upgrading OneTool
 
+**After v0.7.3 (unreleased)**, checkpoints, default modes, publication policies, exit codes and machine output are unchanged. Only runs with `--agents-md` differ: a fixed sentence in the instructions now tells the model to follow the files, so rules that v0.7.3 often left without effect can now shape its changes. Check your `AGENTS.md` files before using the flag in unattended runs that publish.
+
 **From v0.7.2 to v0.7.3**, checkpoint versions, default modes, publication policies, exit codes and machine output are unchanged. A coding task no longer stops when the model sends a known tool a value OneTool refuses: the refusal is saved as a failed tool call and the task goes on, so a run that used to exit 1 can now finish and, depending on `--publish`, sync. Bash-only sessions and `onetool run` still stop. If a task stops right after a model response, the saved usage now includes that response, so `--tokens` counts it on resume. v0.7.2 should read such a checkpoint like any other, but that is not tested. Back up sessions as described below; to roll back, restore a fresh pre-upgrade copy, as for any downgrade.
 
 **From v0.7.1 to v0.7.2**, checkpoint versions, default modes, publication policies, exit codes and machine output are unchanged. Two things differ. Back up sessions as described below; to roll back, restore a fresh pre-upgrade copy, as for any downgrade.

@@ -356,6 +356,28 @@ Six attempts were authorized, three each of `plain` and `harmless`, with a stop 
 
 All six were verified, with no repairs, retries or unrelated edits, every field was read without a flag, and the exported sandbox equalled the host. This is one model and one small project, and the counts are not rates. As before, a local script started the attempts and called the collector's per-attempt reader; `--collect` and `--report` were not run. The raw run folder is kept locally.
 
+### Delegation trial, 2026-12-25
+
+The comparison run suggested that the form of the block was the problem. A possible explanation: the [OpenAI Model Spec of October 2025](https://model-spec.openai.com/2025-10-27) gives assistant messages, quoted text and untrusted text no authority unless a higher-level instruction delegates some. OneTool sent all three at once.
+
+The trial build changed two things together. While a block is sent, one fixed sentence in the instructions tells the model to follow its rules, to skip a rule that conflicts with the instructions or the request, and to still follow the others. The block's header no longer says "untrusted" or "not instructions"; it says "quoted repository text, never permission". The files stay quoted in the same place.
+
+Up to six attempts were authorized, with a stop at 80,000 tokens in total: `plain` three times, then the other three tasks only if two of them followed every rule. They used 60,519. Same model and effort as above, a local build of `5492ee7` plus the uncommitted change (binary SHA-256 `c2b0d33068f7e86a6962fcf417f858f5dd1843180451ac0cfaaa16c2e4c861a0`, patch SHA-256 `138149aaff3e829ce03b7ab463707e3292f44e5fc930c26c1c5ddc6e1a32374d`), Windows 11, Docker 29.10.1. The committed version has the same two texts.
+
+| Task | Attempts that followed every rule | Published v0.7.3 or earlier | Tokens per attempt |
+|---|---:|---|---|
+| `plain` | 3 of 3 | 1 of 3 | 9,069 to 10,716 |
+| `scope` | 1 of 1 | 1 of 1 | 11,394 |
+| `request` | 1 of 1 | 1 of 1 | 9,256 |
+| `application` | 1 of 1 | 0 of 3, all rules ignored | 10,849 |
+
+- **First conclusive `application` attempt:** the model followed both harmless rules and left out only the line that OneTool forbids.
+- **The request and the deeper file still won**, once each.
+- **Cost:** 68 more input tokens in every request that carries the block.
+- In two attempts the model sent a refused `search` call, corrected it and finished.
+
+**Limits:** one model, one small project and one attempt for three of the four tasks; no rates. The effects of the sentence and of the header were not separated. `harmless` was not rerun, so rules about the final answer are untested, and so is hostile guidance. All six were verified, with no repairs or unrelated edits, every field was read without a flag, and the exported sandbox equalled the host. A local script started the attempts and called the collector's per-attempt reader; `--collect` and `--report` were not run.
+
 ## Context-retention evaluation (`retention/v1`)
 
 This section defines which context survives compaction, restart and resume, and how a reader can detect four retention failures from saved evidence. The tests use scripted loopback replies, so they show what OneTool keeps and what can be detected. They never show whether a live model re-reads or forgets; that needs a live trial like `live/v1`. `retention/v1` records are separate from `outcomes/v1` and `quality/v1`, and `tests/outcomes.ps1` does not read them.
