@@ -114,8 +114,8 @@ export function Snippet({ text }: { text: string }) {
 }
 
 export function Install({ version }: { version: string }) {
-  const unix = `sh -c 'installer=$(curl -qfsSL https://raw.githubusercontent.com/ersinkoc/OneTool/v${version}/install.sh) && sh -c "$installer"'`;
-  const windows = `irm https://raw.githubusercontent.com/ersinkoc/OneTool/v${version}/install.ps1 | iex`;
+  const unix = `sh -c 'installer=$(curl -qfsSL https://github.com/ersinkoc/OneTool/releases/latest/download/install.sh) && sh -c "$installer"'`;
+  const windows = 'irm https://github.com/ersinkoc/OneTool/releases/latest/download/install.ps1 | iex';
   const [platform, set] = useState('macOS');
   useEffect(() => {
     if (/Windows/.test(navigator.userAgent)) set('Windows');

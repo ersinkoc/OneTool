@@ -6,6 +6,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ### Changes
 
+- Use one install command that always fetches the latest release, in the README and on the website. [Pinned installs](docs/installation.md#install-a-specific-version) still work. The installers and their checks are unchanged.
 - Add two comparison tasks to [`live/v3`](docs/outcomes.md#live-guidance-tasks-livev3) that help to show why a model ignored all `--agents-md` guidance when one line in it was forbidden. In [six live attempts](docs/outcomes.md#comparison-run-2026-12-25) that line turned out not to be the reason: the model followed undisputed rules in only one of six.
 
 ## [0.7.3](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.3) - 2026-12-25

@@ -99,7 +99,7 @@ fi
 if grep -q '^Installed ' "$root/log"; then fail 'reported success before profile update'; fi
 
 # Run the documented bootstrap against a partial transfer, never the network.
-bootstrap=$(grep 'raw.githubusercontent.com/ersinkoc/OneTool/v0.7.3/install.sh' "$(dirname "$installer")/README.md" | tr -d '\r')
+bootstrap=$(grep '^sh -c .*releases/latest/download/install.sh' "$(dirname "$installer")/README.md" | tr -d '\r')
 [ -n "$bootstrap" ]
 printf '%s\n' '#!/bin/sh' 'echo "echo partial-script-ran"' 'exit 18' > "$root/old/curl"
 chmod +x "$root/old/curl"
@@ -113,7 +113,7 @@ set -eu
 while [ "$#" -gt 0 ]; do
     case $1 in
         -o) output=$2; shift ;;
-        https://raw.githubusercontent.com/*/install.sh) exec cat "$INSTALLER" ;;
+        https://github.com/ersinkoc/OneTool/releases/latest/download/install.sh) exec cat "$INSTALLER" ;;
         https://github.com/*/SHA256SUMS) exec cp "$FIXTURE/SHA256SUMS" "$output" ;;
         https://github.com/*/"$ASSET") exec cp "$FIXTURE/$ASSET" "$output" ;;
     esac

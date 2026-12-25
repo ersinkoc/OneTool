@@ -43,7 +43,7 @@ The build rewrites `website/next-env.d.ts`; restore it with `git checkout` inste
 
 - Release qualification output is kept locally under `target/qualification/<commit>/` (git-ignored), with recorded hashes in `sha256.json`. Never write into an existing evidence folder or overwrite a recorded file: a lost report cannot be regenerated on the same commit and host state. Put reruns in a new folder named with a UTC timestamp.
 - Cards in `docs/kanban.md` do not authorize remote workflow runs, paid inference, tags, commits or publication. Ask the maintainer.
-- The release workflow runs only on the matching protected `vVERSION` tag. Don't move tags or change the README installer pins outside an authorized release.
+- The release workflow runs only on the matching protected `vVERSION` tag. Don't move tags. The README install commands follow the latest published release, so every release must include both installers.
 
 ## Changes and commits
 

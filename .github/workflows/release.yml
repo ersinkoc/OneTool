@@ -41,8 +41,8 @@ jobs:
           test -n "$version"
           test "$GITHUB_REF" = "refs/tags/v$version"
           grep -F "releases/tag/v$version" CHANGELOG.md
-          grep -F "releases/download/v$version/install.sh" README.md
-          grep -F "releases/download/v$version/install.ps1" README.md
+          grep -F "releases/latest/download/install.sh" README.md
+          grep -F "releases/latest/download/install.ps1" README.md
           grep -Fx "version=$version" install.sh
           grep -Fx "\$version = '$version'" install.ps1
       - run: rustup toolchain install

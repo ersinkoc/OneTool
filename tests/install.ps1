@@ -29,7 +29,7 @@ try {
     $check.phase = 'quick-start'
     # Exercise the documented pipeline with a temporary home and local downloads.
     & {
-        $url = 'https://raw.githubusercontent.com/ersinkoc/OneTool/v0.7.3/install.ps1'
+        $url = 'https://github.com/ersinkoc/OneTool/releases/latest/download/install.ps1'
         $line = "irm $url | iex"
         if ((Get-Content (Join-Path $PSScriptRoot '..\README.md')) -cnotcontains $line) {
             throw 'Windows quick start no longer matches the tested pipeline'
@@ -69,7 +69,7 @@ try {
         if (Test-Path (Join-Path $root '.onetool\bin\onetool.exe')) { throw 'Unsigned installation published' }
         $verifyStatus = 0
         $ProgressPreference = 'Continue'
-        irm https://raw.githubusercontent.com/ersinkoc/OneTool/v0.7.3/install.ps1 | iex
+        irm https://github.com/ersinkoc/OneTool/releases/latest/download/install.ps1 | iex
         $bin = [IO.Path]::GetFullPath((Join-Path $root '.onetool\bin'))
         if ((Get-Command onetool).Source -ne "$bin\onetool.exe" -or $store.Path -cne "$bin;C:\Existing") {
             throw 'Quick start did not install on PATH'
