@@ -116,6 +116,8 @@ pub struct Shell {
     container: Option<String>,
     // While verification owns `container`, retain the coding container for cleanup on cancellation.
     suspended: Option<String>,
+    // The `docker run` that creates `container`, kept when a start is cancelled.
+    starting: Option<tokio::process::Child>,
     snapshot: Option<tempfile::TempDir>,
 }
 
@@ -248,13 +250,13 @@ impl Shell {
         } else {
             (IMAGE, "930")
         };
-        let status = timeout(
-            Duration::from_secs(if coding { 300 } else { 90 }),
-            cmd.args([image, "sleep", lifetime])
-                .stdout(Stdio::null())
-                .status(),
-        )
-        .await??;
+        let child = cmd
+            .args([image, "sleep", lifetime])
+            .stdout(Stdio::null())
+            .spawn()?;
+        let limit = Duration::from_secs(if coding { 300 } else { 90 });
+        let status = timeout(limit, self.starting.insert(child).wait()).await??;
+        self.starting = None;
         ensure!(
             status.success(),
             "failed to start isolated Bash; check Linux Docker"
@@ -322,6 +324,7 @@ impl Shell {
             self.execute_output(script, seconds, limit).await
         }
         .await;
+        self.settle().await;
         let cleanup = Self::remove(&mut self.container).await;
         // If removal failed, keep the check ID in `suspended` for close().
         std::mem::swap(&mut self.container, &mut self.suspended);
@@ -563,7 +566,23 @@ impl Shell {
         })?
     }
 
+    /// Let an interrupted `docker run` finish before its container is removed.
+    /// Killed earlier, it can leave the daemon to create the container after
+    /// `docker rm` found nothing.
+    async fn settle(&mut self) {
+        if let Some(child) = &mut self.starting {
+            if timeout(Duration::from_secs(10), child.wait())
+                .await
+                .is_err()
+            {
+                let _ = child.kill().await;
+            }
+            self.starting = None;
+        }
+    }
+
     pub async fn close(&mut self) -> Result<()> {
+        self.settle().await;
         let active = Self::remove(&mut self.container).await;
         crate::finish(active, Self::remove(&mut self.suspended).await)
     }
@@ -794,6 +813,46 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(file)?, "original");
         assert!(large.contains("[truncated]"));
+        Ok(())
+    }
+
+    /// Cancelling while Docker still creates the container must not let it
+    /// appear after the cleanup already looked for it.
+    #[tokio::test]
+    async fn an_interrupted_start_leaves_no_container() -> Result<()> {
+        let mut runs = tokio::task::JoinSet::new();
+        for n in 0..16 {
+            runs.spawn(async move {
+                let mut shell = Shell::default();
+                let cut = Duration::from_millis(40 * n);
+                let _ = timeout(cut, shell.start(false)).await;
+                let name = shell.container.clone();
+                shell.close().await?;
+                Ok::<_, anyhow::Error>((cut, name))
+            });
+        }
+        let mut names = Vec::new();
+        while let Some(run) = runs.join_next().await {
+            if let (cut, Some(name)) = run?? {
+                names.push((cut, name));
+            }
+        }
+        // A late creation would land well within this time.
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let mut left = Vec::new();
+        for (cut, name) in names {
+            let filter = format!("name={name}");
+            let found = docker()
+                .args(["ps", "-aq", "--filter", &filter])
+                .output()
+                .await?;
+            ensure!(found.status.success(), "docker ps failed");
+            if !found.stdout.is_empty() {
+                left.push(cut);
+                Shell::remove(&mut Some(name)).await?;
+            }
+        }
+        assert!(left.is_empty(), "containers left after cuts at {left:?}");
         Ok(())
     }
 }
