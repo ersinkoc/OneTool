@@ -113,9 +113,11 @@ export function Snippet({ text }: { text: string }) {
   return <div className="snippet"><code>{text}</code><CopyCode/></div>;
 }
 
-export function Install({ version }: { version: string }) {
-  const unix = `sh -c 'installer=$(curl -qfsSL https://github.com/ersinkoc/OneTool/releases/latest/download/install.sh) && sh -c "$installer"'`;
-  const windows = 'irm https://github.com/ersinkoc/OneTool/releases/latest/download/install.ps1 | iex';
+const installers = 'https://github.com/ersinkoc/OneTool/releases/latest/download/';
+
+export function Install() {
+  const unix = `sh -c 'installer=$(curl -qfsSL ${installers}install.sh) && sh -c "$installer"'`;
+  const windows = `irm ${installers}install.ps1 | iex`;
   const [platform, set] = useState('macOS');
   useEffect(() => {
     if (/Windows/.test(navigator.userAgent)) set('Windows');
@@ -127,7 +129,7 @@ export function Install({ version }: { version: string }) {
       {platforms.map(name => <button key={name} onClick={() => set(name)} aria-pressed={name === platform}>{name}</button>)}
     </div>
     <p>{win ? 'Windows x64, including x64 emulation on Windows 11 Arm. Use PowerShell 5.1 or 7.' : platform === 'Linux' ? 'Linux x64 or ARM64 with glibc, OpenSSL 3, curl and sha256sum or shasum.' : 'Apple Silicon or Intel Mac with curl and shasum.'}</p>
-    <p>Choose your platform and review the <a href={`https://github.com/ersinkoc/OneTool/blob/v${version}/install.${win ? 'ps1' : 'sh'}`}>v{version} installer</a> before running this command. It verifies the build source, checksum and version before updating PATH.</p>
+    <p>Choose your platform and review the <a href={`${installers}install.${win ? 'ps1' : 'sh'}`}>installer script</a> before running this command. Both always use the latest release. The script verifies the build source, checksum and version before updating PATH.</p>
     <Snippet key={platform} text={win ? windows : unix}/>
     <p>Need help with PATH or Docker? See the <a href={sitePath('/docs/installation/')}>installation guide</a>.</p>
   </div>;

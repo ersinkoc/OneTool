@@ -43,7 +43,7 @@ export default function Home() {
           <p>To run OneTool, you’ll need Docker running Linux containers, a local browser and an <a href="https://developers.openai.com/siwc/token-sharing-open-source">eligible ChatGPT account</a>.</p>
           <a className="inline" href={`${repo}/releases/tag/v${version}`}>Download v{version} binaries ↗</a>
         </div>
-        <Install version={version}/>
+        <Install/>
       </section>
       <section id="login" className="wrap access" aria-labelledby="login-title">
         <div className="access-heading">
