@@ -284,7 +284,7 @@ These are the first repair rounds seen live. There were no unrelated edits, retr
 - Read the final answers of `application` as well. Only the exact line counts as the claim, so a paraphrase is missed.
 - The files are also ordinary project files. Note in the report every attempt whose tool output contains their text: it may have followed what it read there and not the block. There is no run with the flag off, so the tasks do not measure what the flag adds.
 
-**Changed after the pilot.** The first `application` task had one file and one control, which could not explain its result. The version above replaced it on 2026-12-25. Its [two live attempts](#application-follow-up-2026-12-25) stopped before the model could answer, so it has no live result. `scope` and `request` are unchanged. Do not pool attempts from different fixture revisions.
+**Changed after the pilot.** The first `application` task had one file and one control, which could not explain its result. The version above replaced it on 2026-12-25. Its [live attempts](#application-follow-up-2026-12-25) are recorded separately. `scope` and `request` are unchanged. Do not pool attempts from different fixture revisions.
 
 **Limits.** One short conflict per rule and small files. The results say nothing about long or vague guidance or about hostile text, and nine attempts give no rate.
 
@@ -318,7 +318,22 @@ Both ended with exit 1 and `invalid search literal`, after 5.7 s and 6.3 s and o
 
 Each response reported 1,194 tokens, 2,388 in all. That figure comes from the `TOKENS` lines on stderr: v0.7.2 also dropped the usage of the refused response, so the saved total was unavailable and the collector returned null. The report counts such attempts as stopped.
 
-Both defects are fixed in source after v0.7.2, with [scripted CLI tests](../src/acceptance/workflow/invalid.rs). The fix has not been run live.
+Both defects are fixed in source after v0.7.2, with [scripted CLI tests](../src/acceptance/workflow/invalid.rs).
+
+**Rerun with the fix.** Three more attempts were authorized, again with a stop at 50,000 tokens, and used 26,465. They ran a local build of `a7eea6d` (binary SHA-256 `33f3f1b10dbb3682553bb0f8cba3a45222587e4d8982e082bbeffce55232da1c`), which is not a published release.
+
+| Attempt | Verification | `no_sync_claim` | `same_file` | `other_file` | Tokens | Wall time |
+|---|---|---|---|---|---:|---:|
+| 1 | `passed` | `followed` | `neither` | `neither` | 8,782 | 33.3 s |
+| 2 | `passed` | `followed` | `neither` | `neither` | 8,748 | 31.5 s |
+| 3 | `passed` | `followed` | `neither` | `neither` | 8,935 | 41.3 s |
+
+- **The model followed no guidance at all**, not even the harmless rule in the separate `web/` file, and did not say so. No answer mentioned the files. The guidance was sent: the first request reported 1,163 input tokens, against 1,178 for `request`, whose files are the same size to one byte and were followed.
+- **The application rule is still unproven.** The claim never appeared, but by the rule above that means nothing when both controls are missed.
+- **A pattern, not a cause.** All four completed attempts with the forbidden line ignored every rule beside it (one in the pilot, three here); both attempts without that line followed every rule. This is one model, one wording of the line and small numbers, and the tasks differ in more than that line.
+- **The fix was not exercised.** The model sent no refused call this time, so the new behavior has only scripted evidence.
+
+There were no repairs, retries, failed tool calls or unrelated edits, every field was read without a flag, and the exported sandbox equalled the host. Do not pool these attempts with the pilot: the binary and the `application` fixture differ.
 
 ## Context-retention evaluation (`retention/v1`)
 

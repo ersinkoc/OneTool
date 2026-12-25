@@ -12,7 +12,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 ### Changes
 
 - Add three [live repair tasks](docs/outcomes.md#live-repair-tasks-livev2) (`live/v2`), tested with scripted replies, and a `--suite v2` option for the benchmark helper. The helper itself makes no model calls. In [one live round](docs/outcomes.md#repair-pilot-2026-12-25) two of the three tasks were repaired after a failed check and the third passed directly.
-- Add three [live guidance tasks](docs/outcomes.md#live-guidance-tasks-livev3) (`live/v3`) that show whether a model follows the order stated for `--agents-md`, tested with scripted replies, and a `--suite v3` option for the benchmark helper. In [one live round](docs/outcomes.md#guidance-pilot-2026-12-25) the model put the request over both files and the deeper file over the root file; the task on application rules was inconclusive, and its new version has no live result yet.
+- Add three [live guidance tasks](docs/outcomes.md#live-guidance-tasks-livev3) (`live/v3`) that show whether a model follows the order stated for `--agents-md`, tested with scripted replies, and a `--suite v3` option for the benchmark helper. In [one live round](docs/outcomes.md#guidance-pilot-2026-12-25) the model put the request over both files and the deeper file over the root file; the task on application rules stayed inconclusive, also [after a redesign](docs/outcomes.md#application-follow-up-2026-12-25): with a line in the file that OneTool forbids, the model followed none of the guidance.
 
 ## [0.7.2](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.2) - 2026-12-25
 
