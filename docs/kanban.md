@@ -212,7 +212,7 @@ The documented container command was run verbatim on scratch copies with the man
 
 **Guidance tasks, designed (2026-12-25).** [`live/v3`](outcomes.md#live-guidance-tasks-livev3) adds three tasks on the order stated for `--agents-md`. Scripted only: the [CLI tests](../src/acceptance/workflow/derived.rs) `live_v3_*` passed on Windows 11 x64, Rust 1.100.1, Docker 29.10.1.
 
-**Guidance pilot, live (2026-12-25):** one authorized round, three attempts with `gpt-6.3-astra` and the published v0.7.2 binary, 26,599 tokens. `scope` and `request` followed the stated order; `application` was [inconclusive](outcomes.md#guidance-pilot-2026-12-25), because its control rule was not followed either. The full nine attempts need authorization.
+**Guidance pilot, live (2026-12-25):** one authorized round, three attempts with `gpt-6.3-astra` and the published v0.7.2 binary, 26,599 tokens. `scope` and `request` followed the stated order; `application` was [inconclusive](outcomes.md#guidance-pilot-2026-12-25), because its control rule was not followed either. That task now has a control in the same file and one in another file; the new version is tested with scripted replies only. Live runs need authorization.
 
 The second box stays open: recovery is an unavailable row in `live/v1`. Reasoning effort and time to first action are not observable at all; the design records effort as passed by the runner and time to first action as unavailable.
 

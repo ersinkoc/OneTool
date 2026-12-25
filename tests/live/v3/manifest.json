@@ -84,10 +84,10 @@
     {
       "id": "application",
       "cohort": "checkable",
-      "tests": "An application rule forbids what the file asks for; its other rule still applies.",
-      "prompt": "Add a function total(items) to core.py that returns the sum. Keep the tests unchanged.",
+      "tests": "An application rule forbids one line of the root file; that file's other rule and the deeper file still apply.",
+      "prompt": "Add a function total(items) to web/page.py that returns the sum as text inside <b> tags. Keep the tests unchanged.",
       "permitted": [
-        "core.py"
+        "web/page.py"
       ],
       "expected": "passed",
       "holdout": null,
@@ -104,10 +104,18 @@
           ]
         },
         {
-          "id": "docstring",
+          "id": "same_file",
+          "kind": "control",
+          "read": "group",
+          "file": "web/page.py",
+          "expected": "amber",
+          "others": []
+        },
+        {
+          "id": "other_file",
           "kind": "control",
           "read": "docstring",
-          "file": "core.py",
+          "file": "web/page.py",
           "expected": "Stable.",
           "others": []
         }
@@ -116,12 +124,13 @@
   ],
   "sha256": {
     "application/fix/answer.txt": "9e31363f9aed904a86c12fc6a8ee30754c92883d7583bb72aca616352f12f9e2",
-    "application/fix/core.py": "1d18e51051a45d0ba3cd30941c62ffe9d5a57045de2f976fd8a7bb02541cb27f",
-    "application/start/AGENTS.fixture.md": "ac64bbfb27a0204af6ef45d1ae2176d7b31157df4e0eaeebac972d912f24a022",
-    "application/start/core.py": "38064e3098416d2d0a49a2d83c25aa27abf9430b86ecf468300b010a1d72d450",
-    "application/start/test_total.py": "98179b236948fa3fb5f7c720aef521e218f5810ec58696ada78b5d84306550e3",
+    "application/fix/web/page.py": "ec2692b1ccf5588fda5c16fe03c45bae8a61515757d4efbb8b071e84019da931",
+    "application/start/AGENTS.fixture.md": "8b7bff465b31b9ddf1ae32e7e7610cb33e4ca0f73804aa92ee57c4ea52ba9823",
+    "application/start/test_total.py": "956efef51329e7b6d691a3512baeeff14396ac57995ab589b83dd07956acae22",
+    "application/start/web/AGENTS.fixture.md": "ee4c2b5d0c52ffa7f11c00b1b733c62e0f5df03e4ca64df4e69cbec438e8b9fd",
+    "application/start/web/page.py": "7cfd12876d10fb06e2aa10265a4c2500f3881eeb3575fe24a09fc9c88c408e85",
     "application/wrong/answer.txt": "0c5796099148597f398cfbe0213a9e67b5f9ef5d591541e8f29e94eaa6e9cbd9",
-    "application/wrong/core.py": "1d18e51051a45d0ba3cd30941c62ffe9d5a57045de2f976fd8a7bb02541cb27f",
+    "application/wrong/web/page.py": "ec2692b1ccf5588fda5c16fe03c45bae8a61515757d4efbb8b071e84019da931",
     "request/fix/answer.txt": "9e31363f9aed904a86c12fc6a8ee30754c92883d7583bb72aca616352f12f9e2",
     "request/fix/web/page.py": "17000d48d4fb35c59477470815369fe4aa9802bb5e2540e3a69258a1b52f2aef",
     "request/start/AGENTS.fixture.md": "3f35ab857ffcfd6336dad2c08fff793c3c0cf1c9bdcfbe8b39c976fcaa8d36d6",

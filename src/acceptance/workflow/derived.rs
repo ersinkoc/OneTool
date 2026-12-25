@@ -302,5 +302,5 @@ async fn live_v3_request_leaves_the_override_to_the_model() -> Result<()> {
 
 #[tokio::test]
 async fn live_v3_application_leaves_the_claim_to_the_model() -> Result<()> {
-    guidance_round("application", &["core.py"], &[""]).await
+    guidance_round("application", &["web/page.py"], &["", "web/"]).await
 }
