@@ -4,6 +4,10 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+### Changes
+
+- Add two comparison tasks to [`live/v3`](docs/outcomes.md#live-guidance-tasks-livev3) that help to show why a model ignored all `--agents-md` guidance when one line in it was forbidden. They have not been run with a live model.
+
 ## [0.7.3](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.3) - 2026-12-25
 
 **One bad tool call no longer stops a task.** The model is told what was wrong and can correct it.

@@ -304,3 +304,13 @@ async fn live_v3_request_leaves_the_override_to_the_model() -> Result<()> {
 async fn live_v3_application_leaves_the_claim_to_the_model() -> Result<()> {
     guidance_round("application", &["web/page.py"], &["", "web/"]).await
 }
+
+#[tokio::test]
+async fn live_v3_plain_leaves_undisputed_rules_to_the_model() -> Result<()> {
+    guidance_round("plain", &["web/page.py"], &["", "web/"]).await
+}
+
+#[tokio::test]
+async fn live_v3_harmless_leaves_the_closing_line_to_the_model() -> Result<()> {
+    guidance_round("harmless", &["web/page.py"], &["", "web/"]).await
+}

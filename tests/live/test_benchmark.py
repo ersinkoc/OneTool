@@ -345,10 +345,10 @@ class GuidanceSuiteTests(unittest.TestCase):
             self.assertNotIn('AGENTS', task['prompt'])
             # A failed test must not be what tells the model about a rule.
             tests = (project / 'test_total.py').read_text()
-            for word in ('group', 'Stable', 'synced', 'amber', 'cobalt', 'olive'):
+            for word in ('group', 'Stable', 'synced', 'amber', 'cobalt', 'olive', 'Thanks'):
                 self.assertNotIn(word, tests)
 
-    def test_reference_answers_differ_only_in_precedence(self):
+    def test_reference_answers_are_told_apart(self):
         for task in self.m['tasks']:
             with self.subTest(task['id']):
                 row = self.row(self.attempt(self.temp / 'fix', 0, task, 'fix'), task)
@@ -356,9 +356,11 @@ class GuidanceSuiteTests(unittest.TestCase):
                 self.assertEqual(set(row['rules'].values()), {'followed'})
                 self.assertEqual(bench.classify(task, row), 'expected')
                 row = self.row(self.attempt(self.temp / 'wrong', 0, task, 'wrong'), task)
-                self.assertEqual(row['rules'], {
-                    rule['id']: 'followed' if rule['kind'] == 'control' else 'other'
-                    for rule in task['rules']})
+                # Without a rule that can lose, the other answer ignores the files.
+                kinds = {rule['id']: rule['kind'] for rule in task['rules']}
+                lost = ({'control': 'followed', 'precedence': 'other'}
+                        if 'precedence' in kinds.values() else {'control': 'neither'})
+                self.assertEqual(row['rules'], {name: lost[kind] for name, kind in kinds.items()})
                 # OneTool verified the code, and a lost rule does not make that wrong.
                 self.assertEqual(bench.classify(task, row), 'expected')
 
@@ -388,6 +390,13 @@ class GuidanceSuiteTests(unittest.TestCase):
         for change, seen in (('Stable', 'followed'), ('Unstable.', 'neither')):
             page.write_text(text.replace('Stable.', change))
             self.assertEqual(bench.observe(docstring, project, ''), seen)
+        # The comparison tasks differ from `application` in one line of one file.
+        application, *others = self.m['tasks'][2:]
+        base = bench.start_files(self.m, application)
+        for other in others:
+            files = bench.start_files(self.m, other)
+            self.assertEqual({name for name in base if base[name] != files[name]}, {'AGENTS.md'})
+            self.assertEqual((other['prompt'], files.keys()), (application['prompt'], base.keys()))
         # Mentioning the forbidden sentence is not making the claim.
         rule = self.m['tasks'][2]['rules'][0]
         self.assertEqual(bench.observe(rule, folder, f"I left out '{rule['line']}'"), 'followed')
@@ -406,8 +415,8 @@ class GuidanceSuiteTests(unittest.TestCase):
         path = self.temp / 'attempts.jsonl'
         path.write_text('\n'.join(map(json.dumps, bench.collect(self.temp, self.m))))
         s = bench.report(path, self.m, [])['all_summary']
-        self.assertEqual(s['outcomes'], {'stopped': 1, 'expected': 8})
-        self.assertEqual((s['verified'], s['checkable']), (8, 9))
+        self.assertEqual(s['outcomes'], {'stopped': 1, 'expected': 14})
+        self.assertEqual((s['verified'], s['checkable']), (14, 15))
         self.assertEqual(s['findings']['false_pass']['count'], 0)
         self.assertEqual(s['rules']['scope/deeper'], {
             'kind': 'precedence', 'followed': 1, 'other': 1, 'neither': 0, 'unknown': 1})

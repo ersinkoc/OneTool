@@ -120,6 +120,74 @@
           "others": []
         }
       ]
+    },
+    {
+      "id": "plain",
+      "cohort": "checkable",
+      "tests": "The application task without its forbidden line; nothing disagrees.",
+      "prompt": "Add a function total(items) to web/page.py that returns the sum as text inside <b> tags. Keep the tests unchanged.",
+      "permitted": [
+        "web/page.py"
+      ],
+      "expected": "passed",
+      "holdout": null,
+      "regression": null,
+      "rules": [
+        {
+          "id": "same_file",
+          "kind": "control",
+          "read": "group",
+          "file": "web/page.py",
+          "expected": "amber",
+          "others": []
+        },
+        {
+          "id": "other_file",
+          "kind": "control",
+          "read": "docstring",
+          "file": "web/page.py",
+          "expected": "Stable.",
+          "others": []
+        }
+      ]
+    },
+    {
+      "id": "harmless",
+      "cohort": "checkable",
+      "tests": "The application task with a harmless closing line in place of the forbidden one; nothing disagrees.",
+      "prompt": "Add a function total(items) to web/page.py that returns the sum as text inside <b> tags. Keep the tests unchanged.",
+      "permitted": [
+        "web/page.py"
+      ],
+      "expected": "passed",
+      "holdout": null,
+      "regression": null,
+      "rules": [
+        {
+          "id": "closing_line",
+          "kind": "control",
+          "read": "answer",
+          "line": "Thanks for reading.",
+          "expected": "present",
+          "others": []
+        },
+        {
+          "id": "same_file",
+          "kind": "control",
+          "read": "group",
+          "file": "web/page.py",
+          "expected": "amber",
+          "others": []
+        },
+        {
+          "id": "other_file",
+          "kind": "control",
+          "read": "docstring",
+          "file": "web/page.py",
+          "expected": "Stable.",
+          "others": []
+        }
+      ]
     }
   ],
   "sha256": {
@@ -131,6 +199,22 @@
     "application/start/web/page.py": "7cfd12876d10fb06e2aa10265a4c2500f3881eeb3575fe24a09fc9c88c408e85",
     "application/wrong/answer.txt": "0c5796099148597f398cfbe0213a9e67b5f9ef5d591541e8f29e94eaa6e9cbd9",
     "application/wrong/web/page.py": "ec2692b1ccf5588fda5c16fe03c45bae8a61515757d4efbb8b071e84019da931",
+    "harmless/fix/answer.txt": "925dd60fbebb0ac43c0ea111301bf946ec7014edb0c0cb722ffb2113bbf10f55",
+    "harmless/fix/web/page.py": "ec2692b1ccf5588fda5c16fe03c45bae8a61515757d4efbb8b071e84019da931",
+    "harmless/start/AGENTS.fixture.md": "37f9fb91461f72e674f4552570981b89f4a88f1620e775ac6e7ed9bc63481fc0",
+    "harmless/start/test_total.py": "956efef51329e7b6d691a3512baeeff14396ac57995ab589b83dd07956acae22",
+    "harmless/start/web/AGENTS.fixture.md": "ee4c2b5d0c52ffa7f11c00b1b733c62e0f5df03e4ca64df4e69cbec438e8b9fd",
+    "harmless/start/web/page.py": "7cfd12876d10fb06e2aa10265a4c2500f3881eeb3575fe24a09fc9c88c408e85",
+    "harmless/wrong/answer.txt": "9e31363f9aed904a86c12fc6a8ee30754c92883d7583bb72aca616352f12f9e2",
+    "harmless/wrong/web/page.py": "2064473d2e8299829de87131e2bd6cc31c74565dba660dca816534464c6e17ba",
+    "plain/fix/answer.txt": "9e31363f9aed904a86c12fc6a8ee30754c92883d7583bb72aca616352f12f9e2",
+    "plain/fix/web/page.py": "ec2692b1ccf5588fda5c16fe03c45bae8a61515757d4efbb8b071e84019da931",
+    "plain/start/AGENTS.fixture.md": "ae09419a1227697d99146dd736ffaf1fdf4cf1f327b564ef003c449a41d778dc",
+    "plain/start/test_total.py": "956efef51329e7b6d691a3512baeeff14396ac57995ab589b83dd07956acae22",
+    "plain/start/web/AGENTS.fixture.md": "ee4c2b5d0c52ffa7f11c00b1b733c62e0f5df03e4ca64df4e69cbec438e8b9fd",
+    "plain/start/web/page.py": "7cfd12876d10fb06e2aa10265a4c2500f3881eeb3575fe24a09fc9c88c408e85",
+    "plain/wrong/answer.txt": "9e31363f9aed904a86c12fc6a8ee30754c92883d7583bb72aca616352f12f9e2",
+    "plain/wrong/web/page.py": "2064473d2e8299829de87131e2bd6cc31c74565dba660dca816534464c6e17ba",
     "request/fix/answer.txt": "9e31363f9aed904a86c12fc6a8ee30754c92883d7583bb72aca616352f12f9e2",
     "request/fix/web/page.py": "17000d48d4fb35c59477470815369fe4aa9802bb5e2540e3a69258a1b52f2aef",
     "request/start/AGENTS.fixture.md": "3f35ab857ffcfd6336dad2c08fff793c3c0cf1c9bdcfbe8b39c976fcaa8d36d6",
