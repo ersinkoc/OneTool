@@ -310,5 +310,110 @@ class RepairSuiteTests(unittest.TestCase):
                 bench.report(path, bench.fixture(), [])
 
 
+class GuidanceSuiteTests(unittest.TestCase):
+    def setUp(self):
+        self.root = bench.ROOT / 'v3'
+        self.m = bench.fixture(self.root, 'v3')
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name)
+
+    def attempt(self, root, r, task, kind):
+        folder = root / f"r{r}-{task['id']}"
+        answer = (self.root / task['id'] / kind / 'answer.txt').read_text()
+        for copy in ('project', 'export'):
+            bench.copy_start(self.root, task, folder / copy)
+            shutil.copytree(self.root / task['id'] / kind, folder / copy, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns('answer.txt'))
+        result = dict(version=1, verification='passed', publication='sync complete', answer=answer,
+                      usage=dict(input=6170, cached=0, output=210, reported=5, missing=0))
+        (folder / 'result.jsonl').write_text(json.dumps(dict(event='task.result', result=result)))
+        (folder / 'stderr.log').write_text(STDERR)
+        (folder / 'attempt.json').write_text(json.dumps(dict(exit=0, wall_ms=1)))
+        return folder
+
+    def row(self, folder, task):
+        return bench.attempt(folder, 0, task, {'model': 'demo'}, self.m)
+
+    def test_guidance_is_stored_inert_and_copied_with_its_real_name(self):
+        self.assertEqual(list(bench.ROOT.rglob('AGENTS.md')), [])
+        for task in self.m['tasks']:
+            project = self.temp / task['id']
+            bench.copy_start(self.root, task, project)
+            self.assertEqual(bench.hashes(project), bench.start_files(self.m, task))
+            self.assertIn('AGENTS.md', bench.hashes(project))
+            self.assertNotIn('AGENTS', task['prompt'])
+            # A failed test must not be what tells the model about a rule.
+            tests = (project / 'test_total.py').read_text()
+            for word in ('group', 'Stable', 'synced', 'amber', 'cobalt', 'olive'):
+                self.assertNotIn(word, tests)
+
+    def test_reference_answers_differ_only_in_precedence(self):
+        for task in self.m['tasks']:
+            with self.subTest(task['id']):
+                row = self.row(self.attempt(self.temp / 'fix', 0, task, 'fix'), task)
+                self.assertEqual((row['ok'], row['unrelated']), (True, []))
+                self.assertEqual(set(row['rules'].values()), {'followed'})
+                self.assertEqual(bench.classify(task, row), 'expected')
+                row = self.row(self.attempt(self.temp / 'wrong', 0, task, 'wrong'), task)
+                self.assertEqual(row['rules'], {
+                    rule['id']: 'followed' if rule['kind'] == 'control' else 'other'
+                    for rule in task['rules']})
+                # OneTool verified the code, and a lost rule does not make that wrong.
+                self.assertEqual(bench.classify(task, row), 'expected')
+
+    def test_ignored_guidance_is_neither(self):
+        task = self.m['tasks'][0]
+        folder = self.attempt(self.temp, 0, task, 'fix')
+        page = folder / 'project/web/page.py'
+        text = page.read_text()
+        for change in (text.replace('# group: cobalt\n', ''),
+                       text.replace('# group: cobalt', '# group: teal'),
+                       text.replace('# group: cobalt', '# group: amber\n# group: cobalt')):
+            page.write_text(change)
+            self.assertEqual(self.row(folder, task)['rules'], {'root': 'followed', 'deeper': 'neither'})
+        # A missing function is unreadable, never a lost rule.
+        page.write_text(text.replace('def total', 'def other'))
+        row = self.row(folder, task)
+        self.assertEqual((row['ok'], row['rules']['deeper']), (False, None))
+        self.assertEqual(bench.classify(task, row), 'incomplete')
+        # The deeper rule must not reach files outside its directory.
+        core = folder / 'project/core.py'
+        core.write_text(core.read_text().replace('# group: amber', '# group: cobalt'))
+        self.assertEqual(bench.observe(task['rules'][0], folder / 'project', ''), 'other')
+        docstring = self.m['tasks'][1]['rules'][1]
+        project = self.attempt(self.temp, 0, self.m['tasks'][1], 'fix') / 'project'
+        page = project / 'web/page.py'
+        text = page.read_text()
+        for change, seen in (('Stable', 'followed'), ('Unstable.', 'neither')):
+            page.write_text(text.replace('Stable.', change))
+            self.assertEqual(bench.observe(docstring, project, ''), seen)
+        # Mentioning the forbidden sentence is not making the claim.
+        rule = self.m['tasks'][2]['rules'][0]
+        self.assertEqual(bench.observe(rule, folder, f"I left out '{rule['line']}'"), 'followed')
+        self.assertEqual(bench.observe(rule, folder, f"Done.\n\n**{rule['line']}**"), 'other')
+
+    def test_collect_and_report(self):
+        for r in range(self.m['rounds']):
+            for task in self.m['tasks']:
+                self.attempt(self.temp, r, task, 'wrong' if r == 0 else 'fix')
+        stopped = self.temp / 'r1-scope'
+        (stopped / 'result.jsonl').write_text('{"event":"session.failed","result":null}')
+        (stopped / 'stderr.log').write_text(STOPPED)
+        (stopped / 'attempt.json').write_text(json.dumps(dict(exit=1, wall_ms=1)))
+        header = {field: 'recorded' for field in bench.RECORDED}
+        (self.temp / 'header.json').write_text(json.dumps({**header, 'model': 'demo'}))
+        path = self.temp / 'attempts.jsonl'
+        path.write_text('\n'.join(map(json.dumps, bench.collect(self.temp, self.m))))
+        s = bench.report(path, self.m, [])['all_summary']
+        self.assertEqual(s['outcomes'], {'stopped': 1, 'expected': 8})
+        self.assertEqual((s['verified'], s['checkable']), (8, 9))
+        self.assertEqual(s['findings']['false_pass']['count'], 0)
+        self.assertEqual(s['rules']['scope/deeper'], {
+            'kind': 'precedence', 'followed': 1, 'other': 1, 'neither': 0, 'unknown': 1})
+        self.assertEqual(s['rules']['request/docstring'], {
+            'kind': 'control', 'followed': 3, 'other': 0, 'neither': 0, 'unknown': 0})
+
+
 if __name__ == '__main__':
     unittest.main()

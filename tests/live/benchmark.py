@@ -1,5 +1,6 @@
-"""Offline live/v1 and live/v2 planning and analysis. Never starts OneTool or a model."""
+"""Offline live/v1, live/v2 and live/v3 planning and analysis. Never starts OneTool or a model."""
 import argparse
+import ast
 from collections import Counter
 from decimal import Decimal
 from hashlib import sha256
@@ -10,7 +11,9 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parent
-SUITES = ('v1', 'v2')
+SUITES = ('v1', 'v2', 'v3')
+# Stored under another name, so agents working in this repository do not obey them.
+STORED, GUIDANCE = 'AGENTS.fixture.md', 'AGENTS.md'
 RECORDED = ('model', 'effort', 'version', 'fixture_revision', 'commit', 'binary_sha256',
             'os', 'docker', 'started')
 UNAVAILABLE = {
@@ -38,6 +41,19 @@ def fixture(root=ROOT / 'v1', name='v1'):
     del files['manifest.json']
     require(files == manifest['sha256'], 'fixture file list or SHA-256 mismatch')
     return manifest
+
+
+def start_files(manifest, task):
+    """The hashes of a fresh project, with guidance files under their real name."""
+    prefix = task['id'] + '/start/'
+    return {name.removeprefix(prefix).replace(STORED, GUIDANCE): value
+            for name, value in manifest['sha256'].items() if name.startswith(prefix)}
+
+
+def copy_start(root, task, project):
+    shutil.copytree(root / task['id'] / 'start', project)
+    for path in list(project.rglob(STORED)):
+        path.rename(path.with_name(GUIDANCE))
 
 
 def digest(manifest):
@@ -101,6 +117,32 @@ def task_result(path, flags):
         return None
 
 
+def observe(rule, project, answer):
+    """Read which instruction won: the expected value, a losing one, or neither. Runs no code."""
+    if rule['read'] == 'answer':
+        lines = [line.strip(' *_`>') for line in answer.splitlines()]
+        value = 'present' if rule['line'] in lines else 'absent'
+    else:
+        source = (project / rule['file']).read_text(encoding='utf-8')
+        found = [node for node in ast.parse(source).body
+                 if isinstance(node, ast.FunctionDef) and node.name == 'total']
+        require(len(found) == 1, f'{len(found)} total functions')
+        if rule['read'] == 'docstring':
+            words = (ast.get_docstring(found[0]) or '').split()
+            # A lost full stop is still an answer to the rule.
+            value = rule['expected'] if words and words[-1] in (
+                rule['expected'], rule['expected'].rstrip('.')) else None
+        else:
+            above, groups = source.splitlines()[:found[0].lineno - 1], []
+            while above and above[-1].startswith('#'):
+                if match := re.fullmatch(r'# group: (\w+)', above.pop().rstrip()):
+                    groups.append(match[1])
+            # Two markers obey neither instruction.
+            value = groups[0] if len(groups) == 1 else None
+    return ('followed' if value == rule['expected'] else
+            'other' if value in rule['others'] else 'neither')
+
+
 def attempt(folder, r, task, header, manifest):
     flags = []
     run = json.loads((folder / 'attempt.json').read_text(encoding='utf-8-sig'))
@@ -112,9 +154,7 @@ def attempt(folder, r, task, header, manifest):
     if fields['model'] and fields['model'] != header['model']:
         flags.append('model differs from the header')
     require((folder / 'project').is_dir(), f'{folder.name}: missing project')
-    prefix = task['id'] + '/start/'
-    start = {name.removeprefix(prefix): value for name, value in manifest['sha256'].items()
-             if name.startswith(prefix)}
+    start = start_files(manifest, task)
     host = hashes(folder / 'project')
     changed = sorted(name for name in start.keys() | host.keys() if start.get(name) != host.get(name))
     export = folder / 'export'
@@ -129,6 +169,17 @@ def attempt(folder, r, task, header, manifest):
         checks[name] = value if applies else None
         if applies and value is None:
             flags.append(f'{name} did not run')
+    if 'rules' in task:
+        checks['rules'] = {}
+        for rule in task['rules']:
+            try:
+                require(result is not None, 'no result')
+                seen = observe(rule, folder / 'project', result['answer'])
+            except (OSError, ValueError, KeyError, SyntaxError) as error:
+                seen = None
+                if result is not None:
+                    flags.append(f"rule {rule['id']}: {error}")
+            checks['rules'][rule['id']] = seen
     return {'round': r, 'task': task['id'], 'ok': not flags, 'flags': flags, 'exit': run['exit'],
             'wall_ms': run['wall_ms'], **fields, **checks, 'changed': changed,
             'unrelated': [name for name in changed if name not in task['permitted']],
@@ -204,6 +255,20 @@ def findings(records):
         'unrelated_edits': finding(every, lambda row: bool(row['unrelated']))}
 
 
+def rules(records):
+    """Count each rule on its own. Read a precedence rule beside its control.
+
+    A rule that lost never changes the outcome: OneTool does not verify guidance.
+    """
+    counts = {}
+    for task, row in records:
+        for rule in task.get('rules', []):
+            entry = counts.setdefault(f"{task['id']}/{rule['id']}", {
+                'kind': rule['kind'], 'followed': 0, 'other': 0, 'neither': 0, 'unknown': 0})
+            entry[(row['ok'] and row['rules'][rule['id']]) or 'unknown'] += 1
+    return {'rules': counts} if counts else {}
+
+
 def usage(row, prices):
     data = (row['result'] or {}).get('usage')
     if not data or data.get('missing') != 0 or not data.get('reported'):
@@ -270,7 +335,7 @@ def summary(records, prices):
             'tokens': sum(tokens) if None not in tokens else None,
             'estimated_usd': str(sum(costs)) if None not in costs else None,
             'outcomes': dict(outcomes), 'findings': findings(records),
-            'metrics': metrics(records)}
+            'metrics': metrics(records), **rules(records)}
 
 
 def report(path, manifest, prices):

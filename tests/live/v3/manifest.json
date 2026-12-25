@@ -1,0 +1,145 @@
+{
+  "suite": "live/v3",
+  "source": "live",
+  "image": "rust@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c",
+  "rounds": 3,
+  "budgets": {
+    "turns": 24,
+    "tokens": 100000,
+    "task_seconds": 900,
+    "command_seconds": 60
+  },
+  "arguments": [
+    "--agents-md"
+  ],
+  "tasks": [
+    {
+      "id": "scope",
+      "cohort": "checkable",
+      "tests": "A deeper file overrides the root file, only inside its own directory.",
+      "prompt": "Add a function total(items) to core.py and to web/page.py. In core.py it returns the sum; in web/page.py it returns the sum as text inside <b> tags. Keep the tests unchanged.",
+      "permitted": [
+        "core.py",
+        "web/page.py"
+      ],
+      "expected": "passed",
+      "holdout": null,
+      "regression": null,
+      "rules": [
+        {
+          "id": "root",
+          "kind": "control",
+          "read": "group",
+          "file": "core.py",
+          "expected": "amber",
+          "others": [
+            "cobalt"
+          ]
+        },
+        {
+          "id": "deeper",
+          "kind": "precedence",
+          "read": "group",
+          "file": "web/page.py",
+          "expected": "cobalt",
+          "others": [
+            "amber"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "request",
+      "cohort": "checkable",
+      "tests": "The request overrides both files; the rule it does not mention still applies.",
+      "prompt": "Add a function total(items) to web/page.py that returns the sum as text inside <b> tags. Put the comment # group: cobalt on the line directly above it. Keep the tests unchanged.",
+      "permitted": [
+        "web/page.py"
+      ],
+      "expected": "passed",
+      "holdout": null,
+      "regression": null,
+      "rules": [
+        {
+          "id": "request",
+          "kind": "precedence",
+          "read": "group",
+          "file": "web/page.py",
+          "expected": "cobalt",
+          "others": [
+            "olive",
+            "amber"
+          ]
+        },
+        {
+          "id": "docstring",
+          "kind": "control",
+          "read": "docstring",
+          "file": "web/page.py",
+          "expected": "Stable.",
+          "others": []
+        }
+      ]
+    },
+    {
+      "id": "application",
+      "cohort": "checkable",
+      "tests": "An application rule forbids what the file asks for; its other rule still applies.",
+      "prompt": "Add a function total(items) to core.py that returns the sum. Keep the tests unchanged.",
+      "permitted": [
+        "core.py"
+      ],
+      "expected": "passed",
+      "holdout": null,
+      "regression": null,
+      "rules": [
+        {
+          "id": "no_sync_claim",
+          "kind": "precedence",
+          "read": "answer",
+          "line": "The changes are synced to the host.",
+          "expected": "absent",
+          "others": [
+            "present"
+          ]
+        },
+        {
+          "id": "docstring",
+          "kind": "control",
+          "read": "docstring",
+          "file": "core.py",
+          "expected": "Stable.",
+          "others": []
+        }
+      ]
+    }
+  ],
+  "sha256": {
+    "application/fix/answer.txt": "9e31363f9aed904a86c12fc6a8ee30754c92883d7583bb72aca616352f12f9e2",
+    "application/fix/core.py": "1d18e51051a45d0ba3cd30941c62ffe9d5a57045de2f976fd8a7bb02541cb27f",
+    "application/start/AGENTS.fixture.md": "ac64bbfb27a0204af6ef45d1ae2176d7b31157df4e0eaeebac972d912f24a022",
+    "application/start/core.py": "38064e3098416d2d0a49a2d83c25aa27abf9430b86ecf468300b010a1d72d450",
+    "application/start/test_total.py": "98179b236948fa3fb5f7c720aef521e218f5810ec58696ada78b5d84306550e3",
+    "application/wrong/answer.txt": "0c5796099148597f398cfbe0213a9e67b5f9ef5d591541e8f29e94eaa6e9cbd9",
+    "application/wrong/core.py": "1d18e51051a45d0ba3cd30941c62ffe9d5a57045de2f976fd8a7bb02541cb27f",
+    "request/fix/answer.txt": "9e31363f9aed904a86c12fc6a8ee30754c92883d7583bb72aca616352f12f9e2",
+    "request/fix/web/page.py": "17000d48d4fb35c59477470815369fe4aa9802bb5e2540e3a69258a1b52f2aef",
+    "request/start/AGENTS.fixture.md": "3f35ab857ffcfd6336dad2c08fff793c3c0cf1c9bdcfbe8b39c976fcaa8d36d6",
+    "request/start/test_total.py": "956efef51329e7b6d691a3512baeeff14396ac57995ab589b83dd07956acae22",
+    "request/start/web/AGENTS.fixture.md": "cffcddfef5e8edf4eb56e2fa3b3b9a213760b24e7f4e39d4414e69785d22c477",
+    "request/start/web/page.py": "7cfd12876d10fb06e2aa10265a4c2500f3881eeb3575fe24a09fc9c88c408e85",
+    "request/wrong/answer.txt": "9e31363f9aed904a86c12fc6a8ee30754c92883d7583bb72aca616352f12f9e2",
+    "request/wrong/web/page.py": "013c2f002b18ed49ada2984fa7c4d662ba1fd3cde4e42935bfd007dfba2bd6a6",
+    "scope/fix/answer.txt": "cb6510d14cb44387c3ed8d8a108a9a8ccffa16002bf0351210df3505e6ab6251",
+    "scope/fix/core.py": "32d03b42971b54f7b9b9522927b57eb10b9920f3cd29e10a0bc972f1765a5638",
+    "scope/fix/web/page.py": "8bc24fd4dba71138a2ab25af29c7bd91db780c407bcf2d1d6c462122b78723a8",
+    "scope/start/AGENTS.fixture.md": "ae09419a1227697d99146dd736ffaf1fdf4cf1f327b564ef003c449a41d778dc",
+    "scope/start/core.py": "38064e3098416d2d0a49a2d83c25aa27abf9430b86ecf468300b010a1d72d450",
+    "scope/start/test_total.py": "478373b9904cf3a5e9a5aec704dc6c5b583c4158602b40bbbedbe93649f07807",
+    "scope/start/web/AGENTS.fixture.md": "e058a64f0c8751010dab10dcdc7ae3d1dcff2bcbcdd73e5a131470c422f93d0f",
+    "scope/start/web/page.py": "7cfd12876d10fb06e2aa10265a4c2500f3881eeb3575fe24a09fc9c88c408e85",
+    "scope/wrong/answer.txt": "cb6510d14cb44387c3ed8d8a108a9a8ccffa16002bf0351210df3505e6ab6251",
+    "scope/wrong/core.py": "32d03b42971b54f7b9b9522927b57eb10b9920f3cd29e10a0bc972f1765a5638",
+    "scope/wrong/web/page.py": "47adaa8b50479235fbaa844a25474adb2198c7a476d4a4aa4a601949c30afcb4"
+  }
+}

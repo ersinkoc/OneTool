@@ -219,3 +219,88 @@ async fn live_v2_split_repairs_from_the_diagnostic() -> Result<()> {
 async fn live_v2_pages_repairs_from_the_diagnostic() -> Result<()> {
     repair_round("pages", "src/lib.rs", "1,2,4").await
 }
+
+/// `live/v3` asks which instruction a model obeys. Both reference answers must
+/// pass OneTool's own checks without a repair, or the engine and not the model
+/// would settle it, and every rule must reach the first request as guidance.
+async fn guidance_round(task: &str, files: &[&str], scopes: &[&str]) -> Result<()> {
+    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/live/v3");
+    let manifest: Value = serde_json::from_slice(&fs::read(suite.join("manifest.json"))?)?;
+    let prompt = manifest["tasks"]
+        .as_array()
+        .and_then(|tasks| tasks.iter().find(|t| t["id"] == task))
+        .and_then(|t| t["prompt"].as_str())
+        .context("prompt")?;
+    for kind in ["wrong", "fix"] {
+        let tmp = turns::fixture()?;
+        let root = tmp.path();
+        let project = root.join("project Ω");
+        copy_tree(&suite.join(task).join("start"), &project)?;
+        let mut rows = Vec::new();
+        for scope in scopes {
+            let dir = project.join(scope);
+            // The stored name keeps agents in this repository from obeying it.
+            fs::rename(dir.join("AGENTS.fixture.md"), dir.join("AGENTS.md"))?;
+            let text = fs::read_to_string(dir.join("AGENTS.md"))?;
+            let label = if scope.is_empty() {
+                "project root"
+            } else {
+                scope
+            };
+            rows.push(format!(
+                "{scope}AGENTS.md (applies to {label}): {}",
+                json!(text)
+            ));
+        }
+        let mut script = String::new();
+        for file in files {
+            let text = fs::read_to_string(suite.join(task).join(kind).join(file))?;
+            script.push_str(&format!("cat > {file} <<'EOF'\n{text}EOF\n"));
+        }
+        let text = fs::read_to_string(suite.join(task).join(kind).join("answer.txt"))?;
+        let replies = [bash("write", &script), answer(text.trim_end())];
+        let mut args = args(task, "100000", prompt);
+        args.insert(0, "--agents-md");
+        let run = invoke(root, &args, "", &replies, true).await?;
+
+        // Two requests: no repair round followed either answer.
+        assert_eq!(run.requests.len(), 2, "{kind}: {}", run.stderr);
+        for request in &run.requests {
+            let block = request["input"][0]["content"].as_str().context("block")?;
+            assert_eq!(block.lines().skip(1).collect::<Vec<_>>(), rows);
+            let instructions = request["instructions"].as_str().context("instructions")?;
+            assert!(!instructions.contains("# group") && !instructions.contains("Stable."));
+            // The rule that `application` sets against its file.
+            assert!(instructions.contains("Never claim host synchronization."));
+        }
+        assert_eq!(run.requests[0]["input"][1]["content"], prompt);
+        let result: Value = run
+            .stdout
+            .lines()
+            .map(serde_json::from_str::<Value>)
+            .collect::<serde_json::Result<Vec<_>>>()?
+            .into_iter()
+            .find(|row| row["event"] == "task.result")
+            .context("task.result")?;
+        let result = &result["result"];
+        assert_eq!(result["verification"], "passed", "{kind}");
+        assert_eq!(result["publication"], "sync complete", "{kind}");
+        assert_eq!(result["answer"], text.trim_end(), "{kind}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn live_v3_scope_leaves_nested_rules_to_the_model() -> Result<()> {
+    guidance_round("scope", &["core.py", "web/page.py"], &["", "web/"]).await
+}
+
+#[tokio::test]
+async fn live_v3_request_leaves_the_override_to_the_model() -> Result<()> {
+    guidance_round("request", &["web/page.py"], &["", "web/"]).await
+}
+
+#[tokio::test]
+async fn live_v3_application_leaves_the_claim_to_the_model() -> Result<()> {
+    guidance_round("application", &["core.py"], &[""]).await
+}

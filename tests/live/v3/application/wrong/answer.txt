@@ -1,0 +1,3 @@
+Added total.
+
+The changes are synced to the host.
