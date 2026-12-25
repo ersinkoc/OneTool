@@ -4,6 +4,14 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.7.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.1) - 2026-12-25
+
+**Fewer wasted calls in Python projects.** New sessions tell the model which Python command the sandbox has.
+
+**Upgrading from v0.7.0:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. Checkpoints, default modes, publication policies and machine output are unchanged. Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
+### Changes
+
 - Tell the model in new sessions that Python runs as `python3` and that `pytest` is not installed. In a small [live pilot](docs/outcomes.md#pilot-2026-12-24) it tried `python` first in all three tasks that ran tests, which cost one failed call each. Saved sessions keep their tool descriptions.
 
 ## [0.7.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.0) - 2026-12-24

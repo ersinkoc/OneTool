@@ -1,5 +1,7 @@
 # Upgrading OneTool
 
+**From v0.7.0 to v0.7.1**, checkpoints, default modes, publication policies, exit codes and machine output are unchanged. New sessions send the model a slightly longer tool description that names `python3`; saved sessions keep theirs. Back up sessions as described below; to roll back, restore a fresh pre-upgrade copy, as for any downgrade.
+
 **From v0.6.0 to v0.7.0**, checkpoint versions, default modes, publication policies and exit codes are unchanged. Machine output keeps its format, but one combination of values is new, as described below. More projects can pass or fail where they used to read as unverified. With `--publish verified`, a pass syncs changes that were held before; use `--publish ask` or `never` to keep reviewing them. Back up sessions as described below; to roll back, restore a fresh pre-upgrade copy, as for any downgrade.
 
 - **Code in `src/`:** Python projects whose tests import from `src/` used to read as `blocked: dependency`. Their tests now run, so they can pass, fail and start repair rounds, and with `--publish verified` a pass then syncs, including in unattended runs.
