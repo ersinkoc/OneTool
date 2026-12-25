@@ -1,5 +1,7 @@
 # Upgrading OneTool
 
+**Unreleased, sandbox facts:** new sessions carry them in the saved instructions instead of the tool description. Saved sessions keep both texts as they are, and the checkpoint format is unchanged.
+
 **Unreleased, `python` in the sandbox:** Bash now runs `python3` for `python`, in new and resumed sessions. A `/verify COMMAND` or `Milestone:` check written with `python` used to read as `blocked: environment`; it now runs, so it can pass or fail, and with `--publish verified` a task whose milestones pass can then sync. Sessions created by v0.7.1 keep a saved description that says `python` is missing. Checkpoints and machine output are unchanged.
 
 **From v0.7.0 to v0.7.1**, checkpoints, default modes, publication policies, exit codes and machine output are unchanged. New sessions send the model a slightly longer tool description that names `python3`; saved sessions keep theirs. Back up sessions as described below; to roll back, restore a fresh pre-upgrade copy, as for any downgrade.

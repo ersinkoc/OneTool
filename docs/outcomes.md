@@ -208,7 +208,7 @@ Medians cover the five warm rounds.
 
 **Finding 1:** the model called `python` first in 17 of 18 attempts that ran tests, as in the pilot, and lost one call each time. After this run, Bash in the sandbox runs `python3` for `python`; that change has not been measured live.
 
-**Finding 2:** the v0.7.1 fix, a longer sandbox description that names `python3`, probably never reached the model. The first request of each task reported exactly the same input tokens as in the v0.7.0 pilot (945, 949, 916 and 929), although the request contained the new text. The description of the tool group therefore seems not to be passed on by the provider. If so, the model also misses the rest of that text, such as the rules on deletions and the project size limit. OneTool enforces those limits itself; the cause is not confirmed.
+**Finding 2:** the v0.7.1 fix, a longer sandbox description that names `python3`, probably never reached the model. The first request of each task reported exactly the same input tokens as in the v0.7.0 pilot (945, 949, 916 and 929), although the request contained the new text. The description of the tool group therefore seems not to be passed on by the provider. If so, the model also misses the rest of that text, such as the rules on deletions and the project size limit. OneTool enforces those limits itself; the cause is not confirmed. After this run, new sessions and `onetool run` carry the text in their instructions; that has not been measured live either.
 
 ## Context-retention evaluation (`retention/v1`)
 

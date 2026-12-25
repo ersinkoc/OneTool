@@ -342,10 +342,9 @@ fn new_checkpoints_take_mode_policy_and_sandbox_from_startup() -> Result<()> {
     fs::create_dir(&project)?;
     fs::create_dir(&account)?;
     let limits = input(&["Edit note.txt"])?.limits;
-    let isolated_description = Session::new("demo".into(), None, ["x".into()].into())?
+    let isolated = Session::new("demo".into(), None, ["x".into()].into())?
         .agent
-        .base["tools"][0]["description"]
-        .clone();
+        .base;
     for (mode, policy, sync, version) in [
         (Edit, Policy::Ask, true, 3),
         (Auto, Policy::Verified, true, 2),
@@ -367,20 +366,26 @@ fn new_checkpoints_take_mode_policy_and_sandbox_from_startup() -> Result<()> {
             "{case}"
         );
         assert!(state.plan.is_some() && state.structured.is_some(), "{case}");
-        let description = &state.agent.base["tools"][0]["description"];
+        // Providers may drop a namespace description, so the sandbox facts must
+        // be in the instructions, once.
+        let base = &state.agent.base;
+        let instructions = base["instructions"].as_str().context("instructions")?;
+        for fact in ["Offline Debian", "8 MiB", "No network or new packages"] {
+            assert_eq!(base.to_string().matches(fact).count(), 1, "{case}: {fact}");
+            assert!(instructions.contains(fact), "{case}: {fact}");
+        }
         if sync {
             assert_eq!(state.policy, policy, "{case}");
             assert!(state.review.is_none(), "{case}");
             assert!(
-                description
-                    .as_str()
-                    .is_some_and(|d| d.contains("/work is a filtered project copy")),
+                instructions.contains("/work is a filtered project copy")
+                    && instructions.contains("No deletes, renames, dotfiles or secrets"),
                 "{case}"
             );
         } else {
             // An isolated checkpoint keeps the default policy it never uses.
             assert_eq!(state.policy, Policy::Always, "{case}");
-            assert_eq!(description, &isolated_description, "{case}");
+            assert_eq!(base["instructions"], isolated["instructions"], "{case}");
         }
     }
     Ok(())
