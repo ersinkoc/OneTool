@@ -12,7 +12,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ### Fixed
 
-- Keep a task running when the model sends a known tool a value OneTool refuses, such as an empty `search` query, too many lines for `read_file` or a path outside the project. Nothing runs, and [the model gets the reason](docs/cli.md#tool-arguments-and-results) so it can correct the call. Before, the whole task stopped; a [live run](docs/outcomes.md#application-follow-up-2026-12-25) hit this in two of two attempts. Three identical refusals still stop the task.
+- Keep a task running when the model sends a known tool a value OneTool refuses, such as an empty `search` query, too many lines for `read_file` or a path outside the project. Nothing runs, and [the model gets the reason](docs/cli.md#tool-arguments-and-results) so it can correct the call. Before, the whole task stopped; a [live run](docs/outcomes.md#application-follow-up-2026-12-25) hit this in two of two attempts. Three identical refusals still stop the task. This covers four-tool sessions; Bash-only sessions and `onetool run` still stop at once.
 - Count the tokens of a response after which the task stops, for example because OneTool cannot use it or the sandbox fails. They were missing from the saved totals, so `--tokens` ignored them on resume.
 
 ### Changes
