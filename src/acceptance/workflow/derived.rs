@@ -142,3 +142,80 @@ async fn live_design_fields_match_the_requests_sent() -> Result<()> {
     assert_eq!(saved(&run)?.1, 1234 + 42);
     Ok(())
 }
+
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let (from, to) = (entry.path(), to.join(entry.file_name()));
+        if from.is_dir() {
+            copy_tree(&from, &to)?;
+        } else {
+            fs::copy(from, to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Each `live/v2` task has an answer that its gap lets through. Give that
+/// answer first: the engine must start one repair round that names what the
+/// model could not know, and the reference fix must then pass. Whether a live
+/// model gives the wrong answer is a different question.
+async fn repair_round(task: &str, file: &str, finding: &str) -> Result<()> {
+    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/live/v2");
+    let manifest: Value = serde_json::from_slice(&fs::read(suite.join("manifest.json"))?)?;
+    let prompt = manifest["tasks"]
+        .as_array()
+        .and_then(|tasks| tasks.iter().find(|t| t["id"] == task))
+        .and_then(|t| t["prompt"].as_str())
+        .context("prompt")?;
+    let tmp = turns::fixture()?;
+    let root = tmp.path();
+    copy_tree(&suite.join(task).join("start"), &root.join("project Ω"))?;
+    let write = |id: &str| -> Result<Value> {
+        let text = fs::read_to_string(suite.join(task).join(id).join(file))?;
+        Ok(bash(id, &format!("cat > {file} <<'EOF'\n{text}EOF")))
+    };
+    let replies = [
+        write("wrong")?,
+        answer("First try"),
+        write("fix")?,
+        answer("Fixed"),
+    ];
+    let run = invoke(root, &args(task, "100000", prompt), "", &replies, true).await?;
+    assert_eq!(rows(&run, "REPAIR   ").len(), 1, "{}", run.stderr);
+    let sent: Vec<_> = run.requests.iter().map(Value::to_string).collect();
+    assert_eq!(sent.len(), 4);
+    // Nothing before the first answer gives the finding away.
+    assert!(sent[..2].iter().all(|input| !input.contains(finding)));
+    assert!(sent[2].contains(finding), "{}", sent[2]);
+    let result: Value = run
+        .stdout
+        .lines()
+        .map(serde_json::from_str::<Value>)
+        .collect::<serde_json::Result<Vec<_>>>()?
+        .into_iter()
+        .find(|row| row["event"] == "task.result")
+        .context("task.result")?;
+    assert_eq!(result["result"]["verification"], "passed");
+    assert_eq!(
+        fs::read_to_string(root.join("project Ω").join(file))?,
+        fs::read_to_string(suite.join(task).join("fix").join(file))?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn live_v2_suites_repairs_the_suite_the_root_command_misses() -> Result<()> {
+    repair_round("suites", "money.py", "test_decimal_comma_is_rejected").await
+}
+
+#[tokio::test]
+async fn live_v2_split_repairs_from_the_diagnostic() -> Result<()> {
+    repair_round("split", "split.py", "[33, 33, 34]").await
+}
+
+#[tokio::test]
+async fn live_v2_pages_repairs_from_the_diagnostic() -> Result<()> {
+    repair_round("pages", "src/lib.rs", "1,2,4").await
+}

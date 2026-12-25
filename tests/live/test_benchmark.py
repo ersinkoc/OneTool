@@ -30,6 +30,8 @@ Error: token budget exhausted; raise or omit --tokens on resume
 
 
 class BenchmarkTests(unittest.TestCase):
+    suite = bench.ROOT / 'v1'
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -54,7 +56,7 @@ class BenchmarkTests(unittest.TestCase):
 
     def test_fixture(self):
         self.assertEqual(bench.plan(self.m)['nominal_tokens'], 2400000)
-        copy = shutil.copytree(bench.SUITE, self.path.parent / 'copy')
+        copy = shutil.copytree(self.suite, self.path.parent / 'copy')
         (copy / 'stats/holdout.py').write_text('changed')
         with self.assertRaisesRegex(ValueError, 'SHA-256'):
             bench.fixture(copy)
@@ -141,7 +143,7 @@ class BenchmarkTests(unittest.TestCase):
         for r in range(self.m['rounds']):
             for task in self.m['tasks']:
                 folder = root / f"r{r}-{task['id']}"
-                shutil.copytree(bench.SUITE / task['id'] / 'start', folder / 'project')
+                shutil.copytree(self.suite / task['id'] / 'start', folder / 'project')
                 if task['permitted']:
                     (folder / 'project' / task['permitted'][0]).write_text('fixed')
                 shutil.copytree(folder / 'project', folder / 'export')
@@ -246,6 +248,66 @@ class BenchmarkTests(unittest.TestCase):
         self.rows.pop()
         with self.assertRaisesRegex(ValueError, 'one raw'):
             self.analyze()
+
+
+class RepairSuiteTests(unittest.TestCase):
+    def setUp(self):
+        self.root = bench.ROOT / 'v2'
+        self.m = bench.fixture(self.root, 'v2')
+
+    def test_suites_are_not_mixed(self):
+        with self.assertRaisesRegex(ValueError, 'wrong suite'):
+            bench.fixture(self.root, 'v1')
+        self.assertNotEqual(bench.digest(self.m), bench.digest(bench.fixture()))
+
+    def test_every_task_has_both_answers_and_its_checks(self):
+        self.assertEqual(bench.plan(self.m)['attempts'], 18)
+        for task in self.m['tasks']:
+            with self.subTest(task['id']):
+                folder = self.root / task['id']
+                start = bench.hashes(folder / 'start')
+                wrong, fix = bench.hashes(folder / 'wrong'), bench.hashes(folder / 'fix')
+                # Either answer is one an attempt may give: permitted files only.
+                self.assertEqual(wrong.keys(), fix.keys())
+                self.assertLessEqual(fix.keys(), set(task['permitted']) & start.keys())
+                self.assertEqual(len({str(files) for files in (
+                    wrong, fix, {name: start[name] for name in fix})}), 3)
+                for check in ('holdout', 'regression'):
+                    self.assertEqual(task[check] is None, task['commands'][check] is None)
+                    if task[check]:
+                        self.assertTrue((self.root / task[check]).is_file())
+                        self.assertIn(Path(task[check]).name, task['commands'][check])
+
+    def test_collect_and_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for r in range(self.m['rounds']):
+                for task in self.m['tasks']:
+                    folder = root / f"r{r}-{task['id']}"
+                    for copy in ('project', 'export'):
+                        shutil.copytree(self.root / task['id'] / 'start', folder / copy)
+                        shutil.copytree(self.root / task['id'] / 'fix', folder / copy,
+                                        dirs_exist_ok=True)
+                    result = dict(version=1, verification='passed', publication='sync complete',
+                                  usage=dict(input=6170, cached=0, output=210, reported=5, missing=0))
+                    (folder / 'result.jsonl').write_text(
+                        json.dumps(dict(event='task.result', result=result)))
+                    (folder / 'stderr.log').write_text(STDERR)
+                    (folder / 'attempt.json').write_text(json.dumps(dict(
+                        exit=0, wall_ms=1, visible=True, holdout=True,
+                        regression=True if task['regression'] else None)))
+            header = {field: 'recorded' for field in bench.RECORDED}
+            (root / 'header.json').write_text(json.dumps({**header, 'model': 'demo'}))
+            rows = bench.collect(root, self.m)
+            path = root / 'attempts.jsonl'
+            path.write_text('\n'.join(map(json.dumps, rows)))
+            s = bench.report(path, self.m, [])['all_summary']
+            self.assertEqual((s['expected'], s['verified'], s['checkable']), (18, 18, 18))
+            self.assertEqual(s['metrics']['first_attempt'], {'count': 0, 'of': 18})
+            self.assertEqual(s['metrics']['repairs'],
+                             {'verified': 18, 'failed': 0, 'stopped': 0, 'unknown': 0})
+            with self.assertRaisesRegex(ValueError, 'incompatible suite'):
+                bench.report(path, bench.fixture(), [])
 
 
 if __name__ == '__main__':

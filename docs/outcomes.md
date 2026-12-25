@@ -70,7 +70,7 @@ python3 tests/live/benchmark.py --report attempts.jsonl --markdown > summary.md
 python3 tests/live/benchmark.py --compare baseline.jsonl attempts.jsonl
 ```
 
-Dry-run checks fixture hashes and lists the plan, manifest digest and nominal token budget. Preflight additionally requires Git, Docker, the cached image, an installed `onetool` and a clean checkout. It does not replace the version, doctor or authorization steps below. Keep outputs outside the checkout for preflight.
+Dry-run checks fixture hashes and lists the plan, manifest digest and nominal token budget. Add `--suite v2` for the [repair tasks](#live-repair-tasks-livev2); the default is `v1`. Preflight additionally requires Git, Docker, the cached image, an installed `onetool` and a clean checkout. It does not replace the version, doctor or authorization steps below. Keep outputs outside the checkout for preflight.
 
 **Collect** turns one saved run folder into the input for `--report`. It only reads files: the runner still starts the attempts and the independent checks. `RUN_DIR` holds `header.json` and one folder per attempt, named `r{round}-{task}`:
 
@@ -211,6 +211,38 @@ Medians cover the five warm rounds.
 **Finding 2:** the v0.7.1 fix, a longer sandbox description that names `python3`, probably never reached the model. The first request of each task reported exactly the same input tokens as in the v0.7.0 pilot (945, 949, 916 and 929), although the request contained the new text. The description of the tool group therefore seems not to be passed on by the provider. If so, the model also misses the rest of that text, such as the rules on deletions and the project size limit. OneTool enforces those limits itself; the cause is not confirmed. After this run, new sessions and `onetool run` carry the text in their instructions.
 
 **Follow-up, 2026-12-25:** one authorized `calculator` attempt with a local build of `41bc40d` (binary SHA-256 `a71275230f26cba1ff79ab665854232771e5a9e7003518c9e4a4c3db54f5dbfd`), same model and effort. The first request reported 1,025 input tokens instead of 945. The sandbox text only moved from the description to the instructions, so the 80 extra tokens indicate that the description had not been counted before. The model used `python3` from the first command and passed the checks with 9,340 tokens. This is one attempt with an unpublished build: it supports finding 2, is not a `live/v1` run, is not pooled with the table above and says nothing about success rates.
+
+## Live repair tasks (`live/v2`)
+
+In the [full `live/v1` run](#full-run-2026-12-25) no repair round started. That is expected: the model ran the tests and corrected itself before it answered, and a round starts only when OneTool's own check fails **after** the answer. Harder code alone would not change that. The three tasks in [`tests/live/v2`](../tests/live/v2/manifest.json) instead leave a gap between what the model is likely to check and what OneTool checks.
+
+**Status: designed and tested with scripted replies, 2026-12-25. No live model has seen these tasks**, and nothing here authorizes a run.
+
+| Task | Gap | Likely wrong answer | Permitted writes |
+|---|---|---|---|
+| `suites` (Python) | The project has tests in the root and in `tests/`. `python3 -m unittest` in the root does not reach `tests/`; OneTool runs both | Removing every comma in `money.py`. The cart tests pass, but `12,50` becomes 1,250.00 | `money.py`, `cart.py` |
+| `split` (Python) | The prompt leaves the tests to OneTool and asks the model not to open them. It does not say who pays the extra cents | Giving the extra cents to the first people; the tests want the last ones | `split.py` |
+| `pages` (Rust) | As in `split`. The prompt does not say how to print two consecutive pages | `1-2`; the tests want `1,2` | `src/lib.rs` |
+
+`suites` relies on a habit seen in `live/v1`: in all seven saved `stats` sessions, the pilot included, the last test command was plain `unittest` in the root. A model that notices `tests/` passes without a repair. In `split` and `pages` the missing rule reaches the model only through the failed check, unless it guesses it or opens the tests anyway.
+
+**How to read results.** The repairs are provoked by the fixtures. Report how rounds end (verified, failed, stopped) and what they cost, together with the number of attempts that needed none. A low first-attempt rate is the purpose here, not a weakness of the model, and no figure is a general success or repair rate. Never pool these records with `live/v1` or scripted ones.
+
+**Running it.** The [procedure, permissions, fields and report](#permissions-and-budgets) of `live/v1` apply, with these differences:
+
+- Three tasks × 6 rounds = 18 attempts, at most 18 × (100,000 tokens + one response). Pass `--suite v2` to every `benchmark.py` command.
+- Each task's `commands` in the manifest replace the `docker run` script of `live/v1`. Run `visible`, `holdout` and `regression` in separate offline containers, with the project at `/work` and the task folder at `/check`, both read-only. Exit 0 passes; 1, or 101 from Cargo, fails; anything else means the check did not run.
+- Every task expects `passed`. There is no unverifiable or read-only control. No-progress and recovery cases stay unavailable, as in `live/v1`.
+- For `split` and `pages`, look in the saved session for an expected value (such as `33, 33, 34` or `1,2,4`) in any tool output before the first answer, `search` and `read_file` included. Such an attempt did not meet the gap. In the test files the values stand apart from the calls, so a search for the function name does not show them. Count these attempts in the report's notes; the collector does not detect them.
+
+**Evidence, scripted.** Each task folder also has a `wrong/` and a `fix/` version of the edited file, outside `start/`. In the manifest image (Windows 11, Docker 29.10.1, 2026-12-25) every start state failed the visible tests, every `wrong` state failed them too, and every `fix` passed all checks. The `wrong` answer of `suites` passed `python3 -m unittest -v` in the root and failed the regression script. The [CLI tests](../src/acceptance/workflow/derived.rs) `live_v2_*` give the wrong answer first and check that exactly one repair round starts, that the missing fact is in no earlier request and in the repair request, and that the fix ends as `passed`:
+
+```sh
+cargo test --locked --bin onetool derived::live_v2
+python3 -B tests/live/test_benchmark.py
+```
+
+They show that the tasks can start and finish a repair. Whether a live model falls into the gaps is unknown until a pilot; one round (three attempts) would show it.
 
 ## Context-retention evaluation (`retention/v1`)
 

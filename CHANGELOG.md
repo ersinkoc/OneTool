@@ -4,6 +4,10 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+### Changes
+
+- Add three [live repair tasks](docs/outcomes.md#live-repair-tasks-livev2) (`live/v2`), tested with scripted replies, and a `--suite v2` option for the benchmark helper. They have not been run with a live model. No model calls.
+
 ## [0.7.2](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.2) - 2026-12-25
 
 **The model now gets the sandbox facts.** They were in a place that the live model apparently never saw. `python` also works in the sandbox's Bash.

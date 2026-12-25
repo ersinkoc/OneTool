@@ -1,4 +1,4 @@
-"""Offline live/v1 planning and analysis. Never starts OneTool or a model."""
+"""Offline live/v1 and live/v2 planning and analysis. Never starts OneTool or a model."""
 import argparse
 from collections import Counter
 from decimal import Decimal
@@ -9,7 +9,8 @@ import re
 import shutil
 import subprocess
 
-SUITE = Path(__file__).resolve().parent / 'v1'
+ROOT = Path(__file__).resolve().parent
+SUITES = ('v1', 'v2')
 RECORDED = ('model', 'effort', 'version', 'fixture_revision', 'commit', 'binary_sha256',
             'os', 'docker', 'started')
 UNAVAILABLE = {
@@ -30,9 +31,9 @@ def hashes(root):
             for path in root.rglob('*') if path.is_symlink() or path.is_file()}
 
 
-def fixture(root=SUITE):
+def fixture(root=ROOT / 'v1', name='v1'):
     manifest = json.loads((root / 'manifest.json').read_bytes())
-    require((manifest['source'], manifest['suite']) == ('live', 'live/v1'), 'wrong suite')
+    require((manifest['source'], manifest['suite']) == ('live', f'live/{name}'), 'wrong suite')
     files = hashes(root)
     del files['manifest.json']
     require(files == manifest['sha256'], 'fixture file list or SHA-256 mismatch')
@@ -51,7 +52,7 @@ def plan(manifest):
 
 
 def preflight(manifest):
-    root = SUITE.parents[2]
+    root = ROOT.parents[1]
     for tool in ('git', 'docker', 'onetool'):
         require(shutil.which(tool), f'missing executable: {tool}')
 
@@ -60,7 +61,7 @@ def preflight(manifest):
 
     require(not run('git', 'status', '--porcelain'), 'dirty checkout')
     return {**plan(manifest), 'commit': run('git', 'rev-parse', 'HEAD'),
-            'fixture_revision': run('git', 'rev-parse', 'HEAD:tests/live/v1'),
+            'fixture_revision': run('git', 'rev-parse', f"HEAD:tests/{manifest['suite']}"),
             'binary_sha256': sha256(Path(shutil.which('onetool')).read_bytes()).hexdigest(),
             'docker': run('docker', '--version'),
             'image_id': run('docker', 'image', 'inspect', '--format', '{{.Id}}', manifest['image'])}
@@ -327,11 +328,12 @@ def main():
     modes.add_argument('--collect', type=Path, metavar='RUN_DIR')
     modes.add_argument('--report', type=Path)
     modes.add_argument('--compare', type=Path, nargs=2, metavar=('BASE', 'CURRENT'))
+    parser.add_argument('--suite', choices=SUITES, default='v1')
     parser.add_argument('--markdown', action='store_true')
     parser.add_argument('--prices', nargs=3, metavar=('INPUT', 'CACHED', 'OUTPUT'))
     args = parser.parse_args()
     try:
-        manifest = fixture()
+        manifest = fixture(ROOT / args.suite, args.suite)
         prices = [Decimal(v) for v in args.prices or []]
         require(all(p.is_finite() and p >= 0 for p in prices), 'invalid price')
         if args.report:
