@@ -4,6 +4,8 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+- Make `python` run `python3` in the sandbox's Bash. The v0.7.1 fix did not help: in a [live run](docs/outcomes.md#full-run-2026-12-25) the model still tried `python` first in 17 of 18 attempts that ran tests, and its new description probably never reached the model. Resumed sessions, `/verify` commands and milestone checks get the name too. Only [Bash knows it](docs/cli.md#tool-arguments-and-results); programs started by a project still see that `python` is missing. The new behavior has not been measured live.
+
 ## [0.7.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.1) - 2026-12-25
 
 **Fewer wasted calls in Python projects.** New sessions tell the model which Python command the sandbox has.

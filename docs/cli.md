@@ -316,6 +316,8 @@ New four-tool sessions can use these optional arguments. Existing sessions keep 
 
 Grouped edits are all matched against the files as saved in the checkpoint. If any file has changed, or any anchor is missing, ambiguous or overlapping, no file in the group changes.
 
+The sandbox image has `python3` but no `python`. Bash runs `python3` for `python`, also in resumed sessions, `/verify COMMAND` and `Milestone:` checks. Other programs do not know the name, so `timeout 60 python …`, `env X=1 python …`, `sh` scripts and Makefiles still need `python3`.
+
 Bash results contain a JSON line below the exit status:
 
 ```text

@@ -39,11 +39,19 @@ async fn pinned_tools_and_staged_sources_work_in_fresh_offline_checks() -> Resul
         include_str!("../../session.rs"),
         include_str!("../../session/startup.rs"),
     ] {
-        assert!(source.contains("run python3; python and pytest are not installed"));
+        assert!(source.contains("python3, or python in Bash; pytest is not installed"));
     }
-    let names = "! command -v python && ! command -v pytest && ! python3 -c 'import pytest'";
+    // Only Bash knows `python`: a project that starts it as a program must
+    // still see that the image has none.
+    let names = r#"set -e
+        python -c 'import sys; assert sys.argv[1:] == ["a b", "*"]' 'a b' '*'
+        test "$(VALUE=1 bash -c 'python -c "import os; print(os.environ[\"VALUE\"])"')" = 1
+        code=0; python -c 'raise SystemExit(5)' || code=$?; test "$code" = 5
+        test "$(echo 'print(2)' | python)" = 2
+        ! sh -c 'python -V' 2>/dev/null
+        ! command -v pytest && ! python -c 'import pytest' 2>/dev/null"#;
     let names = shell.check_output(names, &Project::default(), 30).await?;
-    assert!(names.status.success(), "{}", names.stdout);
+    assert!(names.status.success(), "{}{}", names.stdout, names.stderr);
     let versions = shell.check_output("set -e\nrustc -V; cargo -V; gcc -dumpfullversion; python3 -V; test \"$CARGO_NET_OFFLINE\" = true; test $(id -u) != 0", &Project::default(), 30).await?;
     assert!(versions.status.success());
     let mut lines = versions.stdout.lines();

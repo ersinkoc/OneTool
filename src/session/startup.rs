@@ -112,7 +112,7 @@ impl Session {
             workspace.begin(&mut state.project)?;
             state.review = None;
             state.agent.base["tools"][0]["description"] = json!(
-                "Offline Debian with Rust, GCC and Python 3 (run python3; python and pytest are not installed). /work is a filtered project copy. Inspect first. Eligible regular file creations and edits are subject to the host publication policy. No deletes, renames, dotfiles or secrets. Use target/ for build output. 8 MiB project limit. No network or new packages."
+                "Offline Debian with Rust, GCC and Python 3 (python3, or python in Bash; pytest is not installed). /work is a filtered project copy. Inspect first. Eligible regular file creations and edits are subject to the host publication policy. No deletes, renames, dotfiles or secrets. Use target/ for build output. 8 MiB project limit. No network or new packages."
             );
         }
         state.begin_context()?;

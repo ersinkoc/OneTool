@@ -191,6 +191,9 @@ impl Shell {
                 "--env=CARGO_BUILD_JOBS=1",
                 // Cargo's default Git setup creates a .gitignore that blocks publication.
                 "--env=CARGO_CARGO_NEW_VCS=none",
+                // The image has no `python`, yet a live model called it first in
+                // almost every run. An exported function needs no writable PATH entry.
+                r#"--env=BASH_FUNC_python%%=() { python3 "$@"; }"#,
             ]);
         } else {
             cmd.args([
