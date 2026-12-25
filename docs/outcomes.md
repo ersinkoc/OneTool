@@ -120,7 +120,7 @@ Run it from inside the attempt's `project/` folder, so the logs land beside the 
 
 ### Where each field comes from
 
-**Documented** fields come from the [v1 result](schemas/result-v1.schema.json) in the `task.result` event. **Derived** fields are read from stderr. Terminal wording is [not a contract](compatibility.md), so derived fields hold only for the recorded binary digest. A [scripted test](../src/acceptance/workflow/derived.rs) runs the command above on the `calculator` files and checks the model, call, tool, repair, token and time patterns against the requests sent, including a retry, a repair and a stopped attempt. All 28 live attempts were read without a flag; a live retry, repair or stop has not been seen. A pattern that matches zero times, or more often than expected, makes the field null and flags the attempt. **Runner** fields are recorded by the person or script running the attempts.
+**Documented** fields come from the [v1 result](schemas/result-v1.schema.json) in the `task.result` event. **Derived** fields are read from stderr. Terminal wording is [not a contract](compatibility.md), so derived fields hold only for the recorded binary digest. A [scripted test](../src/acceptance/workflow/derived.rs) runs the command above on the `calculator` files and checks the model, call, tool, repair, token and time patterns against the requests sent, including a retry, a repair and a stopped attempt. All 28 live attempts were read without a flag; the later [repair pilot](#repair-pilot-2026-12-25) also showed two live repairs, but a live retry or stop has not been seen. A pattern that matches zero times, or more often than expected, makes the field null and flags the attempt. **Runner** fields are recorded by the person or script running the attempts.
 
 | Field | Source | Kind |
 |---|---|---|
@@ -216,7 +216,7 @@ Medians cover the five warm rounds.
 
 In the [full `live/v1` run](#full-run-2026-12-25) no repair round started. That is expected: the model ran the tests and corrected itself before it answered, and a round starts only when OneTool's own check fails **after** the answer. Harder code alone would not change that. The three tasks in [`tests/live/v2`](../tests/live/v2/manifest.json) instead leave a gap between what the model is likely to check and what OneTool checks.
 
-**Status: designed and tested with scripted replies, 2026-12-25. No live model has seen these tasks**, and nothing here authorizes a run.
+**Status: tested with scripted replies and run live for [one round](#repair-pilot-2026-12-25), 2026-12-25.** The full 18 attempts have not been run, and nothing here authorizes a run.
 
 | Task | Gap | Likely wrong answer | Permitted writes |
 |---|---|---|---|
@@ -242,7 +242,24 @@ cargo test --locked --bin onetool derived::live_v2
 python3 -B tests/live/test_benchmark.py
 ```
 
-They show that the tasks can start and finish a repair. Whether a live model falls into the gaps is unknown until a pilot; one round (three attempts) would show it.
+They show that the tasks can start and finish a repair, not how a live model behaves.
+
+### Repair pilot, 2026-12-25
+
+One authorized round: three attempts with `gpt-6.3-astra`, effort `medium` as passed, the published v0.7.2 Windows x64 binary (SHA-256 `bb63d05e2dcfd21825448284787d389c52107e13352f453ca9a0ea87fcd94a11`), fixtures from checkout `8be9bff`, Windows 11, Docker 29.10.1. The authorization added a stop at 150,000 tokens in total; the round used 42,535.
+
+| Task | Verification | Independent checks | Repair rounds | Calls | Tokens | Wall time |
+|---|---|---|---:|---:|---:|---:|
+| `suites` | `passed` | Visible, held-out and regression passed | 0 | 8 | 13,100 | 37.7 s |
+| `split` | `passed` | Visible and held-out passed | 1 | 9 | 14,066 | 39.0 s |
+| `pages` | `passed` | Visible and held-out passed | 1 | 9 | 15,369 | 42.3 s |
+
+These are the first repair rounds seen live. There were no unrelated edits, retries or false passes, and the exported sandbox equalled the host.
+
+- **`split` and `pages`:** the model gave the predicted wrong answer, took the missing rule from the failed check and corrected it in one round of three tool calls. The saved sessions show that it neither opened nor ran the tests before or after, and no tool output held an expected value.
+- **`suites`:** no repair was needed. The model ran only `python3 -m unittest` in the root and reported "both existing tests"; no tool output mentioned `tests/`. Its fix checked the comma groups and was right anyway. The gap in the checks is real, but this attempt did not fall into the wrong answer.
+
+**Limits:** one attempt per task and one model, so there is no rate here, and the repairs were provoked by the fixtures. No failed or stopped repair was seen. As in the earlier pilot, a local script started the attempts and called the collector's per-attempt reader, which read every field without a flag; `--collect` and `--report` need all 18 folders and were not run. The raw run folder is kept locally.
 
 ## Context-retention evaluation (`retention/v1`)
 

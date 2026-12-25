@@ -6,7 +6,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ### Changes
 
-- Add three [live repair tasks](docs/outcomes.md#live-repair-tasks-livev2) (`live/v2`), tested with scripted replies, and a `--suite v2` option for the benchmark helper. They have not been run with a live model. No model calls.
+- Add three [live repair tasks](docs/outcomes.md#live-repair-tasks-livev2) (`live/v2`), tested with scripted replies, and a `--suite v2` option for the benchmark helper. The helper itself makes no model calls. In [one live round](docs/outcomes.md#repair-pilot-2026-12-25) two of the three tasks were repaired after a failed check and the third passed directly.
 
 ## [0.7.2](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.2) - 2026-12-25
 

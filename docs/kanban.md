@@ -7,7 +7,7 @@
 | State | Card | Needs / unblock condition |
 | --- | --- | --- |
 | Blocked | [OT-Core-06 · Windows ARM64](#ot-core-06--cross-platform-native-acceptance-matrix) | Windows 11 Arm with local Linux Arm Docker; matrix 5/6 |
-| One full run done, one box open | [OT-Eval-01 · Live evaluation](#ot-eval-01) | An authorized pilot of the `live/v2` repair tasks; recovery stays unavailable |
+| One full run done, one box open | [OT-Eval-01 · Live evaluation](#ot-eval-01) | Recovery, which neither live suite can measure; a full `live/v2` run needs authorization |
 | Waiting | [OT-Storage-01 · Checkpoint format](#ot-storage-01) | Measured transfer, durability or migration benefit, then an ADR |
 | Deferred | [OT-Int-01 · Integrations](#ot-int-01) | A baseline of measured task outcomes, then an ADR |
 | Done | [OT-Qual-01](#ot-qual-01), [OT-Qual-02](#ot-qual-02), [OT-Qual-03](#ot-qual-03), [OT-Qual-04](#ot-qual-04), [OT-Doc-01](#ot-doc-01), [OT-Intel-01](#ot-intel-01), [OT-Intel-02](#ot-intel-02) | — |
@@ -206,7 +206,9 @@ The documented container command was run verbatim on scratch copies with the man
 
 **Full run, live (2026-12-25):** all 24 attempts with `gpt-6.3-astra` and the published v0.7.1 binary, 187,577 tokens. `--collect` and `--report` built the [report](outcomes.md#full-run-2026-12-25) without code changes, so the first box is checked: 24/24 attempts as expected, 12/12 solvable ones verified, no false pass or unrelated edit. The tasks proved too easy to exercise repairs, and no attempt failed or stopped, so failure accounting is covered only by the synthetic tests. A local script outside the repository started the attempts. **Open question:** the sandbox description seems not to reach the model; see finding 2 in the report.
 
-**Repair tasks, designed (2026-12-25); no model was called.** [`live/v2`](outcomes.md#live-repair-tasks-livev2) adds three tasks where the model's own check is likely to miss what OneTool checks, because `live/v1` started no repair. `live/v1` is unchanged. The [scripted CLI tests](../src/acceptance/workflow/derived.rs) `live_v2_*` start and finish one repair round per task on Windows 11 x64, Rust 1.100.1, Docker 29.10.1. Whether a live model needs those repairs is not known; that takes an authorized pilot.
+**Repair tasks, designed (2026-12-25).** [`live/v2`](outcomes.md#live-repair-tasks-livev2) adds three tasks where the model's own check is likely to miss what OneTool checks, because `live/v1` started no repair. `live/v1` is unchanged. The [scripted CLI tests](../src/acceptance/workflow/derived.rs) `live_v2_*` start and finish one repair round per task on Windows 11 x64, Rust 1.100.1, Docker 29.10.1.
+
+**Repair pilot, live (2026-12-25):** one authorized round, three attempts with `gpt-6.3-astra` and the published v0.7.2 binary, 42,535 tokens. All three were verified. `split` and `pages` each needed one repair round, the first seen live; `suites` needed none. The [record](outcomes.md#repair-pilot-2026-12-25) lists the limits: one attempt per task gives no rate, and no failed or stopped repair was seen.
 
 The second box stays open: recovery is an unavailable row in `live/v1`. Reasoning effort and time to first action are not observable at all; the design records effort as passed by the runner and time to first action as unavailable.
 
