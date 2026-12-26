@@ -228,17 +228,10 @@ async fn opt_in_changes_only_the_request_not_the_checkpoint() -> Result<()> {
     let [off, on] = &requests[..] else {
         unreachable!()
     };
-    assert_eq!(
-        on["instructions"].as_str(),
-        Some(
-            format!(
-                "{}{}",
-                off["instructions"].as_str().unwrap(),
-                super::DELEGATION
-            )
-            .as_str()
-        )
-    );
+    // Nothing but the fixed text differs; the file list's pointer follows it.
+    let text = on["instructions"].as_str().unwrap();
+    assert_eq!(text.matches(super::DELEGATION).count(), 1);
+    assert_eq!(text.replacen(super::DELEGATION, "", 1), off["instructions"]);
     assert_eq!(on["tools"], off["tools"]);
     assert!(!off.to_string().contains("AGENTS.md project guidance"));
     let input = on["input"].as_array().unwrap();

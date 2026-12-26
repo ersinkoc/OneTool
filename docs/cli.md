@@ -317,7 +317,7 @@ New four-tool sessions can use these optional arguments. Existing sessions keep 
 
 ### File list in the first request
 
-The first request of a new four-tool session also carries the paths of all eligible project files, so the model need not ask for them. It holds names only, no contents, and is labelled as data. It is not repeated in later requests or saved in the checkpoint. A project with more than 50 files, or whose block would exceed 2 KiB, sends no list and the model searches as before. [Import filters](workspace.md) decide which files are eligible. Start with `--isolated` to begin without project files.
+The first request of a new four-tool session also carries the paths of all eligible project files, so the model need not ask for them. It holds names only, no contents, and is labelled as data; a fixed sentence in the instructions of that request tells the model not to list them again. It is not repeated in later requests or saved in the checkpoint. A project with more than 50 files, or whose block would exceed 2 KiB, sends no list and the model searches as before. [Import filters](workspace.md) decide which files are eligible. Start with `--isolated` to begin without project files.
 
 ### Grouped edits and result lines
 

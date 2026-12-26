@@ -1,4 +1,4 @@
-use super::{BYTES, FILES, HEADER, attach, block};
+use super::{BYTES, FILES, HEADER, POINTER, attach, block};
 use crate::project::Project;
 use crate::session::{Limits, Session};
 use anyhow::{Context, Result};
@@ -48,7 +48,8 @@ async fn only_the_first_request_of_a_session_lists_the_files() -> Result<()> {
                 {"role":"user", "content":"Inspect"},
             ])
         );
-        assert_eq!(request["instructions"], s.agent.base["instructions"]);
+        let base = s.agent.base["instructions"].as_str().context("base")?;
+        assert_eq!(request["instructions"], format!("{base}{POINTER}"));
     }
     assert_eq!(serde_json::to_value(&s)?, saved);
 
@@ -56,7 +57,9 @@ async fn only_the_first_request_of_a_session_lists_the_files() -> Result<()> {
         .accept(vec![json!({"type":"function_call", "name":"bash",
         "call_id":"one", "namespace":"shell", "arguments":"{\"command\":\"true\"}"})])?;
     s.agent.result("one".into(), "done".into());
-    assert!(!send(&mut s).await?.to_string().contains(HEADER.trim_end()));
+    let later = send(&mut s).await?;
+    assert!(!later.to_string().contains(HEADER.trim_end()));
+    assert_eq!(later["instructions"], s.agent.base["instructions"]);
     // A later task, also when compaction left no turns behind.
     s.agent.turns.clear();
     s.completed = 1;
@@ -82,7 +85,7 @@ fn a_list_that_would_be_partial_is_not_sent() -> Result<()> {
 
     // The request budget counts the block too.
     let s = session(&["a.py"])?;
-    let base = json!({"input":[{"role":"user","content":"Inspect"}]});
+    let base = json!({"instructions":"base", "input":[{"role":"user","content":"Inspect"}]});
     let mut sent = base.clone();
     attach(&s, &mut sent, usize::MAX)?;
     let size = serde_json::to_vec(&sent)?.len();
@@ -114,7 +117,7 @@ fn sessions_without_the_file_tools_list_nothing() -> Result<()> {
         .as_array_mut()
         .context("tools")?
         .truncate(1);
-    let base = json!({"input":[{"role":"user","content":"Inspect"}]});
+    let base = json!({"instructions":"base", "input":[{"role":"user","content":"Inspect"}]});
     let mut request = base.clone();
     attach(&s, &mut request, usize::MAX)?;
     assert_eq!(request, base);
