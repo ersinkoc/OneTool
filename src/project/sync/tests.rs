@@ -72,6 +72,44 @@ fn sync_filters_nested_rules_and_blocks_unsafe_changes() -> Result<()> {
 }
 
 #[test]
+fn sync_preflight_blocks_case_ambiguous_directories_before_writing() -> Result<()> {
+    let (_tmp, mut sync) = fixture()?;
+    let root = sync.root.clone();
+    let mut project = Project::default();
+    sync.begin(&mut project)?;
+    put(&mut project, "SRC/b.txt", "upper");
+    put(&mut project, "src/a.txt", "lower");
+    assert!(
+        sync.publish(&project, |_| panic!(
+            "ambiguous directory case reached backup"
+        ))
+        .is_err()
+    );
+    assert!(!root.join("SRC").exists() && !root.join("src").exists());
+    Ok(())
+}
+
+#[test]
+fn sync_keeps_directories_that_already_differed_in_case() -> Result<()> {
+    // Only a case-sensitive host can hold this project, so build it in memory.
+    let (_tmp, mut sync) = fixture()?;
+    let mut project = Project::default();
+    put(&mut project, "Docs/a.txt", "upper");
+    put(&mut project, "docs/b.txt", "lower");
+    sync.before = Some(project.clone());
+    put(&mut project, "new.txt", "new");
+    assert_eq!(sync.prepare(&project)?.len(), 1);
+    // New names stay ambiguous: a third spelling, or a file beside a directory.
+    for path in ["DOCS/c.txt", "DOCS"] {
+        let mut changed = project.clone();
+        put(&mut changed, path, "new");
+        let error = sync.prepare(&changed).err().context(path)?;
+        assert!(error.to_string().contains("ambiguous case"), "{error:#}");
+    }
+    Ok(())
+}
+
+#[test]
 fn sync_preflight_conflict_backup_failure_and_idempotent_retry() -> Result<()> {
     let (_tmp, mut sync) = fixture()?;
     let root = sync.root.clone();

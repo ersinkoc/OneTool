@@ -176,12 +176,29 @@ impl Workspace {
         );
         let mut rules = Rules::default();
         let mut changes = Vec::new();
-        let mut names = BTreeSet::new();
+        let known: BTreeSet<_> = before
+            .0
+            .keys()
+            .flat_map(|path| prefixes(path).map(|(name, _)| name))
+            .collect();
+        let mut names = BTreeMap::new();
         for (path, (content, _executable)) in &project.0 {
-            ensure!(
-                names.insert(path.to_lowercase()),
-                "ambiguous case in project: {path}"
-            );
+            for (name, dir) in prefixes(path) {
+                let (other, other_dir) = *names.entry(name.to_lowercase()).or_insert((name, dir));
+                if (other, other_dir) == (name, dir) {
+                    continue;
+                }
+                // `SRC/` beside `src/` merges on a case-insensitive host. A
+                // project that already had both comes from a host that keeps
+                // them apart.
+                ensure!(
+                    other != name
+                        && (dir || other_dir)
+                        && known.contains(other)
+                        && known.contains(name),
+                    "ambiguous case in project: {path}"
+                );
+            }
             let previous = before.0.get(path);
             #[cfg(unix)]
             if previous.is_some_and(|(_, old)| old != _executable) {
@@ -240,6 +257,13 @@ impl Workspace {
     pub(crate) fn finish_publication(&mut self) -> Result<Project> {
         self.before.take().context("missing sync baseline")
     }
+}
+
+/// Every directory above `path` (true), then the file itself (false).
+fn prefixes(path: &str) -> impl Iterator<Item = (&str, bool)> {
+    path.match_indices('/')
+        .map(|(end, _)| (&path[..end], true))
+        .chain(std::iter::once((path, false)))
 }
 
 pub(crate) struct Batch<'a> {

@@ -6,6 +6,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ### Fixed
 
+- Block a sync when a task creates names that differ only in case, such as `SRC/a.txt` beside `src/b.txt`. Only whole file paths were compared, so on Windows and macOS both could land in one directory. The block applies on every platform, [also on Linux](docs/compatibility.md); projects that already had such directories still sync.
 - Leave no container behind when a task is cancelled or times out while Docker is still creating its sandbox. OneTool removed the container before it existed, so Docker could still create it afterwards and it stayed on the machine. Stopping at that moment now waits for Docker first, at most 10 seconds.
 
 ## [0.7.4](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.4) - 2026-12-25
