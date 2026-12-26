@@ -6,7 +6,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ### Changes
 
-- Send the [file paths of a small project](docs/cli.md#file-list-in-the-first-request), at most 50 files, with the first request of a new session. Before, a file name left your machine only in a prompt or a tool result. Whether this saves a request has not been measured with a live model yet.
+- Send the [file paths of a small project](docs/cli.md#file-list-in-the-first-request), at most 50 files, with the first request of a new session. Before, a file name left your machine only in a prompt or a tool result. In a [small live comparison](docs/outcomes.md#file-list-in-the-first-request-2026-12-26) the same fifteen tasks took 19% fewer tokens and 20% fewer requests.
 
 ## [0.7.6](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.6) - 2026-12-26
 

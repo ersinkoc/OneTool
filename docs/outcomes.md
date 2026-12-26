@@ -487,6 +487,25 @@ The model used to send one request per file it read. In 76 saved attempts, 51 of
 
 `gpt-6.3-astra`, effort `medium` as passed, a local Windows x64 release build (SHA-256 `4aa9c1087442c652f7193089b91575d73c257211b7032f3d33fc13abbf9c94d9`; it reports 0.7.5 but is not the published v0.7.5), Windows 11, Docker 29.10.1. The two builds differ in this change only, apart from documentation. The attempts were started by the same local script; `--collect`, `--report` and `--compare` were not run. The raw run folder is kept locally.
 
+### File list in the first request, 2026-12-26
+
+In both runs above, all thirty attempts began by asking for the file list. The first request of a new session can now [carry the paths itself](cli.md#file-list-in-the-first-request). The same `live/v5` attempts compared two versions with the previous build.
+
+| Build | Attempts | Began with a listing call | Requests | Input tokens | Output tokens | Total | Tokens per attempt |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `894bac8`, no list (the [run above](#several-files-per-read-2026-12-26)) | 15 | 15 | 75 | 121,937 | 4,466 | 126,403 | 7,902 to 9,189 |
+| `fe12738`, list only | 5 | 4 | 24 | 39,481 | 1,455 | 40,936 | 7,257 to 8,777 |
+| `6f42583`, list and a fixed sentence in the instructions | 15 | 0 | 60 | 98,022 | 3,805 | 101,827 | 6,413 to 7,274 |
+
+- **The list alone did not work.** Four of five attempts still listed the files, so that run was stopped after one round. The sentence "do not list files again" in the instructions of the first request changed this in all fifteen attempts.
+- **19% fewer tokens and 20% fewer requests in total**, `6f42583` compared with `894bac8`. Every attempt needed four requests instead of five and used fewer tokens than any attempt at the same task before.
+- **The results did not change.** All fifteen were verified without repairs or unrelated edits, every rule was read as wanted, all twelve skipped rules were reported, and `scope` raised no false report.
+- **Without `--agents-md`, the default, one of five attempts still listed the files later.** One extra round with `6f42583` and no guidance used 31,933 tokens and 21 requests. No attempt began with a listing call and all five were verified without repairs or unrelated edits. Four needed four requests. `scope` read files first, then asked for the list, and needed five: the list and the sentence are only in the first request.
+
+**Limits:** one model, projects of three to five files, and one run of each build, a few hours apart. The figures in the table are for sessions with `--agents-md`; there is no earlier build to compare the round without it. The saving is one request per session, about 1,600 tokens here; it is a smaller share of a longer task, and a longer list costs more. Lists near the limit of 50 files, tasks that need a text search first, and questions were not tested live. The provider reported no cached tokens in any attempt, so the effect of the changed instructions on prompt caching is unknown. Projects above the limit gain nothing.
+
+`gpt-6.3-astra`, effort `medium` as passed, local Windows x64 release builds that report 0.7.6 but are not the published v0.7.6 (SHA-256 `d20b7c3784daeb74e05a24011a4c4cd7205f1b712067590f87d935d56ff02213` for `fe12738`, `f9fb3946e7dad55a82795490c61d66f58db93e998ef9b4c475c444b7a0b354fd` for `6f42583`), Windows 11, Docker 29.10.1. Apart from this change and the version number, they run the same source as `894bac8`. The attempts were authorized and started by a local script; `--collect`, `--report` and `--compare` were not run. The raw run folders are kept locally.
+
 ## Context-retention evaluation (`retention/v1`)
 
 This section defines which context survives compaction, restart and resume, and how a reader can detect four retention failures from saved evidence. The tests use scripted loopback replies, so they show what OneTool keeps and what can be detected. They never show whether a live model re-reads or forgets; that needs a live trial like `live/v1`. `retention/v1` records are separate from `outcomes/v1` and `quality/v1`, and `tests/outcomes.ps1` does not read them.
