@@ -129,6 +129,8 @@ New coding sessions use four strict functions in the same `shell` namespace. Onl
 
 Arguments marked `?` accept `null`. See [tool arguments and results](docs/cli.md#tool-arguments-and-results).
 
+The first request of a new session also [lists the file paths](docs/cli.md#file-list-in-the-first-request) of a project with at most 50 files.
+
 File tools operate on eligible checkpointed files in the sandbox, not the host. Paths are relative to `/work` and use forward slashes. Links are not followed. File tool replies are bounded to 8 KiB. Reads and searches do not edit files. Successful patches use the same snapshot and guarded publication path as Bash. `/output` shows Bash history only.
 
 On Windows, PowerShell starts the CLI; the model still runs Bash inside offline Linux Docker, never the host shell. Stdout and stderr each retain up to 8 KiB of original bytes. For longer output, OneTool keeps the first and last 4 KiB and reports the omitted byte count so test summaries remain visible. If the first recognizable error falls in between, up to 512 bytes of it replace the end of the first part.

@@ -147,7 +147,7 @@ export default function Home() {
           <details><summary>Can I use OneTool offline?</summary>
             <p>The tools run in Docker without network access. The CLI needs a connection to OpenAI for model responses and may need to download Docker images before a task.</p></details>
           <details><summary>What does OpenAI receive?</summary>
-            <p>The CLI sends prompts and tool results, which can include source code and test output. Even read-only reviews can share code. Use <code>--isolated</code> to start without importing project files.</p></details>
+            <p>The CLI sends prompts, tool results and the file names of small projects. Tool results can include source code and test output. Even read-only reviews can share code. Use <code>--isolated</code> to start without importing project files.</p></details>
           <details><summary>Can OneTool change my files without asking?</summary>
             <p>New synced sessions ask by default. Automatic policies and some older saved sessions can write without a prompt. Use <code>--publish never</code> to keep edits in the session.</p></details>
           <details><summary>What if tests fail?</summary>

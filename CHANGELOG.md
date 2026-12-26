@@ -4,6 +4,10 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+### Changes
+
+- Send the [file paths of a small project](docs/cli.md#file-list-in-the-first-request), at most 50 files, with the first request of a new session. Before, a file name left your machine only in a prompt or a tool result. Whether this saves a request has not been measured with a live model yet.
+
 ## [0.7.6](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.6) - 2026-12-26
 
 **Fewer model requests.** The model can read several files in one call, and with `--agents-md` it is asked to say which rules it skipped.

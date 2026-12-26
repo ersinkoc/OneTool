@@ -95,6 +95,6 @@ export function Workspace() {
         <a className="inline" href={sitePath(current.guide)}>Read the guide →</a>
       </div>
     </div>
-    <p className="boundary"><strong>Offline tools, online model.</strong> Docker runs without network access. The CLI sends prompts and tool results to OpenAI in every mode.</p>
+    <p className="boundary"><strong>Offline tools, online model.</strong> Docker runs without network access. The CLI sends prompts, tool results and the file names of small projects to OpenAI in every mode.</p>
   </section>;
 }

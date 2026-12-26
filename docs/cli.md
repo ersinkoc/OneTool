@@ -315,6 +315,12 @@ New four-tool sessions can use these optional arguments. Existing sessions keep 
 | `search` | `after` | Continue after the `path:line` named by a `[truncated] after …` marker. |
 | `apply_patch` | `more_edits` | Up to 15 more edits in the same or other files. |
 
+### File list in the first request
+
+The first request of a new four-tool session also carries the paths of all eligible project files, so the model need not ask for them. It holds names only, no contents, and is labelled as data. It is not repeated in later requests or saved in the checkpoint. A project with more than 50 files, or whose block would exceed 2 KiB, sends no list and the model searches as before. [Import filters](workspace.md) decide which files are eligible. Start with `--isolated` to begin without project files.
+
+### Grouped edits and result lines
+
 Grouped edits are all matched against the files as saved in the checkpoint. If any file has changed, or any anchor is missing, ambiguous or overlapping, no file in the group changes.
 
 The sandbox image has `python3` but no `python`. Bash runs `python3` for `python`, also in resumed sessions, `/verify COMMAND` and `Milestone:` checks. Other programs do not know the name, so `timeout 60 python …`, `env X=1 python …`, `sh` scripts and Makefiles still need `python3`.

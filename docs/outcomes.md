@@ -513,6 +513,7 @@ Each case prints one `RETENTION` line with `fixture`, `case`, `mode` and the `ob
 | Project memory | Notes whose snapshot matches the current digest, at most 4096 bytes, in sessions with coding tools and a workspace | Stored outside the session | Yes |
 | `AGENTS.md` guidance | Attached to each request in sessions with coding tools and a workspace; files that do not fit the budget are left out whole | Read from the workspace baseline | Yes |
 | Project map | Not stored | Rebuilt by `/map` | No; terminal only |
+| File list | Not stored | Rebuilt from the snapshot, but only until the first answer or tool call | Paths only, in the first request of a new session; projects of at most 50 files |
 | Repeat guard (`LoopGuard`) | Not stored | Reset for every task | No; it adds a notice to a repeated result |
 
 Every user prompt line is a requirement note unless it is labelled as a decision or question. Recall keeps 32 notes of each kind. When a list is full, the oldest assistant note goes first, then the oldest unlabelled prompt line, then the oldest labelled one; a new note never evicts a higher class. Within each kind, labelled notes are also sent first. The recall ends with an `omitted` row when a user note after the first task was dropped (`user_notes_omitted`, saved) or does not fit the 4096 bytes. Dropped assistant notes, paths and checks do not trigger it. The row does not say which note is missing, and sessions that dropped user notes before this change do not report them.

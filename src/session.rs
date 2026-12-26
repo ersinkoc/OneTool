@@ -24,6 +24,7 @@ mod automation;
 pub(crate) use automation::ApprovalRequired;
 mod compact;
 mod guidance;
+mod listing;
 mod memory;
 mod metrics;
 mod publication;
@@ -359,8 +360,8 @@ impl Session {
 
     /// The next model request: history fitted to the budget left after the
     /// workflow text, which then follows the instructions, then recalled
-    /// memory and AGENTS.md guidance within the whole budget. Compaction may
-    /// call `respond`; the request itself is not sent.
+    /// memory, AGENTS.md guidance and the first file list within the whole
+    /// budget. Compaction may call `respond`; the request itself is not sent.
     async fn model_request(
         &mut self,
         dir: &Path,
@@ -385,6 +386,7 @@ impl Session {
         if limits.agents_md {
             guidance::attach(self, &mut request, budget)?;
         }
+        listing::attach(self, &mut request, budget)?;
         Ok(request)
     }
 

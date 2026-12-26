@@ -280,7 +280,17 @@ async fn guidance_round(suite: &str, task: &str, files: &[&str], scopes: &[&str]
             // The rule that `application` sets against its file.
             assert!(instructions.contains("Never claim host synchronization."));
         }
-        assert_eq!(run.requests[0]["input"][1]["content"], prompt);
+        // The first request alone also lists the files, just before the prompt.
+        let first = run.requests[0]["input"].as_array().context("input")?;
+        let [_, list, last] = &first[..] else {
+            anyhow::bail!("unexpected first request: {first:?}");
+        };
+        let list = list["content"].as_str().context("file list")?;
+        assert!(list.starts_with("All project file paths") && list.contains("\n\"AGENTS.md\"\n"));
+        assert_eq!(last["content"], prompt);
+        for later in &run.requests[1..] {
+            assert_eq!(later["input"][1]["content"], prompt);
+        }
         let result: Value = run
             .stdout
             .lines()
