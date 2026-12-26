@@ -390,9 +390,12 @@ impl Shell {
             }
         } else {
             let paths = action.paths();
+            // One unreadable file must not cost the others another request.
+            let partial = matches!(action, FileCall::ReadFile(read) if read.several_files());
             let mut digests = std::collections::BTreeMap::new();
             for path in &paths {
-                let Some(digest) = project.file_digest(path)? else {
+                let digest = project.file_digest(path)?;
+                if digest.is_none() && !partial {
                     let missing = "File missing or excluded from the project";
                     return Ok(reply(
                         if paths.len() > 1 {
@@ -402,7 +405,7 @@ impl Shell {
                         },
                         false,
                     ));
-                };
+                }
                 digests.insert(*path, digest);
             }
             serde_json::to_vec(&(action, digests))?

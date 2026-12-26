@@ -44,12 +44,24 @@ pub(super) fn shorten(input: &mut [Value]) {
         if read.outline() {
             continue;
         }
-        let ranges: Vec<_> = read.ranges().collect();
+        let ranges: Vec<_> = read
+            .ranges()
+            .map(|(path, start, end)| (path.to_owned(), start, end))
+            .collect();
         let body = output.strip_suffix(REPEAT_NOTICE).unwrap_or(output);
         // The helper emits numbered rows only for a successful read. Errors,
         // EOF and its unnumbered truncation marker must stay verbatim.
-        let mut numbers = ranges.iter().flat_map(|r| r.start_line..=r.end_line);
+        // Only headers and end markers join them when a call reads several files.
+        let several = read.several_files();
+        let mut numbers = ranges.iter().flat_map(|(_, start, end)| *start..=*end);
         if !body.split('\n').all(|line| {
+            if several {
+                return line.starts_with("== ")
+                    || line.starts_with("[end of file at line ")
+                    || line
+                        .split_once(": ")
+                        .is_some_and(|(n, _)| n.parse::<u32>().is_ok());
+            }
             line.split_once(": ").is_some_and(|(n, _)| {
                 numbers
                     .next()
@@ -58,8 +70,7 @@ pub(super) fn shorten(input: &mut [Value]) {
         }) {
             continue;
         }
-        let key = (read.path, ranges);
-        if let Some(&(previous, anchor)) = anchors.get(&key)
+        if let Some(&(previous, anchor)) = anchors.get(&ranges)
             && previous == body
         {
             let mut reference = format!("[OneTool: same lines as read_file call {anchor}]");
@@ -70,7 +81,7 @@ pub(super) fn shorten(input: &mut [Value]) {
                 replacements.push((index + 1, reference));
             }
         } else {
-            anchors.insert(key, (body, id));
+            anchors.insert(ranges, (body, id));
         }
     }
     // Keep comparisons against original results and never chain references.

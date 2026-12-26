@@ -307,7 +307,7 @@ New four-tool sessions can use these optional arguments. Existing sessions keep 
 
 | Tool | Option | Effect |
 |---|---|---|
-| `read_file` | `more_ranges` | Up to 7 more ranges of the same file, returned in request order. The 200-line and 8 KiB limits cover the whole call. |
+| `read_file` | `more_ranges` | Up to 7 more ranges, returned in request order. Each may name another file in `path`; then a `== path ==` line precedes the rows of each file, and a file that cannot be read gives a note instead of failing the call. The 200-line and 8 KiB limits cover the whole call. |
 | `read_file` | `outline` | Only lines that look like declarations or headings within the ranges, which may span the whole file. This matches common line patterns by file extension; it does not parse the code. |
 | `search` | `glob` | A file, directory or gitignore-style pattern. It narrows the eligible project files and never adds excluded ones. |
 | `search` | empty `query` | List the eligible file paths instead of matching lines, 100 per page. `glob` and `after` work as usual. |

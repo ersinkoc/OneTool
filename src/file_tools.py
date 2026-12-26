@@ -222,6 +222,74 @@ OUTLINES = {
 }
 
 
+def read_files(action, digests):
+    # Rows of several files, each group under its path. File text cannot pose
+    # as a header or note, because every line of a file is numbered.
+    page = Page(200)
+    cut = lambda key: f'[truncated] stopped in {key[0]} after line {key[1]}; request the rest'
+    files = {}
+    shown = None
+    for item in [action] + action['more_ranges']:
+        path = item.get('path') or action['path']
+        if path not in files:
+            try:
+                if digests[path] is None:
+                    raise Conflict('File missing or excluded from the project')
+                with opened(path) as (_, _, _, data):
+                    checked(data, digests[path])
+                files[path] = data, None
+            except Conflict as error:
+                files[path] = None, str(error)
+            except (OSError, UnicodeError):
+                files[path] = None, UNREADABLE
+        data, problem = files[path]
+        rows = [] if path == shown else [(item['start_line'] - 1, f'== {path} ==')]
+        shown = path
+        if problem:
+            rows += [(0, f'[{problem}]')] if rows else []
+        else:
+            rows += range_rows(path, data, item, action.get('outline'))
+        for number, row in rows:
+            if not page.add((path, number), row):
+                return page.truncated(cut), True
+    return page.text(), any(problem is None for _, problem in files.values())
+
+
+def range_rows(path, data, item, outline):
+    declared = outline and outline_pattern(path)
+    if outline and not declared:
+        yield item['end_line'], '[No outline for this file type; read a line range or search]'
+        return
+    last, found = 0, False
+    for number, line in lines(data):
+        if number > item['end_line']:
+            break
+        last = number
+        if number < item['start_line']:
+            continue
+        if not outline:
+            yield number, f'{number}: {line}'
+        elif row := declaration(declared, line):
+            found = True
+            yield number, f'{number}: {row}'
+    if outline and not found:
+        yield item['end_line'], '[No declarations found in this range]'
+    elif not outline and last < item['end_line']:
+        yield last, f'[end of file at line {last}]'
+
+
+def outline_pattern(path):
+    kind = path.rpartition('.')[2].lower()
+    pattern = next((p for names, p in OUTLINES.items() if kind in names.split()), None)
+    return pattern and re.compile(pattern)
+
+
+def declaration(declared, line):
+    line = line.rstrip()
+    if declared.search(line[:400]):
+        return line if len(line) <= 200 else line[:200] + ' [...]'
+
+
 def read(action, data):
     ranges = [(r['start_line'], r['end_line'])
               for r in [action] + (action.get('more_ranges') or [])]
@@ -229,18 +297,14 @@ def read(action, data):
     end = max(stop for _, stop in ranges)
     page = Page(200)
     if action.get('outline'):
-        kind = action['path'].rpartition('.')[2].lower()
-        pattern = next((p for names, p in OUTLINES.items() if kind in names.split()), None)
-        if pattern is None:
+        declared = outline_pattern(action['path'])
+        if declared is None:
             return 'No outline for this file type; read a line range or search'
-        declared = re.compile(pattern)
         for number, line in lines(data):
             if number > end:
                 break
-            line = line.rstrip()
-            row = line if len(line) <= 200 else line[:200] + ' [...]'
             if (number >= first and any(a <= number <= b for a, b in ranges)
-                    and declared.search(line[:400])
+                    and (row := declaration(declared, line))
                     and not page.add(number, f'{number}: {row}')):
                 return page.truncated(lambda key: f'[truncated] outline continues at line {key + 1}')
         return page.text() or 'No declarations found in this range'
@@ -272,13 +336,16 @@ def execute(action, selection):
         return search(selection, action)
     if action['op'] == 'apply_patch':
         return patch(action, selection)
+    if len(selection) > 1:
+        return read_files(action, selection)
     with opened(action['path']) as (_, _, _, data):
         checked(data, selection[action['path']])
         return read(action, data)
 
 
 try:
-    result(execute(*json.load(sys.stdin)))
+    reply = execute(*json.load(sys.stdin))
+    result(*reply) if isinstance(reply, tuple) else result(reply)
 except Conflict as error:
     result(str(error), False)
 except (OSError, UnicodeError):

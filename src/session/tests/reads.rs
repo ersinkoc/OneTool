@@ -170,3 +170,62 @@ async fn read_references_require_matching_complete_results_and_save_space() -> R
     assert_eq!(request, raw);
     Ok(())
 }
+
+#[tokio::test]
+async fn reads_of_several_files_are_referenced_only_when_every_file_matches() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut s = Session::new("demo".into(), None, ["Inspect".into()].into())?;
+    let row = format!("1: {}", "x".repeat(300));
+    let end = "[end of file at line 1]";
+    let missing = "[File missing or excluded from the project]";
+    // The same text under one header must not stand for another file.
+    let both = |second: &str| format!("== a ==\n{row}\n{end}\n== {second} ==\n{row}\n{end}");
+    for (id, second, body) in [
+        ("m1", "b", both("b")),
+        ("m2", "c", both("c")),
+        ("m3", "b", both("b")),
+        (
+            "m4",
+            "gone",
+            format!("== a ==\n{row}\n{end}\n== gone ==\n{missing}"),
+        ),
+        (
+            "m5",
+            "gone",
+            format!("== a ==\n{row}\n{end}\n== gone ==\n{missing}"),
+        ),
+        (
+            "m6",
+            "c",
+            format!("== a ==\n{row}\n[truncated] stopped in a after line 1; request the rest"),
+        ),
+        ("m7", "c", both("c")),
+    ] {
+        let args = json!({"path":"a","start_line":1,"end_line":9,
+            "more_ranges":[{"path":second,"start_line":1,"end_line":9}]});
+        s.agent.accept(vec![
+            json!({"type":"function_call", "name":"read_file", "call_id":id,
+            "namespace":"shell", "arguments":args.to_string()}),
+        ])?;
+        s.agent.result(id.into(), body);
+    }
+    let request = s
+        .request(tmp.path(), 65536, async |_| anyhow::bail!("extra summary"))
+        .await?;
+    let short: Vec<_> = request["input"]
+        .as_array()
+        .context("input")?
+        .iter()
+        .filter(|item| item["type"] == "function_call_output")
+        .filter_map(|item| Some((item["call_id"].as_str()?, item["output"].as_str()?)))
+        .filter(|(_, output)| output.starts_with("[OneTool: same lines"))
+        .collect();
+    assert_eq!(
+        short,
+        [
+            ("m3", "[OneTool: same lines as read_file call m1]"),
+            ("m7", "[OneTool: same lines as read_file call m2]"),
+        ]
+    );
+    Ok(())
+}

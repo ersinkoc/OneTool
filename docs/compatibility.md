@@ -1,6 +1,6 @@
 # Upgrading OneTool
 
-**After v0.7.5 (unreleased)**, checkpoints, default modes, publication policies, exit codes and machine output are unchanged. With `--agents-md`, a longer fixed text in the instructions also asks the model to report rules it skips, so answers can gain a line. Task files may end with a `---` line.
+**After v0.7.5 (unreleased)**, checkpoints, default modes, publication policies, exit codes and machine output are unchanged. With `--agents-md`, a longer fixed text in the instructions also asks the model to report rules it skips, so answers can gain a line. Task files may end with a `---` line. New sessions offer a `path` in the `more_ranges` of `read_file`; saved sessions keep their tool definitions. v0.7.5 still loads a session that contains such calls, but `/history` there labels them `(refused)` although they ran.
 
 **From v0.7.4 to v0.7.5**, checkpoints, default modes, publication policies, exit codes and machine output are unchanged. A sync is now blocked when a task creates a name that differs only in case from a directory, or a directory that differs only in case from another name, such as `SRC/` beside `src/`. This also applies on Linux, where v0.7.4 allowed it, so an unattended run can end blocked. Directories that already differed only in case before the task are kept.
 

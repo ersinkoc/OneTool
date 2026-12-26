@@ -22,14 +22,15 @@ pub fn coding(mut bash: Value) -> Value {
     }
     let path = json!({"type":"string","description":"Relative UTF-8 project file path under /work, using /; no links or dot components."});
     let line = json!({"type":"integer","minimum":1,"maximum":MAX_LINE});
-    let range = json!({"start_line":line,"end_line":line});
+    let range = json!({"path":{"type":["string","null"],"description":"Another file; null for the first path."},
+        "start_line":line,"end_line":line});
     let text = json!({"type":"string"});
     let edit = json!({"path":path,"old_text":text,"new_text":text});
     json!([
         bash,
         function(
             "read_file",
-            "Read numbered UTF-8 lines, 1-based inclusive, at most 200 lines and 8 KiB in total. Use more_ranges for up to 7 other ranges of the same file. With outline true, list only likely declarations or headings in the ranges, which may then span the whole file. If truncated, continue from the reported line or narrow the range.",
+            "Read numbered UTF-8 lines, 1-based inclusive, at most 200 lines and 8 KiB in total. Use more_ranges for up to 7 other ranges, in the same file or others; read files you need together in one call. With outline true, list only likely declarations or headings in the ranges, which may then span the whole file. If truncated, continue from the reported line or narrow the range.",
             json!({"path":path,"start_line":line,"end_line":line,
                 "more_ranges":list(range, MAX_RANGES - 1),
                 "outline":{"type":["boolean","null"]}})
@@ -63,9 +64,12 @@ fn list(properties: Value, max: usize) -> Value {
     json!({"type":["array","null"],"maxItems":max,"items":item})
 }
 
-#[derive(Deserialize, Serialize, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Range {
+    /// Another file than the first one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     pub start_line: u32,
     pub end_line: u32,
 }
@@ -85,12 +89,17 @@ pub struct Read {
 }
 
 impl Read {
-    pub fn ranges(&self) -> impl Iterator<Item = Range> {
-        let first = Range {
-            start_line: self.start_line,
-            end_line: self.end_line,
-        };
-        std::iter::once(first).chain(self.more_ranges.iter().flatten().copied())
+    /// Path, first and last line of every range, in request order.
+    pub fn ranges(&self) -> impl Iterator<Item = (&str, u32, u32)> {
+        let first = (self.path.as_str(), self.start_line, self.end_line);
+        std::iter::once(first).chain(self.more_ranges.iter().flatten().map(|r| {
+            let path = r.path.as_deref().unwrap_or(&self.path);
+            (path, r.start_line, r.end_line)
+        }))
+    }
+
+    pub fn several_files(&self) -> bool {
+        self.ranges().any(|(path, ..)| path != self.path)
     }
 
     pub fn outline(&self) -> bool {
@@ -194,10 +203,10 @@ impl FileCall {
                 let a: Read = serde_json::from_str(raw).context("invalid read_file arguments")?;
                 ensure!(
                     a.ranges().count() <= MAX_RANGES
-                        && a.ranges().all(|r| r.start_line > 0
-                            && r.end_line <= MAX_LINE
-                            && r.end_line >= r.start_line
-                            && (a.outline() || r.end_line - r.start_line < 200)),
+                        && a.ranges().all(|(_, start, end)| start > 0
+                            && end <= MAX_LINE
+                            && end >= start
+                            && (a.outline() || end - start < 200)),
                     "invalid read_file range; lines start at 1, end_line is not before start_line, up to 200 lines in total and 8 ranges"
                 );
                 Self::ReadFile(a)
@@ -250,7 +259,7 @@ impl FileCall {
     /// Files addressed by name, in call order. A group may repeat a path.
     pub fn paths(&self) -> Vec<&str> {
         match self {
-            Self::ReadFile(a) => vec![&a.path],
+            Self::ReadFile(a) => a.ranges().map(|(path, ..)| path).collect(),
             Self::ApplyPatch(a) => std::iter::once(&a.path)
                 .chain(a.more().iter().map(|e| &e.path))
                 .map(String::as_str)

@@ -129,6 +129,12 @@ fn grouped_calls_keep_the_single_call_limits() {
     assert!(!read(json!([range(1, 201)]), false));
     assert!(read(json!([range(1, 8_388_609)]), true));
     assert!(!read(json!([range(1, 8_388_610)]), true));
+    // A range may name another file, under the same path rules.
+    let other = |path: Value| json!([{"path":path,"start_line":1,"end_line":2}]);
+    assert!(read(other(json!("src/b")), false) && read(other(Value::Null), false));
+    for bad in ["../b", "/b", ".env", "", "b/./c"] {
+        assert!(!read(other(json!(bad)), false), "{bad}");
+    }
 
     let patch = |more: Value| {
         parse(

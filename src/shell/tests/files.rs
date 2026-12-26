@@ -89,6 +89,76 @@ async fn search_pages_are_ordered_complete_and_without_duplicates() -> Result<()
 }
 
 #[tokio::test]
+async fn one_read_covers_several_files_and_reports_each_problem() -> Result<()> {
+    let wide: String = (1..=300)
+        .map(|n| format!("{n} {}\n", "w".repeat(90)))
+        .collect();
+    let mut project = project(&[
+        ("a.py", "== b.py ==\ndef a():\n    pass\n"),
+        ("b.py", "def b():\n    pass\n"),
+        ("data.txt", "text\n"),
+        ("bin.txt", "a\0b"),
+        ("wide.txt", &wide),
+    ])?;
+    let mut shell = Shell::default();
+    let result = async {
+        let missing = "[File missing or excluded from the project]";
+        let binary = "[Expected UTF-8 text, not binary data]";
+        // (path, start, end), whether to outline, the reply and its success.
+        for (ranges, outline, output, success) in [
+            (
+                vec![("a.py", 1, 2), ("b.py", 1, 9), ("a.py", 3, 3)],
+                false,
+                "== a.py ==\n1: == b.py ==\n2: def a():\n== b.py ==\n1: def b():\n2:     pass\n[end of file at line 2]\n== a.py ==\n3:     pass".to_owned(),
+                true,
+            ),
+            (
+                vec![("gone.py", 1, 5), ("b.py", 1, 1), ("bin.txt", 1, 1)],
+                false,
+                format!("== gone.py ==\n{missing}\n== b.py ==\n1: def b():\n== bin.txt ==\n{binary}"),
+                true,
+            ),
+            (
+                vec![("gone.py", 1, 5), ("gone.py", 7, 8), ("bin.txt", 1, 1)],
+                false,
+                format!("== gone.py ==\n{missing}\n== bin.txt ==\n{binary}"),
+                false,
+            ),
+            (
+                vec![("a.py", 1, 900), ("data.txt", 1, 900), ("b.py", 2, 900)],
+                true,
+                "== a.py ==\n2: def a():\n== data.txt ==\n[No outline for this file type; read a line range or search]\n== b.py ==\n[No declarations found in this range]".into(),
+                true,
+            ),
+        ] {
+            let more: Vec<_> = ranges[1..]
+                .iter()
+                .map(|(path, a, b)| json!({"path":path,"start_line":a,"end_line":b}))
+                .collect();
+            let (path, a, b) = ranges[0];
+            let args = json!({"path":path,"start_line":a,"end_line":b,"more_ranges":more,"outline":outline});
+            let got = call(&mut shell, &mut project, "read_file", args).await?;
+            assert_eq!((got.output, got.success), (output, success));
+        }
+        // The limits cover the call, and the marker names the file to go on with.
+        let args = json!({"path":"b.py","start_line":1,"end_line":2,
+            "more_ranges":[{"path":"wide.txt","start_line":1,"end_line":200}]});
+        let cut = call(&mut shell, &mut project, "read_file", args).await?;
+        assert!(cut.success && cut.output.len() <= LIMIT);
+        let mut rows = cut.output.lines().rev();
+        let marker = rows.next().context("marker")?;
+        let (last, _) = rows.next().and_then(|r| r.split_once(": ")).context("row")?;
+        assert_eq!(
+            marker,
+            format!("[truncated] stopped in wide.txt after line {last}; request the rest")
+        );
+        Ok(())
+    }
+    .await;
+    crate::finish(result, shell.close().await)
+}
+
+#[tokio::test]
 async fn an_empty_search_lists_files_in_pages() -> Result<()> {
     let names: Vec<_> = (0..230).map(|n| format!("src/f{n:03}.rs")).collect();
     let mut files: Vec<_> = names.iter().map(|name| (name.as_str(), "secret")).collect();
@@ -180,6 +250,14 @@ async fn reads_cover_multiple_ranges_and_outlines_with_explicit_truncation() -> 
             assert!(got.success);
             assert_eq!(got.output, output);
         }
+        // Naming the same file again changes nothing about the reply.
+        let args = json!({"path":"a.rs","start_line":8,"end_line":9,
+            "more_ranges":[{"path":"a.rs","start_line":13,"end_line":20}]});
+        let got = call(&mut shell, &mut project, "read_file", args).await?;
+        assert_eq!(
+            got.output,
+            "8: impl A {\n9:     pub const fn new() -> Self {\n13: }\n[end of file at line 13]"
+        );
         let args = read("wide.txt", &[(1, 60), (400, 460)], false);
         let cut = call(&mut shell, &mut project, "read_file", args).await?;
         assert!(cut.output.len() <= LIMIT);

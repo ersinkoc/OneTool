@@ -92,12 +92,21 @@ fn bash_input(command: &str) -> String {
 fn file_input(action: &FileCall) -> String {
     let args = match action {
         FileCall::ReadFile(a) => {
-            let ranges: Vec<_> = a
-                .ranges()
-                .map(|r| format!("{}-{}", r.start_line, r.end_line))
-                .collect();
-            let outline = if a.outline() { "  |  outline" } else { "" };
-            format!("{}:{}{outline}", snippet(&a.path, 80), ranges.join(","))
+            let mut text = String::new();
+            let mut shown = None;
+            for (path, start, end) in a.ranges() {
+                if shown != Some(path) {
+                    let gap = if shown.is_some() { ", " } else { "" };
+                    text.push_str(&format!("{gap}{}:{start}-{end}", snippet(path, 80)));
+                    shown = Some(path);
+                } else {
+                    text.push_str(&format!(",{start}-{end}"));
+                }
+            }
+            if a.outline() {
+                text.push_str("  |  outline");
+            }
+            text
         }
         FileCall::Search(a) => {
             let mut text = if a.query.is_empty() {
@@ -463,6 +472,12 @@ mod tests {
                 json!({"path":"a","start_line":1,"end_line":2,"outline":true,
                     "more_ranges":[{"start_line":5,"end_line":9}]}),
                 "read_file  a:1-2,5-9  |  outline",
+            ),
+            (
+                "read_file",
+                json!({"path":"a","start_line":1,"end_line":2,"more_ranges":[
+                    {"path":null,"start_line":5,"end_line":9},{"path":"b/c","start_line":1,"end_line":3}]}),
+                "read_file  a:1-2,5-9, b/c:1-3",
             ),
             ("search", json!({"query":"a"}), "search  a"),
             (
