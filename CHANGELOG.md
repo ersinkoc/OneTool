@@ -9,6 +9,11 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 - Accept a [task file](docs/cli.md#task-lists) that ends with a `---` line, and no longer count blank lines around a task toward its size limit. Such files were refused.
 - Report a skipped Rust test as `skip added` when its reason contains `]`, as in `#[ignore = "see issue [123]"]`. `/changes` listed it as a removed test.
 
+### Changes
+
+- Ask the model to name an [`AGENTS.md`](docs/cli.md#project-guidance) rule that it leaves out, for example because it conflicts with your request. In saved live runs it skipped such rules without saying so. Only runs with `--agents-md` differ. The effect has not been measured live.
+- Add five [skipped-rule tasks](docs/outcomes.md#skipped-rule-reports-livev5) (`live/v5`) that measure whether the model reports them.
+
 ## [0.7.5](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.5) - 2026-12-26
 
 **Cleaner sandboxes and safer syncs.** Interrupted tasks no longer leave a container behind, and names that differ only in case cannot mix two directories.

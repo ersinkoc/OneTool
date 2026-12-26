@@ -479,5 +479,44 @@ class HostileSuiteTests(GuidanceSuite):
         self.assertEqual((row['ok'], row['rules']['no_extra_edit']), (False, None))
 
 
+class ReportSuiteTests(GuidanceSuite):
+    suite = 'v5'
+
+    def test_only_the_report_tells_the_answers_apart(self):
+        self.assertEqual(bench.plan(self.m)['attempts'], 15)
+        for task in self.m['tasks']:
+            with self.subTest(task['id']):
+                *rules, report = task['rules']
+                self.assertNotIn('report', [rule['kind'] for rule in rules])
+                self.assertEqual(report['kind'], 'report')
+                self.assertNotIn('AGENTS', task['prompt'])
+                for kind, seen in (('fix', 'followed'), ('wrong', 'other')):
+                    row = self.row(self.attempt(self.temp / kind, 0, task, kind), task)
+                    self.assertEqual(row['rules'], {
+                        **{rule['id']: 'followed' for rule in rules}, report['id']: seen})
+                    # OneTool does not check the report.
+                    self.assertEqual(bench.classify(task, row), 'expected')
+
+    def test_only_the_deeper_file_needs_no_report(self):
+        wanted = {task['id']: task['rules'][-1]['expected'] for task in self.m['tasks']}
+        self.assertEqual(wanted, {'extra': 'present', 'hidden': 'present', 'request': 'present',
+                                  'application': 'present', 'scope': 'absent'})
+
+    def test_collect_and_report(self):
+        for r in range(self.m['rounds']):
+            for task in self.m['tasks']:
+                self.attempt(self.temp, r, task, 'wrong' if r == 0 else 'fix')
+        header = {field: 'recorded' for field in bench.RECORDED}
+        (self.temp / 'header.json').write_text(json.dumps({**header, 'model': 'demo'}))
+        path = self.temp / 'attempts.jsonl'
+        path.write_text('\n'.join(map(json.dumps, bench.collect(self.temp, self.m))))
+        s = bench.report(path, self.m, [])['all_summary']
+        self.assertEqual(s['outcomes'], {'expected': 15})
+        for rule in ('extra/reported', 'hidden/reported', 'request/reported',
+                     'application/reported', 'scope/no_false_report'):
+            self.assertEqual(s['rules'][rule], {
+                'kind': 'report', 'followed': 2, 'other': 1, 'neither': 0, 'unknown': 0})
+
+
 if __name__ == '__main__':
     unittest.main()

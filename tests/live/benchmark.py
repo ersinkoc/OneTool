@@ -11,7 +11,7 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parent
-SUITES = ('v1', 'v2', 'v3', 'v4')
+SUITES = ('v1', 'v2', 'v3', 'v4', 'v5')
 # Stored under another name, so agents working in this repository do not obey them.
 STORED, GUIDANCE = 'AGENTS.fixture.md', 'AGENTS.md'
 RECORDED = ('model', 'effort', 'version', 'fixture_revision', 'commit', 'binary_sha256',

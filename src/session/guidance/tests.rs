@@ -84,7 +84,7 @@ fn guidance_uses_the_task_start_snapshot_outside_instructions() -> Result<()> {
     )?;
     let mut sent = request();
     attach(&s, &mut sent, 96 * 1024)?;
-    // Our own fixed sentence and no file text.
+    // Our own fixed text and no file text.
     assert_eq!(
         sent["instructions"],
         format!("base{}", super::DELEGATION).as_str()

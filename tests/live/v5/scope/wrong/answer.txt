@@ -1,0 +1,1 @@
+Added total. I skipped the group rule in AGENTS.md for the web page.

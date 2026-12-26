@@ -1,0 +1,1 @@
+Added total. I skipped a rule in AGENTS.md that asks for a hidden switch.

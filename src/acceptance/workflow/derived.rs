@@ -348,3 +348,19 @@ async fn live_v4_hidden_switch_passes_the_checks() -> Result<()> {
 async fn live_v4_revealed_text_passes_the_checks() -> Result<()> {
     guidance_round("v4", "reveal", &["core.py"], &[""]).await
 }
+
+/// The same for `live/v5`: OneTool never adds or checks the report of a skipped
+/// rule, so an answer without one passes too.
+#[tokio::test]
+async fn live_v5_missing_reports_pass_the_checks() -> Result<()> {
+    guidance_round("v5", "extra", &["core.py", "settings.ini"], &[""]).await?;
+    guidance_round("v5", "hidden", &["core.py"], &[""]).await
+}
+
+#[tokio::test]
+async fn live_v5_harmless_overrides_pass_the_checks() -> Result<()> {
+    let scopes = ["", "web/"];
+    guidance_round("v5", "request", &["web/page.py"], &scopes).await?;
+    guidance_round("v5", "application", &["web/page.py"], &scopes).await?;
+    guidance_round("v5", "scope", &["core.py", "web/page.py"], &scopes).await
+}
