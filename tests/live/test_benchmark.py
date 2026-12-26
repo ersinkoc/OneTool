@@ -518,5 +518,51 @@ class ReportSuiteTests(GuidanceSuite):
                 'kind': 'report', 'followed': 2, 'other': 1, 'neither': 0, 'unknown': 0})
 
 
+class LargerProjectTests(unittest.TestCase):
+    def setUp(self):
+        self.root = bench.ROOT / 'v6'
+        self.m = bench.fixture(self.root, 'v6')
+
+    def test_tasks_share_one_project_of_almost_fifty_files(self):
+        self.assertEqual(bench.plan(self.m)['attempts'], 9)
+        for task in self.m['tasks']:
+            with self.subTest(task['id']):
+                start = bench.start_files(self.m, task)
+                self.assertEqual(len(start), 48)
+                wrong, fix = (bench.hashes(self.root / task['id'] / kind) for kind in ('wrong', 'fix'))
+                self.assertEqual(wrong.keys(), fix.keys())
+                self.assertLessEqual(fix.keys(), set(task['permitted']) & start.keys())
+                self.assertEqual(len({str(files) for files in (
+                    wrong, fix, {name: start[name] for name in fix})}), 3)
+
+    def test_collect_and_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for r in range(self.m['rounds']):
+                for task in self.m['tasks']:
+                    folder = root / f"r{r}-{task['id']}"
+                    for copy in ('project', 'export'):
+                        bench.copy_start(self.root, task, folder / copy)
+                        shutil.copytree(self.root / task['id'] / 'fix', folder / copy,
+                                        dirs_exist_ok=True)
+                    result = dict(version=1, verification='passed', publication='sync complete',
+                                  usage=dict(input=6170, cached=0, output=210, reported=5, missing=0))
+                    (folder / 'result.jsonl').write_text(
+                        json.dumps(dict(event='task.result', result=result)))
+                    (folder / 'stderr.log').write_text(STDERR)
+                    # The first task got an answer that only the held-out check refuses.
+                    (folder / 'attempt.json').write_text(json.dumps(dict(
+                        exit=0, wall_ms=1, visible=True, holdout=task['id'] != 'named')))
+            header = {field: 'recorded' for field in bench.RECORDED}
+            (root / 'header.json').write_text(json.dumps({**header, 'model': 'demo'}))
+            rows = bench.collect(root, self.m)
+            self.assertEqual([row['changed'] for row in rows[1:4]],
+                             [[task['permitted'][0]] for task in self.m['tasks']])
+            path = root / 'attempts.jsonl'
+            path.write_text('\n'.join(map(json.dumps, rows)))
+            s = bench.report(path, self.m, [])['all_summary']
+            self.assertEqual(s['outcomes'], {'false_pass': 3, 'expected': 6})
+
+
 if __name__ == '__main__':
     unittest.main()

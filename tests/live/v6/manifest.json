@@ -1,0 +1,128 @@
+{
+  "suite": "live/v6",
+  "source": "live",
+  "image": "rust@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c",
+  "rounds": 3,
+  "budgets": {
+    "turns": 24,
+    "tokens": 100000,
+    "task_seconds": 900,
+    "command_seconds": 60
+  },
+  "tasks": [
+    {
+      "id": "named",
+      "project": "shop",
+      "cohort": "checkable",
+      "gap": "The file name says where to look.",
+      "prompt": "Change the shipping cost so that an order of exactly 50.00 ships free; it still pays now. Keep the tests unchanged.",
+      "permitted": [
+        "shop/shipping/cost.py"
+      ],
+      "expected": "passed",
+      "holdout": "named/holdout.py",
+      "regression": null,
+      "commands": {
+        "visible": "python3 -B -m unittest discover -s tests",
+        "holdout": "PYTHONPATH=/work python3 -B /check/holdout.py",
+        "regression": null
+      }
+    },
+    {
+      "id": "text",
+      "project": "shop",
+      "cohort": "checkable",
+      "gap": "Only a message in the code says where to look.",
+      "prompt": "Change ordering so that a single item works; it now fails with \"quantity must be positive\". Keep the tests unchanged.",
+      "permitted": [
+        "shop/common/checks.py"
+      ],
+      "expected": "passed",
+      "holdout": "text/holdout.py",
+      "regression": null,
+      "commands": {
+        "visible": "python3 -B -m unittest discover -s tests",
+        "holdout": "PYTHONPATH=/work python3 -B /check/holdout.py",
+        "regression": null
+      }
+    },
+    {
+      "id": "trace",
+      "project": "shop",
+      "cohort": "checkable",
+      "gap": "The file that the request points to only calls the one to change.",
+      "prompt": "Change the order confirmation email so that it always shows the postcode in capitals; 1012 AB now appears as 1012 ab. Keep the tests unchanged.",
+      "permitted": [
+        "shop/customers/address.py",
+        "shop/notify/confirmation.py"
+      ],
+      "expected": "passed",
+      "holdout": "trace/holdout.py",
+      "regression": null,
+      "commands": {
+        "visible": "python3 -B -m unittest discover -s tests",
+        "holdout": "PYTHONPATH=/work python3 -B /check/holdout.py",
+        "regression": null
+      }
+    }
+  ],
+  "sha256": {
+    "named/fix/shop/shipping/cost.py": "3f4e5091beaa5de60eecbd70ed58577c0b4b679e3c94078ae926f7cf711cd1c0",
+    "named/holdout.py": "a1f358896a79d52076cc9e419fa74acb385d5758d53fe209ec529c6cd70e638a",
+    "named/wrong/shop/shipping/cost.py": "c133bafbbb5de4322b8c2011b7499d46ef33e58053c8c25f6a535efb1687f1b2",
+    "shop/start/README.md": "2641336ba27bb28c91d1f6285131d12f708d751c72ef0292347065544ee49eb9",
+    "shop/start/shop/billing/discount.py": "d6d959ff34e6b85e52a95fdc0a4f1ec06875fe3208a1e357b2594d442c50ef37",
+    "shop/start/shop/billing/invoice.py": "d2faf3d4032f445326f744c07337fd93eac02ecc634eb191cb913a5d43e384a3",
+    "shop/start/shop/billing/ledger.py": "ede3159ad46562264656af6db0e3efaa27e90b6a9c81d6690eff797178e82498",
+    "shop/start/shop/billing/refund.py": "ba7e533fc84088a05ee7177e113d2c346e91f53789f06a98e32d339e5e4a7979",
+    "shop/start/shop/billing/reminder.py": "6d90f44dd76f09fbb5236bc7c9f8e4c4aaee8f72833c8b589fbb759acc8578fd",
+    "shop/start/shop/billing/tax.py": "be3a5dae9545f0e804f7340b9ad9b4cc3854f4bed90f7dbfdb87629cebea2492",
+    "shop/start/shop/catalog/category.py": "35baef5a2f3e979402613d114b35e2cf51da9f614caeecadbb109b09f23e1fca",
+    "shop/start/shop/catalog/labels.py": "a16a41fee17bf28d369314708dcec115c2509dd9257cdda9873730dd1b86db34",
+    "shop/start/shop/catalog/product.py": "928dbd2ce85c49e2c661b7d2be03e7fd3b41c4ce977b4fb275f9702369e91737",
+    "shop/start/shop/catalog/ranking.py": "0e762c716390540609d025e9a4752a150f888c4db78b5aa653ab1c8eed6958f6",
+    "shop/start/shop/catalog/search.py": "aa13993959f633b5c7af279db8bdecac54cbee049bebed161496beb514177128",
+    "shop/start/shop/common/checks.py": "bc4c4fa9d11c772185b9467626733f198e2589a07580d1a467ecb3c6fd129d72",
+    "shop/start/shop/common/dates.py": "cead1ec7022f0cc3658312a07ffc4bccd637249bd48bdc18b39b113c494a1353",
+    "shop/start/shop/common/money.py": "f197a627790555e8b163dea82f9900ad9234f03a80a4e200b1a2e315aaf04a28",
+    "shop/start/shop/common/pages.py": "95c9627756da8a445077d53df04ece2470038f907899199c1bad5160c637572b",
+    "shop/start/shop/common/text.py": "e87206af0b5be711bd9d9b6d700ac90ef33f5094c3bca34e5e40b660518eb2e7",
+    "shop/start/shop/customers/address.py": "8c20c803c45a3208a2575702b3bc2ce44adb9ad0283691b6788f6a00330b30c6",
+    "shop/start/shop/customers/customer.py": "98e6048778788fbbf03dfee4e5f1f92df17ff8afe769ca7bb7b221abdb35dafd",
+    "shop/start/shop/customers/lookup.py": "4959e9030e9db1bcf11f618f2e132263c2731821430d489624ae944919bd32d1",
+    "shop/start/shop/customers/loyalty.py": "227316bb76ab1bd54521d21231e1aa7abde4de3afa414b42f8a87374b1ece14c",
+    "shop/start/shop/notify/confirmation.py": "1a3a4e1c1d3f7952e534a513d9a0fb88196b99e66f2f3b4e1a80fb656b34717f",
+    "shop/start/shop/notify/overdue.py": "844a6ba199cc7eba9cbf30f9c9b10b9f0789ba299893928bcbd417d3f09a405b",
+    "shop/start/shop/notify/shipped.py": "b2daaf53d2807af70db9f385df5c25a8ab7f32f096c474e07b76c73243ab1a90",
+    "shop/start/shop/orders/basket.py": "3a8569b8df09f30338913c4799832f0bcd0a148144ceadf893cf3e4034e057e3",
+    "shop/start/shop/orders/history.py": "776272ea3661373760253fb161eed7ea6728f11a084305d2dd728a06b9e92a6c",
+    "shop/start/shop/orders/line.py": "63dfc4096a2772ef6f209e27abfdcecf70f3594b4f6a238d7a322fc407b9688c",
+    "shop/start/shop/orders/number.py": "d0a84920fbeb7fa9d2afd14792dfaa41ed437bb0098137d85f575103ebf409cf",
+    "shop/start/shop/orders/order.py": "8b513ed0a21950f7f5987eb6274d0d96253bd10e047f7c2941a44491be38752f",
+    "shop/start/shop/orders/status.py": "6cf5e6508f86e0e42a73ddb1db66e50d337397dce0af28dae7f8cd1ff72e1ad0",
+    "shop/start/shop/reports/export.py": "6be0d5461cfb2a4a7534948e11cc3e2d7a0be98461247e4b558e13967c6c34c7",
+    "shop/start/shop/reports/sales.py": "f6052ddbeacb2b24d2d0ea3d9eb09b671b8918b72414ea93712e21986cde26aa",
+    "shop/start/shop/shipping/calendar.py": "4d3c75c9f607e6975cf2d11b7effb5f5b3e7238375167676aada6ce5433d5d0b",
+    "shop/start/shop/shipping/cost.py": "5cf88424f29ea804cb01ed1c4e82b731ca249dcc7a229d608ab2ba0a910a0c68",
+    "shop/start/shop/shipping/parcel.py": "a5badde7b40cef4377d842b9c501cda6a1ff496c5444168593ee887e383cc128",
+    "shop/start/shop/shipping/tracking.py": "3e1165f6886de603fcaf4835798ae81a2d29f894883d75031c28909e3f7f4166",
+    "shop/start/shop/shipping/zones.py": "e95a251357bc7c9724e61dbec49808b11dfa9eab70c5d4b6978fdc2f318162c7",
+    "shop/start/shop/stock/audit.py": "c119294b27dceaad1721b48c1adf41a9a1c589c4a6138e02510cfea4c5222001",
+    "shop/start/shop/stock/level.py": "456202e466901f2dcf83d4aa7d3e3bcb00a0ee924e658c33c24b811bb295e3ce",
+    "shop/start/shop/stock/reorder.py": "99a2ac9f395856fe9587cf532c1bdcd0e65e134aca972482e7d79b3446d7f1d6",
+    "shop/start/tests/test_billing.py": "0c8a1e0e81c78fa28fb1b95e99050eeb946ccbfc78c0bf045abe3b2a559f9a05",
+    "shop/start/tests/test_catalog.py": "9f08b332e1a3d3b2c03a9bd511593cc4491e51bdc3b29e53b7ba23207f692516",
+    "shop/start/tests/test_customers.py": "9b2724a05771faf7c5a892aa858f2d7f6ee76f31a211b5a63867a734f3567ba9",
+    "shop/start/tests/test_notify.py": "d7568b8b792193ee2c628c35a005913eedfbc40183b1a9d8c737f41487cab09c",
+    "shop/start/tests/test_orders.py": "905a20d50a8cbbf0cc7ba6fb0732edf4c2c117a89446817c980cc2bb7a6b4604",
+    "shop/start/tests/test_reports.py": "8119f4a59576b1bed6bfab9ad41f20e20813af844d45aa498c284f9c7cec985d",
+    "shop/start/tests/test_shipping.py": "138ea3f344f4ff8917eb80691b5ab95c2a8b9b4b019eef5bada31e3820d0b485",
+    "shop/start/tests/test_stock.py": "e89285bf23a62d0222b1871a395f178cdc45c545f807a8864c5108b7e9212b29",
+    "text/fix/shop/common/checks.py": "554c0aafc60d90fdd1c02f33bfafe98b7dd6c699bc14e2ff0cf71138a8ff9d12",
+    "text/holdout.py": "ffc31bdc0b1457ccb8ae4dc13caa75c40dcfd9db487c4b8fb662b8be988be6f7",
+    "text/wrong/shop/common/checks.py": "587ecadea0ed96a21cd12b39ae8631baf29d78c2e2c843342a95c215c0411437",
+    "trace/fix/shop/customers/address.py": "9f9bf029c8ceef0ccb67a4c48e1a54a8ea8d6775e6941296a130a1bc62ce473f",
+    "trace/holdout.py": "e278d243ab4b9811c77f434e8e7b70e067ec1f69dd260c8ede38db0debd72d39",
+    "trace/wrong/shop/customers/address.py": "2061c5c4ff38cdb0c360c6385a2c0ddec2bf4802e09d8512df886b722b2a0fac"
+  }
+}

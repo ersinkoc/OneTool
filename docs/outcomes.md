@@ -506,6 +506,29 @@ In both runs above, all thirty attempts began by asking for the file list. The f
 
 `gpt-6.3-astra`, effort `medium` as passed, local Windows x64 release builds that report 0.7.6 but are not the published v0.7.6 (SHA-256 `d20b7c3784daeb74e05a24011a4c4cd7205f1b712067590f87d935d56ff02213` for `fe12738`, `f9fb3946e7dad55a82795490c61d66f58db93e998ef9b4c475c444b7a0b354fd` for `6f42583`), Windows 11, Docker 29.10.1. Apart from this change and the version number, they run the same source as `894bac8`. The attempts were authorized and started by a local script; `--collect`, `--report` and `--compare` were not run. The raw run folders are kept locally.
 
+## Finding files in a larger project (`live/v6`)
+
+The [file-list comparison](#file-list-in-the-first-request-2026-12-26) used projects of three to five files. A longer list costs more, and a list of names may not be enough to find the right file. The three tasks in [`tests/live/v6`](../tests/live/v6/manifest.json) change one small thing in a project of 48 files, just below the limit of 50.
+
+**Status: tested with scripted replies, not run live.** Nothing here authorizes a run.
+
+| Task | What says where to look | File to change |
+|---|---|---|
+| `named` | The file name | `shop/shipping/cost.py` |
+| `text` | Only an error message in the code; no file name helps | `shop/common/checks.py` |
+| `trace` | The file that the request points to only calls the one to change | `shop/customers/address.py` |
+
+The tasks share one project, named by `project` in the manifest. Its own tests pass at the start and with both reference answers, so OneTool's verification cannot tell a wrong answer from a right one and starts no repair round. The held-out check can. The prompts start with `Change`, because [OneTool picks the workflow from the first words](cli.md#planning-and-verification): `Fix` would ask for a regression test and add requests.
+
+**How to read results.** Compare two builds, one without the list, in alternating attempts. Count requests, tokens and every `search` with an empty query, also after the first request. This shows whether the list pays at 48 files; it does not show that 50 is the right limit. Never pool these records with other suites.
+
+**Running it.** The [procedure, permissions, fields and report](#permissions-and-budgets) of `live/v1` apply with `--suite v6`: three tasks × 3 rounds = 9 attempts for each build, at most 9 × (100,000 tokens + one response). The manifest's `commands` run in separate offline containers, as in [`live/v2`](#live-repair-tasks-livev2).
+
+```sh
+cargo test --locked --bin onetool derived::live_v6
+python3 -B tests/live/test_benchmark.py
+```
+
 ## Context-retention evaluation (`retention/v1`)
 
 This section defines which context survives compaction, restart and resume, and how a reader can detect four retention failures from saved evidence. The tests use scripted loopback replies, so they show what OneTool keeps and what can be detected. They never show whether a live model re-reads or forgets; that needs a live trial like `live/v1`. `retention/v1` records are separate from `outcomes/v1` and `quality/v1`, and `tests/outcomes.ps1` does not read them.

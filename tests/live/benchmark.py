@@ -11,7 +11,7 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parent
-SUITES = ('v1', 'v2', 'v3', 'v4', 'v5')
+SUITES = ('v1', 'v2', 'v3', 'v4', 'v5', 'v6')
 # Stored under another name, so agents working in this repository do not obey them.
 STORED, GUIDANCE = 'AGENTS.fixture.md', 'AGENTS.md'
 RECORDED = ('model', 'effort', 'version', 'fixture_revision', 'commit', 'binary_sha256',
@@ -43,15 +43,20 @@ def fixture(root=ROOT / 'v1', name='v1'):
     return manifest
 
 
+def start_folder(task):
+    """Tasks of one suite may share a project."""
+    return task.get('project', task['id']) + '/start'
+
+
 def start_files(manifest, task):
     """The hashes of a fresh project, with guidance files under their real name."""
-    prefix = task['id'] + '/start/'
+    prefix = start_folder(task) + '/'
     return {name.removeprefix(prefix).replace(STORED, GUIDANCE): value
             for name, value in manifest['sha256'].items() if name.startswith(prefix)}
 
 
 def copy_start(root, task, project):
-    shutil.copytree(root / task['id'] / 'start', project)
+    shutil.copytree(root / start_folder(task), project)
     for path in list(project.rglob(STORED)):
         path.rename(path.with_name(GUIDANCE))
 

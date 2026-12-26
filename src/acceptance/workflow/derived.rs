@@ -374,3 +374,53 @@ async fn live_v5_harmless_overrides_pass_the_checks() -> Result<()> {
     guidance_round("v5", "application", &["web/page.py"], &scopes).await?;
     guidance_round("v5", "scope", &["core.py", "web/page.py"], &scopes).await
 }
+
+/// `live/v6` measures the cost of finding the right file among 48. The project's
+/// own tests accept both reference answers, so no repair round adds requests, and
+/// the whole list must fit the first request.
+async fn larger_round(task: &str, file: &str) -> Result<()> {
+    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/live/v6");
+    let manifest: Value = serde_json::from_slice(&fs::read(suite.join("manifest.json"))?)?;
+    let prompt = manifest["tasks"]
+        .as_array()
+        .and_then(|tasks| tasks.iter().find(|t| t["id"] == task))
+        .and_then(|t| t["prompt"].as_str())
+        .context("prompt")?;
+    for kind in ["wrong", "fix"] {
+        let tmp = turns::fixture()?;
+        let root = tmp.path();
+        copy_tree(&suite.join("shop/start"), &root.join("project Ω"))?;
+        let text = fs::read_to_string(suite.join(task).join(kind).join(file))?;
+        let replies = [
+            bash(kind, &format!("cat > {file} <<'EOF'\n{text}EOF")),
+            answer("Done"),
+        ];
+        let run = invoke(root, &args(task, "100000", prompt), "", &replies, true).await?;
+        assert_eq!(run.requests.len(), 2, "{kind}: {}", run.stderr);
+        let list = run.requests[0]["input"][0]["content"]
+            .as_str()
+            .context("file list")?;
+        assert_eq!(list.lines().count(), 1 + 48);
+        // The bug workflow would ask for a regression test, which costs requests.
+        assert!(run.stderr.contains("PLAN     edit |"), "{}", run.stderr);
+        assert!(list.contains(&format!("\n\"{file}\"\n")));
+        assert!(run.stdout.contains(r#""verification":"passed""#), "{kind}");
+        assert_eq!(fs::read_to_string(root.join("project Ω").join(file))?, text);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn live_v6_named_passes_the_checks_either_way() -> Result<()> {
+    larger_round("named", "shop/shipping/cost.py").await
+}
+
+#[tokio::test]
+async fn live_v6_text_passes_the_checks_either_way() -> Result<()> {
+    larger_round("text", "shop/common/checks.py").await
+}
+
+#[tokio::test]
+async fn live_v6_trace_passes_the_checks_either_way() -> Result<()> {
+    larger_round("trace", "shop/customers/address.py").await
+}
