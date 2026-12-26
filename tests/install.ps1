@@ -43,7 +43,7 @@ try {
             $payload
         }
         function Invoke-WebRequest([switch]$UseBasicParsing, $Uri, $OutFile, $TimeoutSec) {
-            $base = 'https://github.com/ersinkoc/OneTool/releases/download/v0.7.5'
+            $base = 'https://github.com/ersinkoc/OneTool/releases/download/v0.7.6'
             if ($Uri -ceq "$base/SHA256SUMS") {
                 $bytes = [IO.File]::ReadAllBytes((Join-Path $root 'SHA256SUMS'))
                 return @{ RawContentStream = [IO.MemoryStream]::new($bytes) }
@@ -54,7 +54,7 @@ try {
         function gh {
             if ($args[0..1] -join ' ' -cne 'attestation verify' -or
                 (Get-FileHash -LiteralPath $args[2]).Hash -ne $hash -or
-                $args[3..9] -join ' ' -cne '--repo ersinkoc/OneTool --signer-workflow ersinkoc/OneTool/.github/workflows/release.yml --source-ref refs/tags/v0.7.5 --deny-self-hosted-runners') {
+                $args[3..9] -join ' ' -cne '--repo ersinkoc/OneTool --signer-workflow ersinkoc/OneTool/.github/workflows/release.yml --source-ref refs/tags/v0.7.6 --deny-self-hosted-runners') {
                 throw 'Unexpected attestation parameters'
             }
             Set-Variable LASTEXITCODE $verifyStatus -Scope 1
@@ -328,7 +328,7 @@ if ($case -eq 'changed') {
     if ($store.Path -cne "$dir;C:\Existing" -or $env:Path -cne "$dir;$beforePath") { throw 'Incorrect PATH' }
     if ((Get-Command onetool.exe).Source -ne $exe) { throw 'Not discoverable' }
     $version = & onetool.exe --version
-    if ($LASTEXITCODE -ne 0 -or $version -ne 'onetool 0.7.5') { throw 'Incorrect release version' }
+    if ($LASTEXITCODE -ne 0 -or $version -ne 'onetool 0.7.6') { throw 'Incorrect release version' }
     $check.phase = 'reinstall'
     # A previous installation wins unless we move (not just find) the new entry.
     $old = Join-Path $root 'old'

@@ -4,6 +4,12 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.7.6](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.6) - 2026-12-26
+
+**Fewer model requests.** The model can read several files in one call, and with `--agents-md` it is asked to say which rules it skipped.
+
+**Upgrading from v0.7.5:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. Checkpoints, default modes, publication policies, exit codes and machine output are unchanged. With `--agents-md`, answers can gain a line. Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
 ### Fixed
 
 - Accept a [task file](docs/cli.md#task-lists) that ends with a `---` line, and no longer count blank lines around a task toward its size limit. Such files were refused.
