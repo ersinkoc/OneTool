@@ -549,4 +549,19 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn test_review_parses_brackets_inside_ignore_reason_strings() -> Result<()> {
+        let project =
+            |s: &str| Project([("src/lib.rs".into(), (STANDARD.encode(s), false))].into());
+        let before = project("#[test] fn bar() {\n assert_eq!(1, 1);\n}\n");
+        let after =
+            project("#[ignore = \"see issue [123]\"] #[test] fn bar() {\n assert_eq!(1, 1);\n}\n");
+        let mut review = Review::Baseline(before);
+        review.finish(&after);
+        let summary = review.render(&after, None)?;
+        assert!(summary.contains("skip added"), "{summary}");
+        assert!(!summary.contains("test removed"), "{summary}");
+        Ok(())
+    }
 }

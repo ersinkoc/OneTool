@@ -29,7 +29,7 @@ def check():
     for path in ROOT.rglob('index.html'):
         page = Links()
         page.feed(path.read_text(encoding='utf-8'))
-        pages[path] = page
+        pages[path.resolve()] = page
     expected = ['index.html', 'changelog/index.html', 'mark.svg', 'loop.svg']
     expected += [f'docs/{slug}/index.html' for slug in
                  ('installation', 'cli', 'workspace', 'runtime', 'contributing', 'security')]
@@ -39,15 +39,22 @@ def check():
     cname = ROOT / 'CNAME'
     if not cname.is_file() or cname.read_text(encoding='utf-8').strip() != DOMAIN:
         raise SystemExit(f'Expected out/CNAME to contain {DOMAIN}')
+    root_resolved = ROOT.resolve()
     for path, page in pages.items():
         origin = ORIGIN + PREFIX + path.relative_to(ROOT).as_posix()
         for value in page.urls:
             url = urlsplit(urljoin(origin, value))
             if url.netloc != DOMAIN:
                 continue
-            if not url.path.startswith(PREFIX):
+            if url.path == PREFIX.rstrip('/') and url.path:
+                relative_path = ''
+            elif url.path.startswith(PREFIX):
+                relative_path = url.path[len(PREFIX):]
+            else:
                 raise SystemExit(f'{path}: {value} escapes {PREFIX}')
-            target = ROOT / unquote(url.path[len(PREFIX):])
+            target = (ROOT / unquote(relative_path)).resolve()
+            if not target.is_relative_to(root_resolved):
+                raise SystemExit(f'{path}: {value} escapes {ROOT}')
             if target.is_dir():
                 target /= 'index.html'
             if not target.is_file():

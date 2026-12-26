@@ -20,7 +20,8 @@ try {
     foreach ($line in $log) {
         if ([string]$line -notmatch '^WIRE (.+)$') { continue }
         $json = $Matches[1]
-        if (($json | ConvertFrom-Json -AsHashtable).ContainsKey('event')) {
+        $parsed = $json | ConvertFrom-Json -AsHashtable
+        if ($parsed -is [Collections.IDictionary] -and $parsed.ContainsKey('event')) {
             if (!(Test-Json -Json $json -Schema $schema)) { throw 'Invalid session event' }
             $events++
         } else {

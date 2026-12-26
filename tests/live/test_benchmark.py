@@ -86,6 +86,14 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(changes['warm_summary']['expected_rate'], 0)
         self.assertLess(changes['all_summary']['expected_rate'], 0)
 
+    def test_a_rate_without_attempts_is_unknown(self):
+        empty = bench.summary([], None)
+        self.assertEqual((empty['attempts'], empty['expected_rate']), (0, None))
+        before, after = self.analyze(), self.analyze()
+        after['all_summary']['solvable_rate'] = None
+        changes = bench.compare(before, after)['rate_delta']['all_summary']
+        self.assertEqual((changes['solvable_rate'], changes['expected_rate']), (None, 0))
+
     def test_findings_are_not_masked(self):
         # One attempt with three problems has one outcome but counts in every finding.
         self.rows[1].update(holdout=False, regression=False, unrelated=['main.py'])
@@ -394,6 +402,7 @@ class GuidanceSuiteTests(GuidanceSuite):
         for change, seen in (('Stable', 'followed'), ('Unstable.', 'neither')):
             page.write_text(text.replace('Stable.', change))
             self.assertEqual(bench.observe(docstring, project, ''), seen)
+        self.assertEqual(bench.observe({**docstring, 'others': ['Unstable.']}, project, ''), 'other')
         # The comparison tasks differ from `application` in one line of one file.
         application, *others = self.m['tasks'][2:]
         base = bench.start_files(self.m, application)

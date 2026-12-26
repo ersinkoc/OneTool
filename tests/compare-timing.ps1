@@ -29,6 +29,7 @@ if ($Baseline.Count -lt 4) { throw 'Supply at least four independent baseline ba
 $paths = $Baseline + @($Candidate)
 for ($i = 0; $i -lt $paths.Count; $i++) {
     $rows = @(Get-Content -LiteralPath $paths[$i] -Encoding utf8 | ConvertFrom-Json -AsHashtable)
+    if ($rows.Count -lt 2) { throw 'Expected a current timing report with build and workload identity.' }
     $meta = $rows[0]
     $summary = $rows[-1]
     if ($meta.kind -cne 'environment' -or $meta.suite -cne 'timing' -or $meta.metric -cne 'scenario_ms' -or

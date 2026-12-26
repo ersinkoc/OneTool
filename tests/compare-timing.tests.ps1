@@ -71,6 +71,8 @@ try {
     Expect-Rejection $run 'failed attempt'
     Save-Report $rows[0..30] $path
     Expect-Rejection $run 'Incomplete'
+    Set-Content -LiteralPath $path -Value $null
+    Expect-Rejection $run 'Expected a current timing report'
     'Timing comparison contract passed.'
 } finally {
     foreach ($file in (Get-ChildItem -LiteralPath $dir.FullName -File -Filter '*.jsonl')) {

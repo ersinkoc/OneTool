@@ -207,6 +207,7 @@ impl<W: Write> Output<W> {
             if let Err(error) = self.event(event, None, None) {
                 return match run {
                     Ok(()) => Err(error),
+                    // Exit code 3 promises a delivered answer and final event, so drop the type.
                     Err(task) if task.is::<ApprovalRequired>() => {
                         Err(error.context(task.to_string()))
                     }
@@ -252,6 +253,31 @@ impl<W: Write> Delivery for Output<W> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lost_final_event_is_not_reported_as_an_approval_stop() -> Result<()> {
+        struct Closing(bool);
+        impl Write for Closing {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                if self.0 {
+                    return Err(std::io::ErrorKind::BrokenPipe.into());
+                }
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        for lost in [false, true] {
+            let mut out = Output::open(Closing(false), Format::Jsonl, "demo", false, true)?;
+            out.writer.0 = lost;
+            let stop = out.finish(Err(ApprovalRequired("demo".into()).into()));
+            let error = stop.expect_err("the stop stays an error");
+            assert_eq!(error.is::<ApprovalRequired>(), !lost);
+            assert!(format!("{error:#}").contains("user-action-required"));
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn automation_flush_failure_keeps_pending_delivery() -> Result<()> {

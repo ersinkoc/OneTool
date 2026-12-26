@@ -134,8 +134,9 @@ def observe(rule, project, answer):
         if rule['read'] == 'docstring':
             words = (ast.get_docstring(found[0]) or '').split()
             # A lost full stop is still an answer to the rule.
-            value = rule['expected'] if words and words[-1] in (
-                rule['expected'], rule['expected'].rstrip('.')) else None
+            last = words[-1] if words else ''
+            value = next((candidate for candidate in (rule['expected'], *rule['others'])
+                          if last in (candidate, candidate.rstrip('.'))), None)
         else:
             above, groups = source.splitlines()[:found[0].lineno - 1], []
             while above and above[-1].startswith('#'):
@@ -333,7 +334,7 @@ def summary(records, prices):
         costs.append(cost)
     return {'attempts': len(records), 'expected': outcomes['expected'],
             'checkable': eligible, 'solvable': solved, 'verified': verified,
-            'expected_rate': outcomes['expected'] / len(records),
+            'expected_rate': outcomes['expected'] / len(records) if records else None,
             'solvable_rate': verified / solved if solved else None,
             'verified_rate': verified / eligible if eligible else None,
             'tokens': sum(tokens) if None not in tokens else None,
@@ -371,8 +372,11 @@ def compare(before, after):
         require(before['header'][field] == after['header'][field], f'different {field}')
     deltas = {}
     for group in ('all_summary', 'warm_summary'):
-        deltas[group] = {key: after[group][key] - before[group][key]
-                         for key in ('expected_rate', 'verified_rate', 'solvable_rate')}
+        deltas[group] = {
+            key: (after[group][key] - before[group][key]
+                  if after[group][key] is not None and before[group][key] is not None else None)
+            for key in ('expected_rate', 'verified_rate', 'solvable_rate')
+        }
     return {'before': before, 'after': after, 'rate_delta': deltas}
 
 

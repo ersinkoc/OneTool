@@ -127,6 +127,31 @@ fn inline_changed(old: &str, new: &str, rust: bool) -> bool {
     !scan(old, rust).cases.is_empty() || (rust && old.contains("#[test]"))
 }
 
+fn split_attribute(text: &str) -> Option<(&str, &str)> {
+    let mut quoted = false;
+    let mut escaped = false;
+    for (i, ch) in text.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if quoted {
+            if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                quoted = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => quoted = true,
+            ']' => return Some((&text[..i], &text[i + 1..])),
+            _ => (),
+        }
+    }
+    None
+}
+
 fn scan(text: &str, rust: bool) -> Signals<'_> {
     let mut signals = Signals::default();
     let mut test_attribute = false;
@@ -137,7 +162,7 @@ fn scan(text: &str, rust: bool) -> Signals<'_> {
         }
         if rust {
             // Stacked attributes may share a line with the function.
-            while let Some((attr, rest)) = line.strip_prefix("#[").and_then(|s| s.split_once(']')) {
+            while let Some((attr, rest)) = line.strip_prefix("#[").and_then(split_attribute) {
                 let kind = attr.split(['(', '=']).next().unwrap_or_default().trim();
                 test_attribute |= kind == "test" || kind.ends_with("::test");
                 if kind == "ignore" {

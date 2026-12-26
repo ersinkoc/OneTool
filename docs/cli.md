@@ -125,7 +125,7 @@ Sessions can work in the same project. OneTool serializes the final sync checks 
 
 ## Task lists
 
-Save a UTF-8 file named `tasks.md`. Put `---` on a line by itself between tasks. A task may span multiple lines.
+Save a UTF-8 file named `tasks.md`. Put `---` on a line by itself between tasks; one after the last task is allowed. A task may span multiple lines.
 
 ```text
 Create a Rust CLI that sums integers from stdin. Use only the standard library.

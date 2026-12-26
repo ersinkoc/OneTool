@@ -153,7 +153,8 @@ for ($round = 0; $round -le $Samples; $round++) {
             $records = @($log | ForEach-Object {
                 # Protocol markers are ASCII. Culture-sensitive -match misses TIMING under tr-TR.
                 if ("$_" -cmatch ($Suite.ToUpperInvariant() + ' (\{.*\})$')) {
-                    $Matches[1] | ConvertFrom-Json -AsHashtable
+                    # A damaged marker stays in the count, so it can never leave a clean-looking record.
+                    try { $Matches[1] | ConvertFrom-Json -AsHashtable } catch { @{} }
                 }
             })
             $data = if ($records.Count -eq 1 -and $records[0].task -eq $task) { $records[0] }

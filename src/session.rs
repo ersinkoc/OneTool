@@ -52,14 +52,11 @@ fn chain(path: &Path) -> Result<VecDeque<String>> {
     ensure!(text.len() <= 1024 * 1024, "prompt chain exceeds 1 MiB");
     let mut queue = VecDeque::new();
     let mut block = String::new();
-    for line in text
-        .trim_start_matches('\u{feff}')
-        .lines()
-        .chain(std::iter::once("---"))
-    {
+    for line in text.trim_start_matches('\u{feff}').lines() {
         if line.trim() == "---" {
-            validate(&block)?;
-            queue.push_back(block.trim().to_owned());
+            let trimmed = block.trim();
+            validate(trimmed)?;
+            queue.push_back(trimmed.to_owned());
             ensure!(queue.len() <= 128, "at most 128 prompts per file");
             block.clear();
         } else {
@@ -68,6 +65,12 @@ fn chain(path: &Path) -> Result<VecDeque<String>> {
             }
             block.push_str(line);
         }
+    }
+    if !block.trim().is_empty() || queue.is_empty() {
+        let trimmed = block.trim();
+        validate(trimmed)?;
+        queue.push_back(trimmed.to_owned());
+        ensure!(queue.len() <= 128, "at most 128 prompts per file");
     }
     Ok(queue)
 }

@@ -647,6 +647,23 @@ fn rejects_empty_steps_and_malformed_checkpoint() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn chain_accepts_trailing_separator_and_padded_max_prompt() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let trail = dir.path().join("trail.md");
+    fs::write(&trail, "first task\n---\n")?;
+    assert_eq!(chain(&trail)?, ["first task"]);
+    for empty in ["---\n", "first task\n---\n---\n"] {
+        fs::write(&trail, empty)?;
+        assert!(chain(&trail).is_err(), "{empty:?}");
+    }
+    let padded = dir.path().join("padded.md");
+    let body = "a".repeat(crate::limits::PROMPT_BYTES);
+    fs::write(&padded, format!("{body}\n\n"))?;
+    assert_eq!(chain(&padded)?, [body]);
+    Ok(())
+}
+
 #[tokio::test]
 async fn cargo_init_publishes_a_tested_library_without_touching_host_git_files() -> Result<()> {
     let tmp = tempfile::tempdir()?;

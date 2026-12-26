@@ -4,6 +4,11 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+### Fixed
+
+- Accept a [task file](docs/cli.md#task-lists) that ends with a `---` line, and no longer count blank lines around a task toward its size limit. Such files were refused.
+- Report a skipped Rust test as `skip added` when its reason contains `]`, as in `#[ignore = "see issue [123]"]`. `/changes` listed it as a removed test.
+
 ## [0.7.5](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.5) - 2026-12-26
 
 **Cleaner sandboxes and safer syncs.** Interrupted tasks no longer leave a container behind, and names that differ only in case cannot mix two directories.

@@ -17,11 +17,16 @@ const entries = [
 function headings(text: string) {
   const result: { id: string; name: string; line: number; level: number }[] = [];
   const seen = new Map<string, number>();
-  let fenced = false;
+  let fence = '';
   text.split(/\r?\n/).forEach((line, index) => {
-    if (line.startsWith('```')) fenced = !fenced;
+    const marker = line.match(/^(?: {0,3})(`{3,}|~{3,})/);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && line.slice(marker[0].length).trim() === '') fence = '';
+      return;
+    }
     const level = line.startsWith('## ') ? 2 : line.startsWith('### ') ? 3 : 0;
-    if (fenced || !level) return;
+    if (fence || !level) return;
     const name = line.slice(level + 1).replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replaceAll('`','').trim();
     const version = level === 2 && name.match(/^(\d+\.\d+\.\d+)\b/);
     const base = version ? `v${version[1]}` : name.toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-');
@@ -73,8 +78,13 @@ export function destinations(): Destination[] {
 export function linkFor(file: string, href: string) {
   if (href.startsWith('/') && !href.startsWith('//')) return sitePath(href);
   if (!href || /^(https?:|mailto:|#|\/)/i.test(href)) return href;
-  const [relative, hash] = href.split('#');
+  const hashAt = href.indexOf('#');
+  const beforeHash = hashAt >= 0 ? href.slice(0, hashAt) : href;
+  const hash = hashAt >= 0 ? href.slice(hashAt + 1) : '';
+  const queryAt = beforeHash.indexOf('?');
+  const relative = queryAt >= 0 ? beforeHash.slice(0, queryAt) : beforeHash;
+  const query = queryAt >= 0 ? beforeHash.slice(queryAt) : '';
   const path = posix.join(posix.dirname(file), relative);
   const guide = library.find(g => g.file === path);
-  return (guide?.href ?? `${source}/${path}`) + (hash ? `#${hash}` : '');
+  return (guide?.href ?? `${source}/${path}`) + query + (hash ? `#${hash}` : '');
 }

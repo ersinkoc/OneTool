@@ -53,8 +53,10 @@ def stage(root):
                                  (root / 'qemu/bin', ('qemu-img', 'qemu-system-x86_64'))]:
             for name in names:
                 tool = directory / name
+                if tool.is_symlink():
+                    raise ValueError(f'{name} is not an Intel macOS executable')
                 with tool.open('rb') as binary:
-                    if tool.is_symlink() or binary.read(8) != bytes.fromhex('cffaedfe07000001'):
+                    if binary.read(8) != bytes.fromhex('cffaedfe07000001'):
                         raise ValueError(f'{name} is not an Intel macOS executable')
                 tool.chmod(0o700)
     return tools, root / 'lima/bin', root / 'qemu/bin'
