@@ -250,18 +250,30 @@ impl Shell {
         } else {
             (IMAGE, "930")
         };
-        let child = cmd
-            .args([image, "sleep", lifetime])
-            .stdout(Stdio::null())
-            .spawn()?;
-        let limit = Duration::from_secs(if coding { 300 } else { 90 });
-        let status = timeout(limit, self.starting.insert(child).wait()).await??;
-        self.starting = None;
-        ensure!(
-            status.success(),
-            "failed to start isolated Bash; check Linux Docker"
-        );
-        Ok(())
+        let started = async {
+            let child = cmd
+                .args([image, "sleep", lifetime])
+                .stdout(Stdio::null())
+                .spawn()?;
+            let limit = Duration::from_secs(if coding { 300 } else { 90 });
+            let status = timeout(limit, self.starting.insert(child).wait()).await??;
+            self.starting = None;
+            ensure!(
+                status.success(),
+                "failed to start isolated Bash; check Linux Docker"
+            );
+            Ok(())
+        }
+        .await;
+        if started.is_err() {
+            // The next command must start afresh, not use a broken container.
+            // If Docker cannot remove it now, close() retries and reports that.
+            self.settle().await;
+            if Self::remove(&mut self.container).await.is_ok() {
+                self.snapshot = None;
+            }
+        }
+        started
     }
 
     pub async fn run(&mut self, script: &str) -> Result<ToolResult> {
@@ -336,9 +348,17 @@ impl Shell {
         if self.container.is_none() {
             project.validate()?;
             self.start(true).await?;
-            self.transfer(LOAD, serde_json::to_vec(project)?)
-                .await
-                .context("restore workspace")?;
+            let loaded = async {
+                self.transfer(LOAD, serde_json::to_vec(project)?)
+                    .await
+                    .context("restore workspace")
+            }
+            .await;
+            if loaded.is_err() {
+                // A partly loaded project must not serve the next command.
+                let cleanup = Self::remove(&mut self.container).await;
+                return crate::finish(loaded.map(drop), cleanup);
+            }
         }
         Ok(())
     }
@@ -779,6 +799,37 @@ mod tests {
         assert_eq!(shell.suspended.as_deref(), Some("pending-check"));
         assert!(shell.container.is_none());
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn failed_restore_clears_container_so_next_project_loads_cleanly() -> Result<()> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let make = |entries: &[(&str, &str)]| -> Result<crate::project::Project> {
+            let map: serde_json::Map<String, serde_json::Value> = entries
+                .iter()
+                .map(|(k, v)| ((*k).into(), serde_json::json!([STANDARD.encode(v), false])))
+                .collect();
+            Ok(serde_json::from_value(map.into())?)
+        };
+        let mut broken = make(&[("a", "partial"), ("a/b", "collision")])?;
+        let mut good = make(&[("hello.txt", "world")])?;
+        let mut shell = Shell::default();
+        let result = async {
+            // `ensure!`, so that a failure still closes the shell below.
+            ensure!(shell.code("true", &mut broken, 30, None).await.is_err());
+            ensure!(shell.container.is_none(), "broken container kept");
+            let ran = shell.code("cat hello.txt", &mut good, 30, None).await?;
+            ensure!(
+                ran.success && ran.output.contains("world"),
+                "{}",
+                ran.output
+            );
+            ensure!(good.manifest("hello.txt")?.as_deref() == Some("world"));
+            ensure!(good.manifest("a")?.is_none());
+            Ok::<_, anyhow::Error>(())
+        }
+        .await;
+        crate::finish(result, shell.close().await)
     }
 
     #[tokio::test]
