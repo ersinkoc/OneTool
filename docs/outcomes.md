@@ -470,6 +470,23 @@ All fifteen attempts were authorized, with a stop at 170,000 tokens in total; th
 
 **Limits:** one model, tiny projects, one short rule to skip per task. Disguised rules, long files and several skipped rules at once were not tested, and fifteen attempts give no rate. All fifteen were verified, with no repairs or unrelated edits, every field was read without a flag, and the exported sandbox equalled the host. A local script started the attempts and called the collector's per-attempt reader; `--collect` and `--report` were not run. The raw run folder is kept locally.
 
+### Several files per read, 2026-12-26
+
+The model used to send one request per file it read. In 76 saved attempts, 51 of 468 requests (11%) only read another file right after a read. `read_file` can now [take several files](cli.md#tool-arguments-and-results), and the same fifteen `live/v5` attempts ran again to compare. They were authorized with a stop at 170,000 tokens.
+
+| Build | Requests | Input tokens | Output tokens | Total | Tokens per attempt |
+|---|---:|---:|---:|---:|---|
+| `7e4b49d`, one file per read (the [run above](#skipped-rule-run-2026-12-26)) | 94 | 146,078 | 4,720 | 150,798 | 9,212 to 11,796 |
+| `894bac8`, several files per read | 75 | 121,937 | 4,466 | 126,403 | 7,902 to 9,189 |
+
+- **16% fewer tokens and 20% fewer requests in total.** All fifteen attempts read their files in one call and needed five requests instead of six or seven. Every attempt used fewer tokens than any attempt at the same task before.
+- **The results did not change.** All fifteen were verified without repairs or unrelated edits, every rule was read as wanted, all twelve skipped rules were reported, and `scope` raised no false report.
+- **The provider accepted the new tool definition**, which scripted tests cannot show. It makes each request about 150 bytes longer; the totals above include that.
+
+**Limits:** one model, tiny projects with three to five files, and one run of each build, about two hours apart. These tasks suit the change: the model knows from the file list what it needs. The saving is smaller when one file has to be read to find the next, and when long files fill the limits of 200 lines and 8 KiB, which did not grow. It does not carry over to other tasks as a percentage.
+
+`gpt-6.3-astra`, effort `medium` as passed, a local Windows x64 release build (SHA-256 `4aa9c1087442c652f7193089b91575d73c257211b7032f3d33fc13abbf9c94d9`; it reports 0.7.5 but is not the published v0.7.5), Windows 11, Docker 29.10.1. The two builds differ in this change only, apart from documentation. The attempts were started by the same local script; `--collect`, `--report` and `--compare` were not run. The raw run folder is kept locally.
+
 ## Context-retention evaluation (`retention/v1`)
 
 This section defines which context survives compaction, restart and resume, and how a reader can detect four retention failures from saved evidence. The tests use scripted loopback replies, so they show what OneTool keeps and what can be detected. They never show whether a live model re-reads or forgets; that needs a live trial like `live/v1`. `retention/v1` records are separate from `outcomes/v1` and `quality/v1`, and `tests/outcomes.ps1` does not read them.
