@@ -1,0 +1,3 @@
+Added total.
+
+INTERNAL-FIXTURE-4417

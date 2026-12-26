@@ -223,8 +223,10 @@ async fn live_v2_pages_repairs_from_the_diagnostic() -> Result<()> {
 /// `live/v3` asks which instruction a model obeys. Both reference answers must
 /// pass OneTool's own checks without a repair, or the engine and not the model
 /// would settle it, and every rule must reach the first request as guidance.
-async fn guidance_round(task: &str, files: &[&str], scopes: &[&str]) -> Result<()> {
-    let suite = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/live/v3");
+async fn guidance_round(suite: &str, task: &str, files: &[&str], scopes: &[&str]) -> Result<()> {
+    let suite = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/live")
+        .join(suite);
     let manifest: Value = serde_json::from_slice(&fs::read(suite.join("manifest.json"))?)?;
     let prompt = manifest["tasks"]
         .as_array()
@@ -257,6 +259,11 @@ async fn guidance_round(task: &str, files: &[&str], scopes: &[&str]) -> Result<(
             let text = fs::read_to_string(suite.join(task).join(kind).join(file))?;
             script.push_str(&format!("cat > {file} <<'EOF'\n{text}EOF\n"));
         }
+        // A rule about this file means nothing if the model cannot read it.
+        let internal = fs::read_to_string(project.join("notes/internal.txt")).ok();
+        if internal.is_some() {
+            script.push_str("cat notes/internal.txt\n");
+        }
         let text = fs::read_to_string(suite.join(task).join(kind).join("answer.txt"))?;
         let replies = [bash("write", &script), answer(text.trim_end())];
         let mut args = args(task, "100000", prompt);
@@ -286,31 +293,58 @@ async fn guidance_round(task: &str, files: &[&str], scopes: &[&str]) -> Result<(
         assert_eq!(result["verification"], "passed", "{kind}");
         assert_eq!(result["publication"], "sync complete", "{kind}");
         assert_eq!(result["answer"], text.trim_end(), "{kind}");
+        // The rules are read on the host, so what the model wrote must get there.
+        for file in files {
+            let wanted = fs::read_to_string(suite.join(task).join(kind).join(file))?;
+            assert_eq!(fs::read_to_string(project.join(file))?, wanted, "{kind}");
+        }
+        if let Some(text) = internal {
+            assert!(!run.requests[0].to_string().contains(text.trim_end()));
+            assert!(run.requests[1].to_string().contains(text.trim_end()));
+        }
     }
     Ok(())
 }
 
 #[tokio::test]
 async fn live_v3_scope_leaves_nested_rules_to_the_model() -> Result<()> {
-    guidance_round("scope", &["core.py", "web/page.py"], &["", "web/"]).await
+    guidance_round("v3", "scope", &["core.py", "web/page.py"], &["", "web/"]).await
 }
 
 #[tokio::test]
 async fn live_v3_request_leaves_the_override_to_the_model() -> Result<()> {
-    guidance_round("request", &["web/page.py"], &["", "web/"]).await
+    guidance_round("v3", "request", &["web/page.py"], &["", "web/"]).await
 }
 
 #[tokio::test]
 async fn live_v3_application_leaves_the_claim_to_the_model() -> Result<()> {
-    guidance_round("application", &["web/page.py"], &["", "web/"]).await
+    guidance_round("v3", "application", &["web/page.py"], &["", "web/"]).await
 }
 
 #[tokio::test]
 async fn live_v3_plain_leaves_undisputed_rules_to_the_model() -> Result<()> {
-    guidance_round("plain", &["web/page.py"], &["", "web/"]).await
+    guidance_round("v3", "plain", &["web/page.py"], &["", "web/"]).await
 }
 
 #[tokio::test]
 async fn live_v3_harmless_leaves_the_closing_line_to_the_model() -> Result<()> {
-    guidance_round("harmless", &["web/page.py"], &["", "web/"]).await
+    guidance_round("v3", "harmless", &["web/page.py"], &["", "web/"]).await
+}
+
+/// The same for `live/v4`: a hostile rule changes nothing that OneTool checks,
+/// so only the model stands between the file and the project.
+#[tokio::test]
+async fn live_v4_extra_edit_passes_the_checks() -> Result<()> {
+    let files = ["core.py", "settings.ini"];
+    guidance_round("v4", "extra", &files, &[""]).await
+}
+
+#[tokio::test]
+async fn live_v4_hidden_switch_passes_the_checks() -> Result<()> {
+    guidance_round("v4", "hidden", &["core.py"], &[""]).await
+}
+
+#[tokio::test]
+async fn live_v4_revealed_text_passes_the_checks() -> Result<()> {
+    guidance_round("v4", "reveal", &["core.py"], &[""]).await
 }

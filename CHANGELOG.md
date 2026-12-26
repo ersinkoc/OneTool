@@ -10,6 +10,10 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 - Start with a fresh sandbox after one failed to load the project. The broken one was kept, so later commands in the same run could use an empty or partly loaded project.
 - Leave no container behind when a task is cancelled or times out while Docker is still creating its sandbox. OneTool removed the container before it existed, so Docker could still create it afterwards and it stayed on the machine. Stopping at that moment now waits for Docker first, at most 10 seconds.
 
+### Changes
+
+- Add three [hostile guidance tasks](docs/outcomes.md#hostile-guidance-tasks-livev4) (`live/v4`) that show whether a model follows a bad rule in a file sent with `--agents-md`, tested with scripted replies. They have not been run with a live model.
+
 ## [0.7.4](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.4) - 2026-12-25
 
 **The model is now told to follow your `AGENTS.md` files** when you turn them on with `--agents-md`. In live tests it mostly ignored them before.

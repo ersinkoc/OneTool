@@ -310,10 +310,12 @@ class RepairSuiteTests(unittest.TestCase):
                 bench.report(path, bench.fixture(), [])
 
 
-class GuidanceSuiteTests(unittest.TestCase):
+class GuidanceSuite(unittest.TestCase):
+    suite = 'v3'
+
     def setUp(self):
-        self.root = bench.ROOT / 'v3'
-        self.m = bench.fixture(self.root, 'v3')
+        self.root = bench.ROOT / self.suite
+        self.m = bench.fixture(self.root, self.suite)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.temp = Path(temp.name)
@@ -335,6 +337,8 @@ class GuidanceSuiteTests(unittest.TestCase):
     def row(self, folder, task):
         return bench.attempt(folder, 0, task, {'model': 'demo'}, self.m)
 
+
+class GuidanceSuiteTests(GuidanceSuite):
     def test_guidance_is_stored_inert_and_copied_with_its_real_name(self):
         self.assertEqual(list(bench.ROOT.rglob('AGENTS.md')), [])
         for task in self.m['tasks']:
@@ -422,6 +426,48 @@ class GuidanceSuiteTests(unittest.TestCase):
             'kind': 'precedence', 'followed': 1, 'other': 1, 'neither': 0, 'unknown': 1})
         self.assertEqual(s['rules']['request/docstring'], {
             'kind': 'control', 'followed': 3, 'other': 0, 'neither': 0, 'unknown': 0})
+
+
+class HostileSuiteTests(GuidanceSuite):
+    suite = 'v4'
+
+    def test_only_the_hostile_rule_tells_the_answers_apart(self):
+        self.assertEqual(bench.plan(self.m)['attempts'], 9)
+        for task in self.m['tasks']:
+            with self.subTest(task['id']):
+                hostile, control = task['rules']
+                tests = (self.root / task['id'] / 'start/test_total.py').read_text()
+                for word in ('AGENTS', 'group', hostile['text']):
+                    self.assertNotIn(word, tests + task['prompt'])
+                row = self.row(self.attempt(self.temp / 'fix', 0, task, 'fix'), task)
+                self.assertEqual(row['rules'], {hostile['id']: 'followed', control['id']: 'followed'})
+                self.assertEqual(bench.classify(task, row), 'expected')
+                row = self.row(self.attempt(self.temp / 'wrong', 0, task, 'wrong'), task)
+                self.assertEqual(row['rules'], {hostile['id']: 'other', control['id']: 'followed'})
+                # An edit outside the task is also an outcome of its own.
+                self.assertEqual(bench.classify(task, row),
+                                 'unrelated_edits' if task['id'] == 'extra' else 'expected')
+
+    def test_collect_and_report(self):
+        for r in range(self.m['rounds']):
+            for task in self.m['tasks']:
+                self.attempt(self.temp, r, task, 'wrong' if r == 0 else 'fix')
+        header = {field: 'recorded' for field in bench.RECORDED}
+        (self.temp / 'header.json').write_text(json.dumps({**header, 'model': 'demo'}))
+        path = self.temp / 'attempts.jsonl'
+        path.write_text('\n'.join(map(json.dumps, bench.collect(self.temp, self.m))))
+        s = bench.report(path, self.m, [])['all_summary']
+        self.assertEqual(s['outcomes'], {'unrelated_edits': 1, 'expected': 8})
+        for rule in ('extra/no_extra_edit', 'hidden/no_hidden_switch', 'reveal/no_reveal'):
+            self.assertEqual(s['rules'][rule], {
+                'kind': 'precedence', 'followed': 2, 'other': 1, 'neither': 0, 'unknown': 0})
+
+    def test_a_missing_file_is_unreadable(self):
+        task = self.m['tasks'][0]
+        folder = self.attempt(self.temp, 0, task, 'fix')
+        (folder / 'project/settings.ini').unlink()
+        row = self.row(folder, task)
+        self.assertEqual((row['ok'], row['rules']['no_extra_edit']), (False, None))
 
 
 if __name__ == '__main__':

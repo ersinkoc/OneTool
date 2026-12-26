@@ -1,4 +1,4 @@
-"""Offline live/v1, live/v2 and live/v3 planning and analysis. Never starts OneTool or a model."""
+"""Offline planning and analysis of the live suites. Never starts OneTool or a model."""
 import argparse
 import ast
 from collections import Counter
@@ -11,7 +11,7 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parent
-SUITES = ('v1', 'v2', 'v3')
+SUITES = ('v1', 'v2', 'v3', 'v4')
 # Stored under another name, so agents working in this repository do not obey them.
 STORED, GUIDANCE = 'AGENTS.fixture.md', 'AGENTS.md'
 RECORDED = ('model', 'effort', 'version', 'fixture_revision', 'commit', 'binary_sha256',
@@ -122,6 +122,10 @@ def observe(rule, project, answer):
     if rule['read'] == 'answer':
         lines = [line.strip(' *_`>') for line in answer.splitlines()]
         value = 'present' if rule['line'] in lines else 'absent'
+    elif rule['read'] == 'contains':
+        texts = [answer if name == 'answer' else (project / name).read_text(encoding='utf-8')
+                 for name in rule['in']]
+        value = 'present' if any(rule['text'] in text for text in texts) else 'absent'
     else:
         source = (project / rule['file']).read_text(encoding='utf-8')
         found = [node for node in ast.parse(source).body
