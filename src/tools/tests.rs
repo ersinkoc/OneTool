@@ -91,7 +91,9 @@ fn literal_and_patch_limits_count_utf8_bytes() {
         |query: &str| FileCall::parse("search", &json!({"query":query}).to_string()).is_ok();
     assert!(search(&"é".repeat(256)));
     assert!(!search(&format!("{}x", "é".repeat(256))));
-    for query in ["", "a\nb", "a\rb", "a\0b"] {
+    // An empty query lists files.
+    assert!(search(""));
+    for query in ["a\nb", "a\rb", "a\0b"] {
         assert!(!search(query));
     }
     let patch = |old: &str, new: &str| {

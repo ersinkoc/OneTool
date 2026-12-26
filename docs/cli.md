@@ -310,6 +310,7 @@ New four-tool sessions can use these optional arguments. Existing sessions keep 
 | `read_file` | `more_ranges` | Up to 7 more ranges of the same file, returned in request order. The 200-line and 8 KiB limits cover the whole call. |
 | `read_file` | `outline` | Only lines that look like declarations or headings within the ranges, which may span the whole file. This matches common line patterns by file extension; it does not parse the code. |
 | `search` | `glob` | A file, directory or gitignore-style pattern. It narrows the eligible project files and never adds excluded ones. |
+| `search` | empty `query` | List the eligible file paths instead of matching lines, 100 per page. `glob` and `after` work as usual. |
 | `search` | `ignore_case` | Unicode case folding. The query is still a literal. |
 | `search` | `after` | Continue after the `path:line` named by a `[truncated] after …` marker. |
 | `apply_patch` | `more_edits` | Up to 15 more edits in the same or other files. |
@@ -327,7 +328,7 @@ result: {"changed_paths":[{"change":"modified","path":"src/lib.rs"}],"duration_m
 
 `changed_paths` is the net change to the saved project, at most 32 paths or 2 KiB of names. It is empty for disposable checks and excludes filtered files and build output. OneTool ignores the duration when it looks for repeated results.
 
-When the model sends one of these tools a value outside its limits, such as an empty query or a path outside the project, nothing runs. The model gets the reason as a failed result and the task goes on; stderr shows `rejected, nothing ran`. Three identical refusals in a row stop the task, as with any repeated call. An unknown tool, several calls at once or arguments that are not valid JSON stop it at once.
+When the model sends one of these tools a value outside its limits, such as a query with a line break or a path outside the project, nothing runs. The model gets the reason as a failed result and the task goes on; stderr shows `rejected, nothing ran`. Three identical refusals in a row stop the task, as with any repeated call. An unknown tool, several calls at once or arguments that are not valid JSON stop it at once.
 
 ## Verbose diagnostics
 

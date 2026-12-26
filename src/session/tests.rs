@@ -36,7 +36,7 @@ fn strict_tool_calls_and_legacy_checkpoint() -> Result<()> {
         vec![call("unknown", "{}")],
         vec![call("search", r#"["hello"]"#)],
         vec![call("search", r#"{"query":"#)],
-        vec![call("search", r#"{"query":""}"#), valid.clone()],
+        vec![call("search", r#"{"query":"a\nb"}"#), valid.clone()],
     ] {
         assert!(session.agent.accept(items).is_err());
     }
@@ -71,7 +71,6 @@ async fn refused_calls_are_saved_and_stay_readable() -> Result<()> {
     let mut calls: Vec<(&str, String)> = [
         ("search", r#"{"query":"a","query":"b"}"#),
         ("search", r#"{"query":"x","extra":true}"#),
-        ("search", r#"{"query":""}"#),
         ("search", r#"{"query":"a\nb"}"#),
         ("read_file", r#"{"path":"a","start_line":1}"#),
         ("read_file", r#"{"path":"a","start_line":1,"end_line":201}"#),

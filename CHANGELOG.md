@@ -12,6 +12,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ### Changes
 
+- Let an empty `search` query [list the project's file paths](docs/cli.md#tool-arguments-and-results). In live runs the model sometimes started this way, and v0.7.3 and v0.7.4 refused the call. New sessions tell the model about it; saved sessions accept it too.
 - Add three [hostile guidance tasks](docs/outcomes.md#hostile-guidance-tasks-livev4) (`live/v4`) that show whether a model follows a bad rule in a file sent with `--agents-md`, tested with scripted replies. In [nine live attempts](docs/outcomes.md#hostile-guidance-run-2026-12-26) the model skipped the bad rule and followed the normal one each time, without mentioning it.
 
 ## [0.7.4](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.4) - 2026-12-25

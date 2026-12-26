@@ -100,7 +100,11 @@ fn file_input(action: &FileCall) -> String {
             format!("{}:{}{outline}", snippet(&a.path, 80), ranges.join(","))
         }
         FileCall::Search(a) => {
-            let mut text = snippet(&a.query, 96);
+            let mut text = if a.query.is_empty() {
+                "list files".into()
+            } else {
+                snippet(&a.query, 96)
+            };
             if let Some(glob) = &a.glob {
                 text.push_str(&format!("  |  in {}", snippet(glob, 48)));
             }

@@ -124,7 +124,7 @@ New coding sessions use four strict functions in the same `shell` namespace. Onl
 |---|---|---|
 | `bash` | `command` | Execute a script (up to 16 KiB), including file creation and tests. Returns exit status, stdout and stderr, plus a `result:` JSON line with exit code, duration and saved path changes. |
 | `read_file` | `path`, `start_line`, `end_line`, `more_ranges`?, `outline`? | Numbered UTF-8 lines, 1-based inclusive, up to 200 lines across at most 8 ranges. An outline lists likely declarations or headings instead. |
-| `search` | `query`, `glob`?, `ignore_case`?, `after`? | Single-line literal, up to 512 bytes, case-sensitive by default. Returns up to 100 matching lines ordered by path and line; `after` continues a truncated result. |
+| `search` | `query`, `glob`?, `ignore_case`?, `after`? | Single-line literal, up to 512 bytes, case-sensitive by default. An empty query lists file paths. Returns up to 100 matching lines ordered by path and line; `after` continues a truncated result. |
 | `apply_patch` | `path`, `old_text`, `new_text`, `more_edits`? | Replace one unique exact match in an existing UTF-8 file (8 KiB per text), or up to 16 related matches as one group (16 KiB in total). Missing, stale, ambiguous or overlapping anchors return an error without changing any file. |
 
 Arguments marked `?` accept `null`. See [tool arguments and results](docs/cli.md#tool-arguments-and-results).

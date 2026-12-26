@@ -182,6 +182,12 @@ def search(paths, action):
     last, _, skip = (action.get('after') or ':0').rpartition(':')
     page = Page(100)
     scanned = 0
+    if not query:
+        # Names only. Line 1 gives the marker the form that `after` expects.
+        for path in paths:
+            if path != last and not page.add(f'{path}:1', path):
+                return page.truncated(lambda key: f'[truncated] after {key}')
+        return page.text() or ('No more files' if last else 'No files')
     for path in paths:
         with opened(path) as (_, _, _, data):
             scanned += len(data)

@@ -36,7 +36,7 @@ pub fn coding(mut bash: Value) -> Value {
         ),
         function(
             "search",
-            "Find a single-line literal (1-512 bytes) in project text, case-sensitive unless ignore_case is true. Returns path:line:text ordered by path and line, up to 100 lines and 8 KiB. If truncated, repeat the call with after set to the reported path:line.",
+            "Find a single-line literal (up to 512 bytes) in project text, case-sensitive unless ignore_case is true. Returns path:line:text ordered by path and line, up to 100 lines and 8 KiB. An empty query lists file paths instead. If truncated, repeat the call with after set to the reported path:line.",
             json!({"query":text,
                 "glob":{"type":["string","null"],"description":"Limit to a file, directory or gitignore-style glob, such as src, *.rs or src/**/*.py."},
                 "ignore_case":{"type":["boolean","null"]},
@@ -205,10 +205,8 @@ impl FileCall {
             "search" => {
                 let a: Search = serde_json::from_str(raw).context("invalid search arguments")?;
                 ensure!(
-                    !a.query.is_empty()
-                        && a.query.len() <= 512
-                        && !a.query.contains(['\n', '\r', '\0']),
-                    "invalid search literal; query needs 1 to 512 bytes on one line"
+                    a.query.len() <= 512 && !a.query.contains(['\n', '\r', '\0']),
+                    "invalid search literal; query is one line of up to 512 bytes"
                 );
                 ensure!(
                     [&a.glob, &a.after]

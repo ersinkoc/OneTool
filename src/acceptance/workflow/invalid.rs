@@ -25,7 +25,7 @@ async fn a_refused_call_is_answered_and_the_task_goes_on() -> Result<()> {
         &["--name", "refused", "--turns", "3", "Explain the project"],
         "",
         &[
-            file_call("empty", "search", json!({"query":""})),
+            file_call("lines", "search", json!({"query":"a\nb"})),
             read("escape", "../outside.txt"),
             file_call("good", "search", json!({"query":"fn"})),
         ],
@@ -41,10 +41,10 @@ async fn a_refused_call_is_answered_and_the_task_goes_on() -> Result<()> {
             .map(str::to_owned)
     };
     assert_eq!(run.requests.len(), 3, "{}", run.stderr);
-    let empty = output(&run.requests[1], "empty").context("empty query")?;
+    let refused = output(&run.requests[1], "lines").context("two lines")?;
     assert!(
-        empty.starts_with("Nothing ran: invalid search literal") && empty.contains("1 to 512"),
-        "{empty}"
+        refused.starts_with("Nothing ran: invalid search literal") && refused.contains("up to 512"),
+        "{refused}"
     );
     let escape = output(&run.requests[2], "escape").context("escape")?;
     assert!(escape.starts_with("Nothing ran: expected an eligible"));
@@ -63,7 +63,7 @@ async fn the_same_refused_call_stops_after_three() -> Result<()> {
     let tmp = fixture()?;
     let root = tmp.path();
     let calls: Vec<_> = ["a", "b", "c", "d"]
-        .map(|id| file_call(id, "search", json!({"query":""})))
+        .map(|id| file_call(id, "search", json!({"query":"a\nb"})))
         .into();
     let run = invoke(
         root,

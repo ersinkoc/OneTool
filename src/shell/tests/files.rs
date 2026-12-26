@@ -89,6 +89,48 @@ async fn search_pages_are_ordered_complete_and_without_duplicates() -> Result<()
 }
 
 #[tokio::test]
+async fn an_empty_search_lists_files_in_pages() -> Result<()> {
+    let names: Vec<_> = (0..230).map(|n| format!("src/f{n:03}.rs")).collect();
+    let mut files: Vec<_> = names.iter().map(|name| (name.as_str(), "secret")).collect();
+    files.push(("a.txt", "secret"));
+    let mut project = project(&files)?;
+    let mut shell = Shell::default();
+    let result = async {
+        let (mut seen, mut after) = (Vec::new(), Value::Null);
+        for page in 1.. {
+            ensure!(page < 5, "pagination did not finish");
+            let args = json!({"query":"","glob":null,"ignore_case":null,"after":after});
+            let found = call(&mut shell, &mut project, "search", args).await?;
+            ensure!(found.success && !found.output.contains("secret"));
+            let (rows, next) = match found.output.rsplit_once("\n[truncated] after ") {
+                Some((rows, next)) => (rows, Some(next)),
+                None => (found.output.as_str(), None),
+            };
+            seen.extend(rows.lines().map(str::to_owned));
+            let Some(next) = next else { break };
+            after = json!(next);
+        }
+        let mut expected = vec!["a.txt".to_owned()];
+        expected.extend(names.clone());
+        ensure!(seen == expected, "{seen:?}");
+        for (args, output) in [
+            (json!({"query":"","glob":"*.txt"}), "a.txt"),
+            (json!({"query":"","after":"src/f229.rs:1"}), "No more files"),
+            (
+                json!({"query":"","glob":"lib"}),
+                "No matches; no project files to search with this glob",
+            ),
+        ] {
+            let found = call(&mut shell, &mut project, "search", args).await?;
+            ensure!(found.success && found.output == output, "{}", found.output);
+        }
+        Ok(())
+    }
+    .await;
+    crate::finish(result, shell.close().await)
+}
+
+#[tokio::test]
 async fn reads_cover_multiple_ranges_and_outlines_with_explicit_truncation() -> Result<()> {
     let rust = "//! Docs\nuse std::fs;\n\npub(crate) struct A {\n    fn_like: u8,\n}\n\nimpl A {\n    pub const fn new() -> Self {\n        let type_name = 1;\n    }\n    async fn run(&self) {}\n}\n";
     let wide: String = (1..=500)
