@@ -191,6 +191,26 @@ fn flush_coverage() {
     }
 }
 
+/// What the CLI itself printed. It runs inside this test executable, whose
+/// harness adds one line of its own to stdout once a test takes 60 seconds.
+fn cli_output(raw: &str) -> Result<String> {
+    const SLOW: &str = "test acceptance::coding_workflow has been running for over 60 seconds\n";
+    let raw = raw.replace("\r\n", "\n");
+    let (_, stdout) = raw
+        .split_once("--CLI--\n")
+        .context("child did not enter CLI")?;
+    Ok(stdout.replacen(SLOW, "", 1))
+}
+
+#[test]
+fn a_slow_cli_run_keeps_only_its_own_output() -> Result<()> {
+    let slow = "test acceptance::coding_workflow has been running for over 60 seconds";
+    let raw = format!("\nrunning 1 test\n--CLI--\n{{\"seq\":1}}\r\n{slow}\n{{\"seq\":2}}\n");
+    assert_eq!(cli_output(&raw)?, "{\"seq\":1}\n{\"seq\":2}\n");
+    assert!(cli_output("running 1 test\n").is_err());
+    Ok(())
+}
+
 async fn invoke(
     root: &Path,
     args: &[&str],
@@ -270,12 +290,10 @@ async fn invoke(
         "unexpected CLI exit: {stderr}"
     );
     let raw = String::from_utf8(output.stdout)?;
-    let (_, stdout) = raw
-        .split_once("--CLI--\n")
-        .context("child did not enter CLI")?;
+    let stdout = cli_output(&raw)?;
     Ok(Run {
         code: output.status.code().context("missing CLI exit code")?,
-        stdout: stdout.replace("\r\n", "\n"),
+        stdout,
         stderr,
         requests,
     })

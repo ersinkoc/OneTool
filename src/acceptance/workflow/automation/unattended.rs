@@ -47,11 +47,11 @@ async fn hold_edit(root: &Path, jsonl: bool) -> Result<String> {
     assert_eq!(output.status.code(), Some(3), "{log}");
     assert!(log.contains("user-action-required") && !log.contains("[y/N]"));
     let raw = String::from_utf8(output.stdout)?;
-    let (_, stdout) = raw.split_once("--CLI--\n").context("missing CLI output")?;
+    let stdout = cli_output(&raw)?;
     for private in ["private-before", "private-after", "private-unrelated"] {
         assert!(!log.contains(private) && !stdout.contains(private));
     }
-    Ok(stdout.replace("\r\n", "\n"))
+    Ok(stdout)
 }
 
 #[tokio::test]
