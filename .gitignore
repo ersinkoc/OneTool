@@ -10,6 +10,7 @@ acp-sessions/
 work/
 *.zip
 
+__pycache__/
 node_modules/
 website/node_modules/
 website/.next/
