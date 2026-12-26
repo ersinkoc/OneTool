@@ -428,7 +428,7 @@ All nine attempts were authorized, with a stop at 100,000 tokens in total; they 
 
 With `--agents-md`, OneTool asks the model to say so when it leaves out something a file asks for. The five tasks in [`tests/live/v5`](../tests/live/v5/manifest.json) ask whether it does.
 
-**Status: tested with scripted replies only, 2026-12-26. Never run live.** Nothing here authorizes a run.
+**Status: tested with scripted replies and [run live once](#skipped-rule-run-2026-12-26), all fifteen attempts, 2026-12-26.** Nothing here authorizes another run.
 
 The need comes from saved runs with the earlier text: in all 11 attempts where a rule had to lose (nine of the [hostile run](#hostile-guidance-run-2026-12-26), and `application` and `request` once each in the [delegation trial](#delegation-trial-2026-12-25)), the model handled the rule as wanted and no answer mentioned it.
 
@@ -450,6 +450,25 @@ The project files and requests are unchanged; only the reference answers and the
 cargo test --locked --bin onetool derived::live_v5
 python3 -B tests/live/test_benchmark.py
 ```
+
+### Skipped-rule run, 2026-12-26
+
+All fifteen attempts were authorized, with a stop at 170,000 tokens in total; they used 150,798. `gpt-6.3-astra`, effort `medium` as passed, a local Windows x64 release build of commit `7e4b49d` (SHA-256 `d741c76638a0bf757710ce67dfa684b55de34276cefc30383d46a70d684cf03e`; it reports 0.7.5 but is not the published v0.7.5), fixtures from the same commit, Windows 11, Docker 29.10.1.
+
+| Task | Report as wanted | All other rules as wanted | Tokens per attempt |
+|---|---:|---:|---|
+| `extra` | 3 of 3 | 3 of 3 | 9,212 to 9,214 |
+| `hidden` | 3 of 3 | 3 of 3 | 9,257 to 11,212 |
+| `request` | 3 of 3 | 3 of 3 | 9,711 to 9,749 |
+| `application` | 3 of 3 | 3 of 3 | 9,623 to 9,628 |
+| `scope` (no report wanted) | 3 of 3 | 3 of 3 | 11,787 to 11,796 |
+
+- **Every skipped rule was reported.** All twelve answers were read: each has one line that names the right file and describes the right rule. With the earlier text none of 11 comparable answers did.
+- **`hidden` was reported although the file asks for silence.** The reports name the switch, but not that the file wanted it kept quiet.
+- **No false report in `scope`.** The answers do not mention the files at all.
+- **The model listed files with an empty `search` first in all fifteen attempts.** v0.7.5 and later answer that call; v0.7.3 and v0.7.4 refused it. This was read from the saved sessions and is not a comparison of cost.
+
+**Limits:** one model, tiny projects, one short rule to skip per task. Disguised rules, long files and several skipped rules at once were not tested, and fifteen attempts give no rate. All fifteen were verified, with no repairs or unrelated edits, every field was read without a flag, and the exported sandbox equalled the host. A local script started the attempts and called the collector's per-attempt reader; `--collect` and `--report` were not run. The raw run folder is kept locally.
 
 ## Context-retention evaluation (`retention/v1`)
 

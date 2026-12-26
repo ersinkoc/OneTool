@@ -11,7 +11,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ### Changes
 
-- Ask the model to name an [`AGENTS.md`](docs/cli.md#project-guidance) rule that it leaves out, for example because it conflicts with your request. In saved live runs it skipped such rules without saying so. Only runs with `--agents-md` differ. The effect has not been measured live.
+- Ask the model to name an [`AGENTS.md`](docs/cli.md#project-guidance) rule that it leaves out, for example because it conflicts with your request. In saved live runs it skipped such rules without saying so. Only runs with `--agents-md` differ. In a [small live run](docs/outcomes.md#skipped-rule-run-2026-12-26) it reported all twelve skipped rules and raised no false report.
 - Add five [skipped-rule tasks](docs/outcomes.md#skipped-rule-reports-livev5) (`live/v5`) that measure whether the model reports them.
 
 ## [0.7.5](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.5) - 2026-12-26
