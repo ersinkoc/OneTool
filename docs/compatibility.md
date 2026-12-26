@@ -1,6 +1,6 @@
 # Upgrading OneTool
 
-**After v0.7.6 (unreleased)**, the first request of a new session in a project of at most 50 files also [lists its file paths](cli.md#file-list-in-the-first-request) and tells the model not to list them again. Checkpoints do not store the list, and saved sessions that already have an answer or a tool call are unchanged.
+**From v0.7.6 to v0.7.7**, checkpoints, default modes, publication policies, exit codes and machine output are unchanged. The first request of a new session in a project of at most 50 files also [lists its file paths](cli.md#file-list-in-the-first-request) and tells the model not to list them again. Checkpoints do not store the list, and saved sessions that already have an answer or a tool call are unchanged. Back up sessions as described below; to roll back, restore a fresh pre-upgrade copy, as for any downgrade.
 
 **From v0.7.5 to v0.7.6**, checkpoints, default modes, publication policies, exit codes and machine output are unchanged. With `--agents-md`, a longer fixed text in the instructions also asks the model to report rules it skips, so answers can gain a line. Task files may end with a `---` line. New sessions offer a `path` in the `more_ranges` of `read_file`; saved sessions keep their tool definitions. v0.7.5 still loads a session that contains such calls, but `/history` there labels them `(refused)` although they ran. Back up sessions as described below; to roll back, restore a fresh pre-upgrade copy, as for any downgrade.
 

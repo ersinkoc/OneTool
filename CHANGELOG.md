@@ -4,6 +4,12 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.7.7](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.7) - 2026-12-26
+
+**One model request less in small projects.** A new session starts with the project's file list instead of asking for it.
+
+**Upgrading from v0.7.6:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. In projects of at most 50 files, all imported file names now go to the model without it asking; use `--isolated` to start without project files. Checkpoints, default modes, publication policies, exit codes and machine output are unchanged. Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
 ### Changes
 
 - Send the [file paths of a small project](docs/cli.md#file-list-in-the-first-request), at most 50 files, with the first request of a new session. Before, a file name left your machine only in a prompt or a tool result. In a [small live comparison](docs/outcomes.md#file-list-in-the-first-request-2026-12-26) the same fifteen tasks took 19% fewer tokens and 20% fewer requests.
