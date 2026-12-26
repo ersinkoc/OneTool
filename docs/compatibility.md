@@ -1,8 +1,8 @@
 # Upgrading OneTool
 
-**After v0.7.4 (unreleased)**, checkpoints, default modes, publication policies, exit codes and machine output are unchanged. A sync is now blocked when a task creates a name that differs only in case from a directory, or a directory that differs only in case from another name, such as `SRC/` beside `src/`. This also applies on Linux, where v0.7.4 allowed it, so an unattended run can end blocked. Directories that already differed only in case before the task are kept.
+**From v0.7.4 to v0.7.5**, checkpoints, default modes, publication policies, exit codes and machine output are unchanged. A sync is now blocked when a task creates a name that differs only in case from a directory, or a directory that differs only in case from another name, such as `SRC/` beside `src/`. This also applies on Linux, where v0.7.4 allowed it, so an unattended run can end blocked. Directories that already differed only in case before the task are kept.
 
-An empty `search` query now lists file paths instead of being refused, in new and saved sessions. New sessions send a slightly longer tool description.
+An empty `search` query now lists file paths instead of being refused, in new and saved sessions. New sessions send a slightly longer tool description. Back up sessions as described below; to roll back, restore a fresh pre-upgrade copy, as for any downgrade.
 
 **From v0.7.3 to v0.7.4**, checkpoints, default modes, publication policies, exit codes and machine output are unchanged. Only runs with `--agents-md` differ: a fixed sentence in the instructions now tells the model to follow the files, so rules that v0.7.3 often left without effect can now shape its changes. Check your `AGENTS.md` files before using the flag in unattended runs that publish. Back up sessions as described below; to roll back, restore a fresh pre-upgrade copy, as for any downgrade.
 

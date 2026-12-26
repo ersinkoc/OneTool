@@ -4,6 +4,12 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.7.5](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.5) - 2026-12-26
+
+**Cleaner sandboxes and safer syncs.** Interrupted tasks no longer leave a container behind, and names that differ only in case cannot mix two directories.
+
+**Upgrading from v0.7.4:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. Checkpoints, default modes, publication policies, exit codes and machine output are unchanged. A sync can now be blocked when a task creates a name that differs only in case from a directory, also on Linux. Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
 ### Fixed
 
 - Block a sync when a task creates names that differ only in case, such as `SRC/a.txt` beside `src/b.txt`. Only whole file paths were compared, so on Windows and macOS both could land in one directory. The block applies on every platform, [also on Linux](docs/compatibility.md); projects that already had such directories still sync.

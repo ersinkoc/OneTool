@@ -2,7 +2,7 @@
 
 [Quick start](../README.md#quick-start) · [Sync and recovery](workspace.md) · [Runtime limits](runtime.md)
 
-Commands apply to v0.7.4. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
+Commands apply to v0.7.5. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
 
 ## Prepare a development project
 
