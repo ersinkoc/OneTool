@@ -94,6 +94,7 @@ fn skipped_entries_over_the_scan_limit_are_explained() {
     let text = TooLarge {
         total: size(3, MAX_ENTRIES + 1),
         partial: true,
+        part: false,
         rows: vec![("logs/\u{202e}\n*".into(), size(0, MAX_ENTRIES))],
     }
     .to_string();

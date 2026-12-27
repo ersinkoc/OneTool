@@ -1,6 +1,6 @@
 //! Why a project does not fit: a second walk with the import filter that counts
 //! entries and reads no file contents.
-use super::{MAX_BYTES, MAX_ENTRIES, PROJECT_FILES, Rules, admit, checked_dir};
+use super::{MAX_BYTES, MAX_ENTRIES, Only, PROJECT_FILES, Rules, admit, checked_dir, reaches};
 use anyhow::{Context, Result};
 use std::{
     cmp::Reverse,
@@ -24,6 +24,7 @@ const SHOWN: u64 = 50_000;
 pub(crate) struct TooLarge {
     total: Size,
     partial: bool,
+    part: bool,
     rows: Vec<(String, Size)>,
 }
 
@@ -55,6 +56,7 @@ impl Size {
 }
 
 struct Survey {
+    only: Only,
     rules: Rules,
     seen: usize,
     until: Instant,
@@ -73,8 +75,11 @@ impl Survey {
                 break;
             }
             self.seen += 1;
-            own.entries += 1;
             let entry = entry?;
+            if !reaches(&self.only, prefix, &entry) {
+                continue;
+            }
+            own.entries += 1;
             let Some((relative, meta)) = admit(&mut self.rules, root, prefix, &entry)? else {
                 continue;
             };
@@ -121,8 +126,9 @@ impl Survey {
 }
 
 impl TooLarge {
-    pub(super) fn explain(root: &Path) -> Option<anyhow::Error> {
+    pub(super) fn explain(root: &Path, only: &Only) -> Option<anyhow::Error> {
         let mut survey = Survey {
+            only: only.clone(),
             rules: Rules::default(),
             seen: 0,
             until: Instant::now() + TIME,
@@ -137,6 +143,7 @@ impl TooLarge {
             Self {
                 total,
                 partial: survey.partial,
+                part: !only.is_empty(),
                 rows,
             }
             .into()
@@ -169,7 +176,15 @@ impl Display for TooLarge {
             grouped(PROJECT_FILES),
             MAX_BYTES >> 20
         );
-        write!(f, "this project is too large. ")?;
+        write!(
+            f,
+            "{} is too large. ",
+            if self.part {
+                "the selected part"
+            } else {
+                "this project"
+            }
+        )?;
         if self.total.entries == 0 {
             return write!(
                 f,
@@ -211,7 +226,7 @@ impl Display for TooLarge {
         }
         write!(
             f,
-            "Choose what the task needs in .onetoolignore: https://github.com/ersinkoc/OneTool/blob/main/docs/workspace.md#large-projects"
+            "Choose what the task needs with --only or .onetoolignore: https://github.com/ersinkoc/OneTool/blob/main/docs/workspace.md#large-projects"
         )
     }
 }

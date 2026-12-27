@@ -37,7 +37,7 @@ onetool session fixes --resume --export-result markdown > ../fixes.md
 
 JSON uses the same [v1 result](schemas/result-v1.schema.json) as `--json`. Markdown shows the same snapshot, required checks, changes and usage, with unknown counts marked `unknown` and the answer displayed as literal text. This is a view of the current checkpoint, not an archive: for example, approving a held change later updates the publication status. Both formats may include private answer text. Choose new output paths; shell redirection can overwrite files even on error.
 
-A held result can be exported with later tasks still queued. An active task, pending delivery, sync conflict or project restore without a new task prevents export. Do not combine result export with a prompt, `--file`, `-i`, `--mode`, `--publish`, `--json`, `--jsonl` or `--export`. Use `--export NEW_DIR` separately for project files.
+A held result can be exported with later tasks still queued. An active task, pending delivery, sync conflict or project restore without a new task prevents export. Do not combine result export with a prompt, `--file`, `-i`, `--mode`, `--publish`, `--only`, `--json`, `--jsonl` or `--export`. Use `--export NEW_DIR` separately for project files.
 
 ## Exit codes and non-interactive sessions
 
@@ -76,6 +76,7 @@ onetool --resume calc
 
 - Omit `--name` to generate one. Custom names accept 1–64 ASCII letters, digits, hyphens or underscores. The longer forms `onetool session calc` and `onetool session calc --resume` also work.
 - Choose `--model` from `onetool models` or use the first listed model. `--effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh`, depending on the model. A saved session keeps both settings.
+- In a [large project](workspace.md#large-projects), name the part to work on: `onetool --only services/api --only libs 'Fix the parser'`. The session keeps the selection. This option comes after v0.8.0.
 - Answers go to stdout. The prompt, resume instructions, usage and timings go to stderr. Press Ctrl+C to cancel.
 
 ## Working modes

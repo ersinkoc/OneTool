@@ -4,7 +4,12 @@ use crate::{
     api,
     auth::Login,
     progress,
-    project::{Project, protect::Rules, review::Review, sync::Workspace},
+    project::{
+        Project,
+        protect::Rules,
+        review::Review,
+        sync::{Only, Workspace},
+    },
     shell::{Shell, ToolResult},
 };
 use anyhow::{Context, Result, ensure};
@@ -296,6 +301,9 @@ impl Session {
                 .unwrap_or_default();
             workflow.push_str(self.mode.directive());
             workflow.push_str(&self.task_rules().instruction());
+            if let Some(workspace) = &self.workspace {
+                workflow.push_str(&workspace.only().instruction());
+            }
             let budget = limits.budget(self.agent.budget);
             let response = progress::watch(&format!("{label} | model"), async {
                 let request = self
@@ -724,6 +732,9 @@ async fn run_session(
         mut input,
     } = options;
     let (mode, publish, export) = (input.mode, input.publish, input.export.take());
+    let only = (!input.only.is_empty())
+        .then(|| Only::parse(&input.only))
+        .transpose()?;
     let file = input.file.take();
     ensure!(valid_name(&name), "invalid session name");
     let root = login.session_root();
@@ -769,6 +780,10 @@ async fn run_session(
         limits,
         ..
     } = input;
+    // Before the prompt opens and before any request: a typing error is local.
+    if let (None, Some(only)) = (&session, &only) {
+        Workspace::bind(&cwd, account)?.select(only.clone())?;
+    }
     if chat {
         repl::welcome(&cwd, sync, policy);
     }
@@ -794,6 +809,9 @@ async fn run_session(
     }
     let mut session = if let Some(mut saved) = session {
         saved.check_mode(mode)?;
+        if let Some(only) = &only {
+            saved.resume_only(only, &dir, &cwd, account)?;
+        }
         saved
             .resume_work(
                 queue,
@@ -809,7 +827,11 @@ async fn run_session(
         let workspace = if isolated {
             None
         } else {
-            Some(Workspace::bind(&cwd, account)?)
+            let mut workspace = Workspace::bind(&cwd, account)?;
+            if let Some(only) = &only {
+                workspace.select(only.clone())?;
+            }
+            Some(workspace)
         };
         let selected = progress::watch("Selecting model", async {
             api::select_model(http, &login.access(http).await?, model.as_deref()).await
@@ -888,7 +910,7 @@ async fn run_session(
                 _owner = owner;
                 name = next;
                 dir = root.join(format!("session-{name}"));
-                saved.check_switch(publish, session.mode)?;
+                saved.check_switch(publish, only.as_ref(), session.mode)?;
                 session = *saved;
             }
             event => {

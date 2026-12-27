@@ -25,6 +25,7 @@ $release = @{
     'v0.0.11' = 'df4d445db47e7d702ce2edcf969dc43fe330ed3f'
 }[$Baseline]
 # Files the release compiles in with include_str!, beyond src and the SSE fixtures.
+# Releases after v0.8.0 also need docs/workspace.md.
 $included = @{
     'v0.7.7'  = @('docs/cli.md', 'docs/compatibility.md', 'tests/live')
     'v0.7.6'  = @('docs/cli.md', 'docs/compatibility.md', 'tests/live')
@@ -66,7 +67,7 @@ try {
         $null = New-Item -ItemType Directory -Path $new, "$new/tests", "$new/docs"
         Copy-Item Cargo.toml, Cargo.lock, README.md, src -Destination $new -Recurse
         Copy-Item tests/answer.sse, tests/bash.sse -Destination "$new/tests"
-        Copy-Item docs/cli.md, docs/compatibility.md -Destination "$new/docs"
+        Copy-Item docs/cli.md, docs/compatibility.md, docs/workspace.md -Destination "$new/docs"
         Copy-Item tests/live -Destination "$new/tests" -Recurse
         foreach ($tree in $old, $new) {
             Copy-Item tests/compatibility/roundtrip.rs "$tree/src/acceptance/workflow/compatibility.rs"

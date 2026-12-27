@@ -132,6 +132,9 @@ pub(super) struct Input {
     /// Explicit policy selects auto unless --mode is given. Edit permits ask or never. Saved across resume; use never for a project copy without write-back.
     #[arg(long, value_enum, conflicts_with = "isolated")]
     pub(super) publish: Option<Policy>,
+    /// Work on this file or directory of a large project; repeat for more. Saved across resume; --only . selects everything again
+    #[arg(long, value_name = "PATH", conflicts_with = "isolated")]
+    pub(super) only: Vec<String>,
     /// Start empty and never sync to this directory. Use --export for a copy.
     #[arg(long, conflicts_with = "resume")]
     pub(super) isolated: bool,
@@ -143,7 +146,7 @@ pub(super) struct Input {
     pub(super) file: Option<PathBuf>,
     /// Print the last delivered task result from --resume without continuing the session
     #[arg(long, value_enum, requires = "resume", conflicts_with_all = [
-        "prompt", "file", "publish", "mode", "interactive", "json", "jsonl", "export"
+        "prompt", "file", "publish", "mode", "interactive", "json", "jsonl", "export", "only"
     ])]
     pub(super) export_result: Option<super::automation::Export>,
     /// Save a copy of the project to a new directory

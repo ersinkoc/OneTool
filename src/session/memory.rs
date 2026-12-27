@@ -119,8 +119,7 @@ fn current(root: &Path, workspace: &Workspace, snapshot: &str) -> Result<bool> {
     let account = root.parent().context("missing account directory")?;
     let cwd = std::env::current_dir()?;
     workspace.check(&cwd, account)?;
-    let (host, _) = Workspace::preview(&cwd, account)?;
-    Ok(verify::digest(&host)? == snapshot)
+    Ok(verify::digest(&workspace.current()?)? == snapshot)
 }
 
 fn split(text: &str) -> (&str, &str) {

@@ -43,7 +43,11 @@ struct Cli {
 #[derive(Subcommand)]
 enum Action {
     /// Check Docker, cached images, local login and this workspace without making changes
-    Doctor,
+    Doctor {
+        /// Check only this file or directory of a large project; repeat for more
+        #[arg(long, value_name = "PATH")]
+        only: Vec<String>,
+    },
     /// Fingerprint or stage a filtered offline development project (no login or execution)
     Prepare(project::prepare::Options),
     /// Continue with ChatGPT in your browser
@@ -163,7 +167,7 @@ fn cleanup_preserves_task_failure() {
 
 async fn execute(action: Action, http: &reqwest::Client, shell: &mut shell::Shell) -> Result<()> {
     match action {
-        Action::Doctor => doctor::run().await,
+        Action::Doctor { only } => doctor::run(&only).await,
         Action::Prepare(options) => options.run(),
         Action::Session(options) => session::run(options, http, &auth::Login::open()?, shell).await,
         Action::Login => auth::Login::open()?.sign_in(http).await,

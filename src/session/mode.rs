@@ -1,10 +1,13 @@
 //! Session-wide limits, independent of the inferred workflow of each prompt.
 use super::{Policy, Session, Workspace};
+use crate::project::sync::Only;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
 /// A session whose unpublished changes are subject to protected files.
 const PROTECTED: u8 = 4;
+/// A session that works on a part of the project.
+const PARTIAL: u8 = 5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -65,7 +68,16 @@ impl Session {
     /// A saved session opened from the prompt with /resume. Unlike opening it
     /// directly, --publish cannot change its policy, and it must have the
     /// mode of the session that is open now.
-    pub(super) fn check_switch(&self, publish: Option<Policy>, open: WorkingMode) -> Result<()> {
+    pub(super) fn check_switch(
+        &self,
+        publish: Option<Policy>,
+        only: Option<&Only>,
+        open: WorkingMode,
+    ) -> Result<()> {
+        ensure!(
+            only.is_none_or(|only| self.workspace.as_ref().is_some_and(|w| w.only() == only)),
+            "different --only selection; reopen this session directly"
+        );
         ensure!(
             publish.is_none_or(|policy| self.policy == policy),
             "different --publish policy; reopen this session directly"
@@ -81,17 +93,27 @@ impl Session {
         Ok(())
     }
 
+    fn partial(&self) -> bool {
+        self.workspace
+            .as_ref()
+            .is_some_and(|w| !w.only().is_empty())
+    }
+
     fn guarded(&self) -> bool {
         self.protected.enforced() && self.workspace.as_ref().is_some_and(Workspace::pending)
     }
 
     /// The one place that chooses the checkpoint version. Call it after any
-    /// change to the mode, the policy, the protection or the sync baseline.
+    /// change to the mode, the policy, the protection, the sync baseline or the
+    /// selected part.
     /// v1 readers retry every outstanding baseline automatically. They must
     /// reject a restricted checkpoint rather than silently revert to Always,
-    /// and no reader before version 4 knows of protected files.
+    /// no reader before version 4 knows of protected files, and one before
+    /// version 5 would import, and send, the files outside the selection.
     pub(super) fn stamp(&mut self) {
-        self.version = if self.guarded() {
+        self.version = if self.partial() {
+            PARTIAL
+        } else if self.guarded() {
             PROTECTED
         } else if !self.mode.automatic() {
             3
@@ -105,10 +127,16 @@ impl Session {
     pub(super) fn validate_mode(&self) -> Result<()> {
         // Older binaries must not silently drop restrictions on the next prompt.
         ensure!(
-            matches!(self.version, 1..=4),
+            matches!(self.version, 1..=5),
             "unsupported checkpoint version"
         );
-        if self.version == PROTECTED {
+        ensure!(
+            self.partial() == (self.version == PARTIAL),
+            "inconsistent checkpoint selection"
+        );
+        if self.version == PARTIAL {
+            // The mode and the policy are checked below, like in any version.
+        } else if self.version == PROTECTED {
             ensure!(self.guarded(), "missing checkpoint protection");
         } else {
             // Builds before version 4 saved protection under the other versions.

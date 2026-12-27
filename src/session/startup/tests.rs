@@ -169,22 +169,33 @@ async fn outcome(row: &Row<'_>) -> Result<Vec<String>> {
                 Ok(settings) => settings,
                 Err(error) => return Ok(code(error)),
             };
-            // Policy changes on an isolated checkpoint stop here, before any prompt.
-            if session.workspace.is_none() && input.publish.is_some() {
-                let account = tmp.path().join("account");
-                if let Err(error) = session
+            // Policy changes on an isolated checkpoint and changes of the selected
+            // part stop here, before any prompt.
+            let only = (!input.only.is_empty())
+                .then(|| Only::parse(&input.only))
+                .transpose()?;
+            let project = tmp.path().join("project");
+            let account = tmp.path().join("account");
+            if let Some(only) = &only {
+                fs::create_dir_all(project.join("libs"))?;
+                if let Err(error) = session.resume_only(only, &dir, &project, &account) {
+                    return Ok(code(error));
+                }
+            }
+            if session.workspace.is_none()
+                && input.publish.is_some()
+                && let Err(error) = session
                     .resume_work(
                         VecDeque::new(),
                         input.publish,
                         &dir,
-                        tmp.path(),
+                        &project,
                         &account,
                         false,
                     )
                     .await
-                {
-                    return Ok(code(error));
-                }
+            {
+                return Ok(code(error));
             }
             (settings, Some(session))
         }

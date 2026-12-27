@@ -1,7 +1,7 @@
 //! Local preflight: no login initialization, pulls, containers or workspace writes.
 use crate::{
     auth,
-    project::sync::{TooLarge, Workspace},
+    project::sync::{Only, TooLarge, Workspace},
     shell,
 };
 use anyhow::{Context, Result, ensure};
@@ -92,6 +92,7 @@ async fn report(
     out: &mut impl Write,
     account: &Path,
     cwd: &Path,
+    only: Only,
     probe: impl AsyncFn(Option<&str>) -> Result<String>,
 ) -> Result<()> {
     let mut failed = false;
@@ -131,7 +132,8 @@ async fn report(
             writeln!(out, "[FAIL] Account: {e}. Check permissions in ~/.onetool.")?;
         }
     }
-    match Workspace::preview(cwd, account) {
+    let all = only.is_empty();
+    match Workspace::preview_only(cwd, account, only) {
         Ok((project, bytes)) => {
             writeln!(
                 out,
@@ -142,9 +144,9 @@ async fn report(
         }
         Err(e) => {
             failed = true;
-            write!(out, "[FAIL] Workspace: {e}")?;
-            // The size report already ends with what to do.
-            if !e.is::<TooLarge>() {
+            write!(out, "[FAIL] Workspace: {e:#}")?;
+            // The size report and a refused --only already say what to do.
+            if !e.is::<TooLarge>() && all {
                 write!(
                     out,
                     ". Choose a small project, adjust .onetoolignore or use --isolated."
@@ -157,11 +159,12 @@ async fn report(
     Ok(())
 }
 
-pub async fn run() -> Result<()> {
+pub async fn run(only: &[String]) -> Result<()> {
     report(
         &mut std::io::stdout(),
         &auth::account_dir()?,
         &std::env::current_dir()?,
+        Only::parse(only)?,
         inspect,
     )
     .await
@@ -186,9 +189,11 @@ mod tests {
         let account = tmp.path().join("account");
         let mut out = Vec::new();
         assert!(
-            report(&mut out, &account, &cwd, async |_| Ok("linux".into()))
-                .await
-                .is_err()
+            report(&mut out, &account, &cwd, Only::default(), async |_| Ok(
+                "linux".into()
+            ))
+            .await
+            .is_err()
         );
         let text = String::from_utf8(out)?;
         for required in [
@@ -213,10 +218,16 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let account = tmp.path().join(".onetool");
         let mut out = Vec::new();
-        let result = report(&mut out, &account, tmp.path(), async |image| {
-            assert!(image.is_none());
-            anyhow::bail!("unavailable")
-        })
+        let result = report(
+            &mut out,
+            &account,
+            tmp.path(),
+            Only::default(),
+            async |image| {
+                assert!(image.is_none());
+                anyhow::bail!("unavailable")
+            },
+        )
         .await;
         assert!(result.is_err());
         let text = String::from_utf8(out)?;
@@ -244,7 +255,7 @@ mod tests {
         fs::write(&record, "malformed-private-value")?;
         fs::File::create(cwd.join("large"))?.set_len(8 * 1024 * 1024 + 1)?;
         let mut out = Vec::new();
-        let result = report(&mut out, &account, &cwd, async |image| {
+        let result = report(&mut out, &account, &cwd, Only::default(), async |image| {
             ensure!(image != Some(shell::DEV_IMAGE), "missing");
             Ok("linux".into())
         })
@@ -261,7 +272,10 @@ mod tests {
             "scope":"chatgpt.tokens.use.direct","access":"fixture-private-value","refresh":"fixture-only","expires":u64::MAX}});
         fs::write(&record, data.to_string())?;
         let mut out = Vec::new();
-        report(&mut out, &account, &cwd, async |_| Ok("linux".into())).await?;
+        report(&mut out, &account, &cwd, Only::default(), async |_| {
+            Ok("linux".into())
+        })
+        .await?;
         let text = String::from_utf8(out)?;
         assert!(text.contains("1 eligible files (2 bytes)") && text.matches("[OK]").count() == 5);
         assert!(!text.contains("private-value"));

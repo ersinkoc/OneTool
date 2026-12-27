@@ -1,5 +1,7 @@
 # Upgrading OneTool
 
+**After v0.8.0 (unreleased)**, a session started or resumed with [`--only`](workspace.md#large-projects) keeps the selected paths in an `only` field and uses **checkpoint version 5, which v0.8.0 and older refuse to open** (`unsupported checkpoint version`), because they would import the whole project and could send it to the model. Checked by hand on Windows x64 on 2026-12-27 with the published v0.8.0 binary and a prepared copy of a session: it refused version 5 and left the file unchanged. `--resume NAME --only .` removes the selection and restores the earlier version. Other sessions, default modes, publication policies, exit codes and machine output are unchanged.
+
 **From v0.7.7 to v0.8.0**, default modes, publication policies, exit codes and the fields of machine output are unchanged. [More prompts count as a request for a change](cli.md#planning-and-verification). A script that relied on a prompt such as `The build fails. Fix it.` running read-only should add `Read-only:`. This matters most with `--publish always`, which writes without asking. In the other direction, a sentence that starts with `You must not edit files`, `Never modify anything` or `Change nothing`, and the words `do not make edits` or `without touching the code`, now make a task read-only that could write before. Tasks already saved in a checkpoint keep their mode.
 
 A prompt such as `Fix the parser. Do not change the tests.` now edits instead of running read-only. If it changes a [protected file](cli.md#protected-files), even an `always` session ends with `publication: held` and exit code 0. The same goes for `Keep the tests unchanged` and `Never change the tests`, which v0.7.7 only passed on to the model.
@@ -62,6 +64,8 @@ The supported automation interface is [v1 JSON and JSONL](cli.md#machine-output)
 | 1 | Automatic mode, including legacy Bash-only sessions. Isolated sessions stay isolated. Synchronized sessions may write automatically. |
 | 2 | Automatic mode with an explicit restricted publication policy (`ask`, `never` or `verified`). |
 | 3 | Saved non-auto mode. Synchronized `edit` requires `ask` or `never`. Read-only modes retain their restrictions. |
+| 4 | Any mode, with unsynced work under [protected files](cli.md#protected-files). The next sync restores version 1, 2 or 3. |
+| 5 | Any mode, limited to the part of the project chosen with [`--only`](workspace.md#large-projects). |
 
 The reader validates the [version and mode](../src/session/mode.rs) and reuses saved tool definitions. Unsupported versions are rejected, not converted. Do not edit the version or delete the checkpoint to force a resume. A supported version number alone does not guarantee that another build understands its tool arguments.
 
@@ -85,10 +89,12 @@ These tables show what a command chooses before any model call: the working mode
 | `onetool --non-interactive --publish always 'Fix the tests'` | `auto` | `always` | Automatically, guarded | Exits | 0 |
 | `onetool --mode edit --publish never 'Fix the tests'` | `edit` | `never` | Held in the session | Exits | 0 |
 | `onetool --mode plan 'Plan the parser refactor'` | `plan` | `always` | No edits | Exits | 0 |
+| `onetool --only libs 'Fix the tests'` | `edit` | `ask` | After approval | Exits | 0 |
 | `onetool --isolated 'Build a word counter'` | `auto` | `always` | Never, isolated | Exits | 0 |
 | `onetool --isolated --mode edit 'Build a word counter'` | `edit` | `ask` | Never, isolated | Exits | 0 |
 | `onetool --mode edit --publish always 'Fix the tests'` | — | — | — | — | 1: `edit` allows only `ask` or `never` |
 | `onetool --isolated --publish ask 'Build a word counter'` | — | — | — | — | 2: `--publish` needs a synchronized session |
+| `onetool --isolated --only libs 'Build a word counter'` | — | — | — | — | 2: `--only` needs a synchronized session |
 | `onetool --json -i 'Fix the tests'` | — | — | — | — | 2: machine output never opens the prompt |
 | `onetool --non-interactive -i 'Fix the tests'` | — | — | — | — | 2 |
 | `onetool --jsonl` | — | — | — | — | 1: no pending task |
@@ -102,6 +108,8 @@ These tables show what a command chooses before any model call: the working mode
 | v2 `auto` `verified` | `onetool --resume demo --jsonl 'Add tests'` | `auto` | `verified` | Only when verified | Exits | 0 |
 | v3 `edit` `ask` | `onetool --resume demo` | `edit` | `ask` | After approval | Opens the prompt | 0 |
 | v3 `edit` `ask` | `onetool --resume demo --publish never 'Add tests'` | `edit` | `never` | Held in the session | Exits | 0 |
+| v3 `edit` `ask` | `onetool --resume demo --only libs 'Add tests'` | `edit` | `ask` | After approval | Exits | 0 |
+| v3 `edit` `ask` held | `onetool --resume demo --only libs 'Add tests'` | — | — | — | — | 1: finish the held sync first |
 | v3 `edit` `ask` held | `onetool --resume demo --publish ask` | `edit` | `ask` | After approval | Opens the prompt | 0; shows a fresh preview first |
 | v3 `edit` `ask` held | `onetool --resume demo --non-interactive --publish never` | `edit` | `never` | Held in the session | Exits | 0 |
 | v3 `edit` `ask` held | `onetool --resume demo --non-interactive` | — | — | — | — | 3 before any output |
@@ -110,6 +118,7 @@ These tables show what a command chooses before any model call: the working mode
 | v3 `edit` `ask` | `onetool --resume demo --publish always` | — | — | — | — | 1: `edit` allows only `ask` or `never` |
 | v3 `edit` `ask` | `onetool --resume demo --jsonl` | — | — | — | — | 1: no pending task |
 | v3 `edit` `ask` | `onetool --resume demo --isolated` | — | — | — | — | 2: isolation is chosen at the start |
+| v1 `auto` `always` isolated | `onetool --resume demo --only libs` | — | — | — | — | 1: `--only` needs a synchronized session |
 | v1 `auto` `always` isolated | `onetool --resume demo --publish ask` | — | — | — | — | 1: `--publish` needs a synchronized session |
 
 A queue from `--file` behaves like a single task, except that `--json` refuses more than one due task (exit 1) and a stop with exit 3 keeps the remaining tasks saved. Without `-i`, a resumed queue runs to its end and exits.

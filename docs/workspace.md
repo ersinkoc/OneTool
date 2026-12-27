@@ -47,7 +47,22 @@ A repository with thousands of files works when the part a task needs fits the l
 
 Each line includes the subdirectories, so `services/web/` is also counted in `services/`. `"./*"` stands for the files directly in the project root. A file of 1 MiB or more can get its own line. Counting stops after five seconds; the totals then say `At least`.
 
-**Name what the task needs.** Put a list like this in `.onetoolignore` at the project root and keep starting OneTool there:
+**Name what the task needs** with `--only`, from the project root. Repeat it for each file or directory. This option comes after v0.8.0; with v0.8.0, use the `.onetoolignore` list below.
+
+```sh
+onetool doctor --only services/api --only libs --only pyproject.toml
+onetool --only services/api --only libs --only pyproject.toml 'Fix the failing test'
+```
+
+- The model sees only these files, and the limits apply only to them. Include the build files, shared code and tests that the task needs; tests that need the rest fail in the sandbox. OneTool tells the model that the project has more files.
+- Paths are exact, without patterns, and must exist. The `.gitignore` and `.onetoolignore` files of the whole project still apply: `--only` never includes a file they leave out.
+- New files outside the selection are neither saved nor synced.
+- Checks run on the selected part only, also with `--publish verified`. A pass says nothing about code elsewhere that uses the changed files: run the full test suite before you commit.
+- `--agents-md` sends only the `AGENTS.md` files inside the selection. Add `--only AGENTS.md` for the one at the root.
+- The session keeps the selection. Between tasks, `onetool --resume NAME --only web 'Next task'` replaces it and `--only .` selects the whole project again. The conversation stays, including what earlier tasks showed the model. OneTool refuses the change while a task is unfinished or its edits are not synced; queued tasks that have not started run with the new selection. Once a task ran with another selection, [`/restore`](cli.md#restore-a-project) refuses earlier publications.
+- A session with a selection uses [checkpoint version 5](compatibility.md#supported-contracts), which v0.8.0 and older refuse to open.
+
+**For a permanent choice**, put a list like this in `.onetoolignore` at the project root:
 
 ```text
 /*
@@ -58,9 +73,9 @@ Each line includes the subdirectories, so `services/web/` is also counted in `se
 !/services/api/
 ```
 
-`/*` leaves everything out and each `!` line brings one path back. For a nested directory, bring its parent back, leave the parent's contents out, then bring back the part you need. Include the build files, shared code and tests that the task needs: the model sees only these files, and tests that need the rest fail in the sandbox. New files outside the list are not synced. Files that `.gitignore` excludes stay excluded. Run `onetool doctor` to check the result, and change the list before a task on another part.
+`/*` leaves everything out and each `!` line brings one path back. For a nested directory, bring its parent back, leave the parent's contents out, then bring back the part you need. Files that `.gitignore` excludes stay excluded.
 
-**Or start in a subdirectory** that builds on its own. OneTool then does not read `.gitignore` or `.onetoolignore` files **above** that directory, so files that the root rules keep private can be included. Copy those rules into the subdirectory first.
+**Starting in a subdirectory** also works if it builds on its own, but OneTool then does not read `.gitignore` or `.onetoolignore` files **above** that directory. Files that the root rules keep private can be included. Prefer `--only`, or copy those rules into the subdirectory first.
 
 The limits also apply to what a task creates. Keep generated output in `target/`, which is neither saved nor synced; a command that leaves more than 4,096 eligible files or 8 MiB elsewhere fails, and OneTool keeps the last checkpoint.
 

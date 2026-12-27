@@ -118,6 +118,36 @@ impl Session {
         Ok(state)
     }
 
+    /// Change the selected part between tasks. The conversation stays; the
+    /// next task takes a fresh snapshot. A refusal leaves the checkpoint as is.
+    pub(super) fn resume_only(
+        &mut self,
+        only: &Only,
+        dir: &Path,
+        cwd: &Path,
+        account: &Path,
+    ) -> Result<()> {
+        let workspace = self
+            .workspace
+            .as_mut()
+            .context("--only requires a synchronized session")?;
+        workspace.check(cwd, account)?;
+        if workspace.only() == only {
+            return Ok(());
+        }
+        ensure!(
+            self.active.is_none()
+                && !self.held
+                && !self.answer_pending
+                && !self.sync_conflict
+                && !workspace.pending(),
+            "finish the current task and its sync before changing --only"
+        );
+        workspace.select(only.clone())?;
+        self.stamp();
+        self.save(dir)
+    }
+
     pub(super) async fn resume_work(
         &mut self,
         queue: VecDeque<String>,

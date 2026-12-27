@@ -170,3 +170,50 @@ async fn restore_checkpoint_rejects_wrong_root_links_and_restricted_sessions() -
     assert_eq!(fs::read(dir.join("state.json"))?, before);
     Ok(())
 }
+
+#[tokio::test]
+async fn restore_checkpoint_survives_a_selection_until_the_next_task() -> Result<()> {
+    use crate::project::sync::Only;
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let mut saved = setup(root).await?;
+    let host = root.join("project Ω");
+    let account = root.join("account");
+    let dir = account.join("sessions/session-demo");
+    let part = Only::parse(&["a".into()])?;
+    saved.resume_only(&part, &dir, &host, &account)?;
+    // The next task imports only `a`, so the published project is gone.
+    let mut later = Session::load(&dir)?;
+    let workspace = later.workspace.as_mut().context("workspace")?;
+    workspace.begin(&mut later.project)?;
+    workspace.finish_publication()?;
+    assert_eq!(later.project.tool_paths(), ["a"]);
+    assert!(later.restore_target(&dir, &host, &account, 1).is_err());
+    // Before that, a restore still covers every file of the publication.
+    let mut saved = Session::load(&dir)?;
+    let target = verify::digest(&saved.restore_target(&dir, &host, &account, 1)?.1)?;
+    saved
+        .apply_restore(&dir, &host, &account, 1, &target)
+        .await?;
+    assert_eq!(fs::read(host.join("a"))?, b"old");
+    assert_eq!(fs::read(host.join("z"))?, b"old");
+    assert_eq!(
+        Session::load(&dir)?.workspace.context("workspace")?.only(),
+        &part
+    );
+    // No version may hide a selection from an older reader, or claim one.
+    let state: Value = serde_json::from_slice(&fs::read(dir.join("state.json"))?)?;
+    assert_eq!(state["version"], 5);
+    for version in 1..=4 {
+        let mut hidden = state.clone();
+        hidden["version"] = json!(version);
+        assert!(Session::decode(&serde_json::to_vec(&hidden)?).is_err());
+    }
+    let mut claimed = state;
+    claimed["workspace"]
+        .as_object_mut()
+        .context("workspace")?
+        .remove("only");
+    assert!(Session::decode(&serde_json::to_vec(&claimed)?).is_err());
+    Ok(())
+}

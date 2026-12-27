@@ -11,10 +11,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod only;
 mod survey;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use only::Only;
 pub(crate) use survey::TooLarge;
 
 use crate::limits::{PROJECT_BYTES as MAX_BYTES, PROJECT_FILES};
@@ -27,6 +29,9 @@ pub struct Workspace {
     root: PathBuf,
     // Present from prompt start through publication. Never rebase a paused task.
     before: Option<Project>,
+    // Readers before checkpoint version 5 would import the whole project.
+    #[serde(default, skip_serializing_if = "Only::is_empty")]
+    only: Only,
 }
 
 impl Workspace {
@@ -57,7 +62,11 @@ impl Workspace {
                 }),
             "choose a project directory outside account storage, or use --isolated"
         );
-        Ok(Self { root, before: None })
+        Ok(Self {
+            root,
+            before: None,
+            only: Only::default(),
+        })
     }
 
     pub fn check(&self, cwd: &Path, account: &Path) -> Result<()> {
@@ -72,9 +81,30 @@ impl Workspace {
         Ok(())
     }
 
+    pub(crate) fn only(&self) -> &Only {
+        &self.only
+    }
+
+    /// Work on a part of the project from the next snapshot on.
+    pub(crate) fn select(&mut self, only: Only) -> Result<()> {
+        ensure!(!self.pending(), "finish pending publication before --only");
+        only.locate(&self.root)?;
+        self.only = only;
+        Ok(())
+    }
+
+    /// What the next task would import now.
+    pub(crate) fn current(&self) -> Result<Project> {
+        Ok(self.scan()?.files)
+    }
+
     // A first-time user's account directory may not exist yet. Resolve its
     // parent without creating storage or changing the normal binding rules.
     pub fn preview(cwd: &Path, account: &Path) -> Result<(Project, usize)> {
+        Self::preview_only(cwd, account, Only::default())
+    }
+
+    pub(crate) fn preview_only(cwd: &Path, account: &Path, only: Only) -> Result<(Project, usize)> {
         let account = if metadata(account)?.is_some() {
             account.canonicalize()?
         } else {
@@ -84,19 +114,24 @@ impl Workspace {
                 .canonicalize()?
                 .join(".onetool")
         };
-        let workspace = Self::bind_root(cwd.canonicalize()?, &account)?;
+        let mut workspace = Self::bind_root(cwd.canonicalize()?, &account)?;
+        workspace.only = only;
         let scan = workspace.scan()?;
         Ok((scan.files, scan.bytes))
     }
 
     fn scan(&self) -> Result<Scan> {
-        let mut scan = Scan::default();
+        self.only.locate(&self.root)?;
+        let mut scan = Scan {
+            only: self.only.clone(),
+            ..Scan::default()
+        };
         if let Err(error) = scan.walk(&self.root, "") {
             if !error.is::<TooLarge>() {
                 return Err(error);
             }
             // Say where the size is. A failure here must not hide the limit.
-            return Err(TooLarge::explain(&self.root).unwrap_or(error));
+            return Err(TooLarge::explain(&self.root, &self.only).unwrap_or(error));
         }
         scan.files.validate()?;
         Ok(scan)
@@ -111,6 +146,9 @@ impl Workspace {
                     scan.files.0.len(),
                     crate::progress::path_label(&self.root)
                 );
+                if !self.only.is_empty() {
+                    eprintln!("ONLY     {}", self.only);
+                }
             }
             self.before = Some(scan.files.clone());
             *project = scan.files;
@@ -132,6 +170,8 @@ impl Workspace {
         Ok(Self {
             root: self.root.clone(),
             before: Some(published.clone()),
+            // The backup may come from another selection.
+            only: Only::default(),
         })
     }
 
@@ -156,6 +196,9 @@ impl Workspace {
                 .as_ref()
                 .is_some_and(|p| p.0.contains_key(&path))
             {
+                if !self.only.covers(&path) {
+                    continue;
+                }
                 let mut dest = self.root.clone();
                 let mut parts = path.split('/').peekable();
                 while let Some(part) = parts.next() {
@@ -223,6 +266,10 @@ impl Workspace {
             ensure!(
                 path.split('/').all(eligible),
                 "sync blocked: protected path {path}"
+            );
+            ensure!(
+                original.is_some() || self.only.covers(path),
+                "sync blocked: {path} is outside --only"
             );
             let bytes = STANDARD.decode(content)?;
             ensure!(
@@ -520,6 +567,15 @@ impl Rules {
     }
 }
 
+/// Skip an entry outside the selection by its name alone.
+fn reaches(only: &Only, prefix: &str, entry: &fs::DirEntry) -> bool {
+    only.is_empty()
+        || entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| only.reaches(&format!("{prefix}{name}")))
+}
+
 /// The one filter for host entries, shared by the import and the size survey.
 fn admit(
     rules: &mut Rules,
@@ -548,6 +604,7 @@ fn admit(
 
 #[derive(Default)]
 struct Scan {
+    only: Only,
     files: Project,
     rules: Rules,
     bytes: usize,
@@ -562,9 +619,12 @@ impl Scan {
             .nth(prefix.matches('/').count())
             .context("missing workspace root")?;
         for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            if !reaches(&self.only, prefix, &entry) {
+                continue;
+            }
             self.entries += 1;
             ensure!(self.entries <= MAX_ENTRIES, TooLarge::default());
-            let entry = entry?;
             let Some((relative, meta)) = admit(&mut self.rules, root, prefix, &entry)? else {
                 continue;
             };

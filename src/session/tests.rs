@@ -483,7 +483,7 @@ fn resume_from_the_prompt_refuses_another_policy_then_another_mode() -> Result<(
         (Some(Policy::Never), WorkingMode::Review, Some(mode)),
         (Some(Policy::Always), WorkingMode::Auto, Some(publish)),
     ] {
-        let result = saved.check_switch(requested, open);
+        let result = saved.check_switch(requested, None, open);
         assert_eq!(
             result.err().map(|e| e.to_string()).as_deref(),
             refusal,
