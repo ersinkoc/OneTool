@@ -29,6 +29,11 @@ async fn run(root: &Path, args: &[&str], input: &str, commands: &[&str]) -> Resu
     invoke(root, args, input, &replies, true).await
 }
 
+fn state(root: &Path, name: &str) -> Result<Value> {
+    let path = format!(".onetool/sessions/session-{name}/state.json");
+    Ok(serde_json::from_slice(&fs::read(root.join(path))?)?)
+}
+
 fn held(run: &Run) -> bool {
     run.stderr.contains("publication: held")
 }
@@ -68,6 +73,9 @@ async fn a_changed_protected_test_is_held_until_a_person_approves() -> Result<()
                 .contains("Protected in this task: existing tests.")
         );
 
+        // Releases before version 4 would sync this with the next task.
+        assert_eq!(state(root, "keep")?["version"], 4);
+
         // Neither a retry nor a later task without the limit releases it.
         let retry = run(
             root,
@@ -87,6 +95,7 @@ async fn a_changed_protected_test_is_held_until_a_person_approves() -> Result<()
             "{}",
             retry.stderr
         );
+        assert_eq!(state(root, "keep")?["version"], 4);
         let later = run(
             root,
             &["--resume", "keep", "Update the tests"],
@@ -107,6 +116,7 @@ async fn a_changed_protected_test_is_held_until_a_person_approves() -> Result<()
                 .to_string()
                 .contains("protected by")
         );
+        assert_eq!(state(root, "keep")?["version"], 4);
         assert_eq!(fs::read_to_string(host.join("test_calc.py"))?, TEST);
         assert!(fs::read_to_string(host.join("calc.py"))?.contains("a - b"));
         assert!(!host.join("note.txt").exists());
@@ -125,10 +135,9 @@ async fn a_changed_protected_test_is_held_until_a_person_approves() -> Result<()
         );
         assert_ne!(fs::read_to_string(host.join("test_calc.py"))?, TEST);
         assert!(host.join("note.txt").exists());
-        let state: Value = serde_json::from_slice(&fs::read(
-            root.join(".onetool/sessions/session-keep/state.json"),
-        )?)?;
-        assert_eq!(state.get("protected"), None);
+        let saved = state(root, "keep")?;
+        assert_eq!(saved.get("protected"), None);
+        assert_eq!(saved["version"], 2);
     }
     Ok(())
 }
@@ -214,5 +223,36 @@ async fn a_patch_to_a_protected_file_is_refused_at_once() -> Result<()> {
     assert!(!held(&run), "{}", run.stderr);
     assert_eq!(fs::read_to_string(host.join("test_calc.py"))?, TEST);
     assert!(fs::read_to_string(host.join("calc.py"))?.contains("a + b"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_paused_protected_task_is_closed_to_older_releases() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let host = project(root)?;
+    let prompt = "Edit: rewrite add. Do not change the tests.";
+    let paused = invoke(
+        root,
+        &[
+            "--name",
+            "wait",
+            "--publish",
+            "always",
+            "--turns",
+            "1",
+            prompt,
+        ],
+        "",
+        &[bash("one", GOOD)],
+        false,
+    )
+    .await?;
+    assert!(!paused.stdout.contains("done"));
+    assert_eq!(state(root, "wait")?["version"], 4);
+    let done = run(root, &["--resume", "wait"], "", &["true"]).await?;
+    assert!(!held(&done), "{}", done.stderr);
+    assert!(fs::read_to_string(host.join("calc.py"))?.contains("a + b"));
+    assert_eq!(state(root, "wait")?["version"], 1);
     Ok(())
 }

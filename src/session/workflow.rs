@@ -517,6 +517,7 @@ impl Session {
             } else {
                 self.protected = rules;
             }
+            self.stamp();
         }
     }
 

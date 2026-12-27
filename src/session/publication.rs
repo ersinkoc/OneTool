@@ -52,8 +52,6 @@ fn listed(paths: &[&str]) -> String {
 }
 
 impl Session {
-    // v1 readers retry every outstanding baseline automatically. They must
-    // reject restricted checkpoints rather than silently reverting to Always.
     pub(super) fn set_policy(&mut self, policy: Policy) -> Result<()> {
         ensure!(
             self.workspace.is_some(),
@@ -61,9 +59,7 @@ impl Session {
         );
         self.mode.check_policy(policy)?;
         self.policy = policy;
-        if self.mode.automatic() {
-            self.version = if policy.automatic() { 1 } else { 2 };
-        }
+        self.stamp();
         Ok(())
     }
 
@@ -304,6 +300,7 @@ impl Session {
             self.held = false;
             self.sync_conflict = false;
             self.protected = Default::default();
+            self.stamp();
             true
         } else {
             false

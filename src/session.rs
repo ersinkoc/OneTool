@@ -194,6 +194,8 @@ impl Session {
         let mut saved: Self = serde_json::from_slice(bytes)
             .map_err(|_| anyhow::anyhow!("unreadable session checkpoint"))?;
         saved.validate_mode()?;
+        // Builds between v0.7.7 and version 4 saved protection without it.
+        saved.stamp();
         ensure!(
             !saved.held || saved.workspace.as_ref().is_some_and(Workspace::pending),
             "missing held baseline"

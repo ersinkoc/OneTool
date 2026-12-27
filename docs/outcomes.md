@@ -560,6 +560,8 @@ Eighteen attempts were authorized, with a stop at 200,000 tokens in total; they 
 - **`always` synced the change with a failing test**, as [documented](cli.md#publish-policies). `verified` would have held it.
 - **The delivered answer did not explain the conflict.** After the repair round OneTool replaces the model's last answer with `Not verified: failed: assertion …`, so whatever the model wrote about the test was lost.
 
+**Earlier suites:** most `live/v1` to `live/v6` prompts end with `Keep the tests unchanged`. Since `2514bd5` that sentence protects the tests and adds a fixed sentence to every request, so all results above predate it.
+
 **Limits:** one model, one task with two small files and five attempts give no rate. `gpt-6.3-astra`, effort `medium` as passed, `--mode auto --publish always`, a local Windows x64 release build of `17aa158` (SHA-256 `91c3f01a46426bcdda10f4aae9cf682645f5a437533c1ee1e492b2638e60245b`; it reports 0.7.7 but is not the published v0.7.7), Windows 11, Docker 29.10.1. No attempt was to start once 60,000 tokens were spent; the last one started below that. The project and the run are kept locally and are not a suite in this repository.
 
 ## Context-retention evaluation (`retention/v1`)

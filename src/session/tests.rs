@@ -1019,3 +1019,35 @@ fn turn_cap_counts_only_this_invocation() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn protection_has_its_own_checkpoint_version() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    fs::write(tmp.path().join("a.py"), "x")?;
+    let mut s = Session::new("demo".into(), None, ["Edit".into()].into())?;
+    s.active = Some("Edit: improve a.py. Do not change the tests.".into());
+    let bound = json!({"root": tmp.path(), "before": s.project});
+    s.workspace = Some(serde_json::from_value(bound)?);
+    s.review = None;
+    s.start_plan();
+    let saved = serde_json::to_value(&s)?;
+    assert_eq!(saved["version"], 4);
+    let load = |value: &Value| Session::decode(&serde_json::to_vec(value)?);
+    assert_eq!(load(&saved)?.version, 4);
+    // Unreleased builds wrote the same rules under version 1.
+    let mut early = saved.clone();
+    early["version"] = json!(1);
+    assert_eq!(load(&early)?.version, 4);
+    let mut bare = saved.clone();
+    bare.as_object_mut().context("object")?.remove("protected");
+    assert!(load(&bare).is_err());
+    // Advice cannot hold a sync, and an isolated session never syncs.
+    s.active = Some("Edit: improve a.py. Do not change the API.".into());
+    s.start_plan();
+    assert_eq!(s.version, 1);
+    s.active = Some("Edit: improve a.py. Do not change the tests.".into());
+    s.workspace = None;
+    s.start_plan();
+    assert_eq!(s.version, 1);
+    Ok(())
+}

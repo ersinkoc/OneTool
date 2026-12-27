@@ -1,7 +1,10 @@
 //! Session-wide limits, independent of the inferred workflow of each prompt.
-use super::{Policy, Session};
+use super::{Policy, Session, Workspace};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+
+/// A session whose unpublished changes are subject to protected files.
+const PROTECTED: u8 = 4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -78,20 +81,46 @@ impl Session {
         Ok(())
     }
 
+    fn guarded(&self) -> bool {
+        self.protected.enforced() && self.workspace.as_ref().is_some_and(Workspace::pending)
+    }
+
+    /// The one place that chooses the checkpoint version. Call it after any
+    /// change to the mode, the policy, the protection or the sync baseline.
+    /// v1 readers retry every outstanding baseline automatically. They must
+    /// reject a restricted checkpoint rather than silently revert to Always,
+    /// and no reader before version 4 knows of protected files.
+    pub(super) fn stamp(&mut self) {
+        self.version = if self.guarded() {
+            PROTECTED
+        } else if !self.mode.automatic() {
+            3
+        } else if self.policy.automatic() {
+            1
+        } else {
+            2
+        };
+    }
+
     pub(super) fn validate_mode(&self) -> Result<()> {
         // Older binaries must not silently drop restrictions on the next prompt.
         ensure!(
-            matches!(self.version, 1..=3),
+            matches!(self.version, 1..=4),
             "unsupported checkpoint version"
         );
-        ensure!(
-            self.mode.automatic() == (self.version < 3),
-            "inconsistent checkpoint mode"
-        );
-        ensure!(
-            self.version != 2 || !self.policy.automatic(),
-            "missing checkpoint publication policy"
-        );
+        if self.version == PROTECTED {
+            ensure!(self.guarded(), "missing checkpoint protection");
+        } else {
+            // Builds before version 4 saved protection under the other versions.
+            ensure!(
+                self.mode.automatic() == (self.version < 3),
+                "inconsistent checkpoint mode"
+            );
+            ensure!(
+                self.version != 2 || !self.policy.automatic(),
+                "missing checkpoint publication policy"
+            );
+        }
         if !self.mode.automatic() {
             ensure!(
                 self.agent.coding_tools(),

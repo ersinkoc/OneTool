@@ -102,9 +102,7 @@ impl Session {
         state.agent.budget = Some(limits.budget(model.budget));
         state.workspace = workspace;
         state.mode = mode;
-        if !mode.automatic() {
-            state.version = 3;
-        }
+        state.stamp();
         if state.workspace.is_some() {
             state.set_policy(policy)?;
         }

@@ -61,6 +61,15 @@ impl Rules {
         *self == Self::default()
     }
 
+    /// Whether any rule can hold a sync; advice cannot.
+    pub fn enforced(&self) -> bool {
+        *self
+            != Self {
+                advice: self.advice,
+                ..Self::default()
+            }
+    }
+
     pub fn merge(&mut self, other: Self) {
         self.tests |= other.tests;
         self.docs |= other.docs;
