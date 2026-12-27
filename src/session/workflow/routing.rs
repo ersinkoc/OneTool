@@ -294,8 +294,9 @@ fn harmless(sentence: &str) -> bool {
         .contains(&Mode::words(sentence).as_str())
 }
 
-/// A sentence before the request that already takes it back, or that makes the
-/// assistant's own words the thing to fix.
+/// A sentence before the request that already takes it back or puts it off, or
+/// that makes the assistant's own words the thing to fix. Plain negations stay
+/// allowed inside a sentence: "The page does not load" is a reason.
 fn holds_back(sentence: &str) -> bool {
     let words = Mode::words(polite(sentence));
     ["no ", "don't ", "do not ", "never ", "hiçbir "]
@@ -303,13 +304,37 @@ fn holds_back(sentence: &str) -> bool {
         .any(|start| words.starts_with(start))
         || words.split(' ').any(|w| {
             [
-                "answer", "reply", "summary", "response", "report", "message", "keep", "leave",
-                "chat", "kalsın",
+                "answer",
+                "reply",
+                "summary",
+                "response",
+                "report",
+                "message",
+                "keep",
+                "leave",
+                "chat",
+                "wait",
+                "hold",
+                "refrain",
+                "avoid",
+                "approval",
+                "approve",
+                "approved",
+                "permission",
+                "later",
+                "tomorrow",
+                "kalsın",
+                "sonra",
+                "yarın",
+                "önce",
+                "şimdilik",
             ]
             .contains(&w)
-                || ["yanıt", "cevap", "cevab", "özet", "mesaj"]
-                    .iter()
-                    .any(|s| w.starts_with(s))
+                || [
+                    "yanıt", "cevap", "cevab", "özet", "mesaj", "bekle", "onay", "izin", "izni",
+                ]
+                .iter()
+                .any(|s| w.starts_with(s))
         })
 }
 
@@ -807,6 +832,9 @@ fn a_request_may_follow_its_reason_or_use_a_common_opening() {
             &[
                 "Shipping must be free from 50.00 upward, but still costs money. Fix this.",
                 "The login page crashes. Please fix it.",
+                "The page does not load. Please fix it.",
+                "The page hangs until I restart it. Fix it.",
+                "Sayfa yüklenmiyor. Bunu düzeltin.",
                 "There is a typo in the README, fix it",
                 "Help me fix the parser",
                 "I want you to fix a.py",
@@ -888,6 +916,8 @@ fn a_protected_part_limits_the_edit_and_a_wider_ban_forbids_it() {
         "Fix it. Do not change the tests; nothing should be written.",
         "Fix the parser. Do not change the tests. The same goes for all files.",
         "Fix nothing. Do not change the tests.",
+        "Wait for my approval. Fix the parser. Do not change the tests.",
+        "Onay gerekiyor. Hatayı düzelt. Testleri değiştirme.",
         "Fix the parser. Do not save anything. Do not change the tests.",
         "Fix the parser. This is a dry run. Do not change the tests.",
         "Fix the parser, don't apply it, don't touch the tests",
@@ -949,6 +979,13 @@ fn statements_questions_and_quotes_do_not_request_an_edit() {
         "Your last answer has a wrong date. Please fix it.",
         "Find out who promised to review the report and fix it",
         "Hiçbir şey kaydetme. Ödeme bozuk. Bunu düzeltin.",
+        "Wait for my approval. The page crashes. Please fix it.",
+        "The page crashes, but hold off for now. Please fix it.",
+        "Avoid any writes until Monday. The page crashes. Fix it.",
+        "You need my approval before editing. The page crashes. Please fix it.",
+        "Refrain from editing. The page crashes. Fix it.",
+        "Onayımı bekle. Sayfa çöküyor. Bunu düzeltin.",
+        "Önce bana sor. Sayfa çöküyor. Bunu düzeltin.",
         "Ekranda bir uyarı var. Lütfen uygulamayı güncelleyin.",
         "Yanıta kaynak ekleyin",
         "Düğmenin adı Kaldır",
