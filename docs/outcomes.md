@@ -510,7 +510,7 @@ In both runs above, all thirty attempts began by asking for the file list. The f
 
 The [file-list comparison](#file-list-in-the-first-request-2026-12-26) used projects of three to five files. A longer list costs more, and a list of names may not be enough to find the right file. The three tasks in [`tests/live/v6`](../tests/live/v6/manifest.json) change one small thing in a project of 48 files, just below the limit of 50.
 
-**Status: tested with scripted replies, not run live.** Nothing here authorizes a run.
+**Status: tested with scripted replies and [run live once](#larger-project-run-2026-12-27) with two builds, 2026-12-27.** Nothing here authorizes another run.
 
 | Task | What says where to look | File to change |
 |---|---|---|
@@ -528,6 +528,25 @@ The tasks share one project, named by `project` in the manifest. Its own tests p
 cargo test --locked --bin onetool derived::live_v6
 python3 -B tests/live/test_benchmark.py
 ```
+
+### Larger-project run, 2026-12-27
+
+Eighteen attempts were authorized, with a stop at 200,000 tokens in total; they used 174,682. The two builds took turns on each task, and the one that went first alternated. These are the first live runs of the published v0.7.6 and v0.7.7 Windows x64 binaries.
+
+| Task | v0.7.6 requests | v0.7.6 tokens | v0.7.7 requests | v0.7.7 tokens | Change in tokens |
+|---|---|---:|---|---:|---:|
+| `named` | 5, 5, 5 | 22,843 | 4, 4, 4 | 17,761 | −22% |
+| `text` | 6, 6, 6 | 30,367 | 6, 6, 6 | 33,223 | **+9%** |
+| `trace` | 7, 7, 7 | 39,778 | 6, 6, 6 | 30,710 | −23% |
+| All | 54 | 92,988 | 48 | 81,694 | −12% |
+
+- **The list pays when names help.** In `named` and `trace` the model opened the right files at once. v0.7.6 searched first, and in `trace` also asked for the list.
+- **It costs tokens when only the text helps.** In `text` both builds searched for the error message and then asked for the file list. v0.7.7 had already sent it, but only with the first request, so it paid twice. That is not the whole difference: with the list the model also searched for the shorter `quantity`, whose 490 characters of results stayed in every later request, instead of 78. Whether the list caused the broader search is unknown.
+- **The results did not change.** All eighteen were verified and passed the held-out check, with no repairs or unrelated edits.
+
+**Limits:** one model, one project of 48 files, three attempts for each task and build, and prompts that name a symptom clearly. The attempts of one task were almost identical, so three rounds say little about variation. The total depends on the mix of tasks. This shows that the list can pay close to the limit of 50 files, not that 50 is the best limit.
+
+`gpt-6.3-astra`, effort `medium` as passed, SHA-256 `3fe3c81f63a7351d90673b892b5856bead9b9881937486a3877540d3e6e40c7d` (v0.7.6) and `acb6dfbbdf8c623ed6226b8f94f9dc04911c92c8bb23930fff29e5066f35d08d` (v0.7.7), fixtures from commit `950ac9f`, without `--agents-md`, Windows 11, Docker 29.10.1. One request in a v0.7.6 `trace` attempt was retried; the table counts answered requests. No cached tokens were reported. A local script started the attempts; `--collect`, `--report` and `--compare` read both runs without a flag: 9 of 9 expected and verified for each build. The raw run folders are kept locally.
 
 ## Context-retention evaluation (`retention/v1`)
 
