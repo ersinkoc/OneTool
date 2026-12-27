@@ -4,6 +4,12 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+### Fixed
+
+- Recognize [more ways to ask for a change](docs/cli.md#planning-and-verification) in English and Turkish. `The login page crashes. Please fix it.`, `Help me fix the parser`, `Hatayı düzeltin` and `Bu özelliği eklemeni istiyorum` ran as read-only tasks. Unknown forms and questions stay read-only.
+- Let a ban that names only tests, documentation, an API, behavior or files limit a change instead of forbidding it, as in `Fix the parser. Do not change the tests.` and `Hatayı düzelt, testleri değiştirme`. OneTool does not enforce the limit.
+- Treat a sentence that starts with `You must not edit files`, `Never modify anything` or `Fix nothing`, and `without touching the code`, as a ban on writes even when another sentence asks for a change.
+
 ## [0.7.7](https://github.com/ersinkoc/OneTool/releases/tag/v0.7.7) - 2026-12-26
 
 **One model request less in small projects.** A new session starts with the project's file list instead of asking for it.

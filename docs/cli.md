@@ -229,7 +229,17 @@ Only regular `state.json`, `history-N.json`, `before-N.json`, `prior-N.json`, `p
 
 Four-tool sessions choose a workflow from the prompt without a planning request. The `PLAN` line shows that choice. Older Bash-only sessions and `run` keep their original behavior.
 
-Put the request on the first line. Unrecognized requests and requests for a plan default to inspection. `Could you fix this bug?` and `Bu hatayı düzeltebilir misin?` request a repair, despite the question mark. `Run the tests` and `Testleri çalıştır` request verification, not edits. Recognition is heuristic: use `Read-only:` to block writes or `Edit:` to request a change explicitly. Read-only constraints anywhere in the prompt take precedence over `Edit:`. Resuming a saved plan keeps its original mode.
+Put the request on the first line, as its first words: `Fix the login page` or `Add CSV export`. In Turkish the command may stand last, as in `Giriş hatasını düzelt`. A few other complete forms also count:
+
+- a fix after its reason: `The login page crashes. Please fix it.`, `Giriş çöküyor. Bunu düzeltin.`
+- `Help me fix the parser`, `I want you to add CSV export`, `CSV desteği eklemeni istiyorum`
+- `Find the bug and fix it`, `Run the tests and fix the failures`, `Bunu düzelt ve testleri çalıştır`
+
+Everything else defaults to inspection: questions, reviews, plans, quoted text, intentions such as `We need to update the changelog`, and other changes after a reason, such as `The cache is unused. Delete it.` `Could you fix this bug?` and `Bu hatayı düzeltebilir misin?` request a repair, despite the question mark. `Run the tests` and `Testleri çalıştır` request verification, not edits.
+
+A ban such as `Do not change files` or `Hiçbir şeyi değiştirme` makes the whole task read-only, wherever it stands and also after `Edit:`. A ban that names only tests, documentation, an API, behavior, dependencies or files with an extension, such as `Do not change the tests` or `Testleri değiştirme`, limits the change instead. The model gets it as part of your request, but OneTool does not enforce it: review the changes before a sync. If the ban contains any other word, or a later sentence could widen it, it covers everything.
+
+Recognition is heuristic, in English and Turkish, and stays read-only when in doubt. Check the `PLAN` line, and use `Read-only:` to block writes or `Edit:` to request a change explicitly. Resuming a saved plan keeps its original mode.
 
 - **Inspection** (questions and reviews): the engine rejects Bash and patches. Search and file reads remain available. **Verification** (`Verify this project`) rejects patches and discards Bash writes.
 - **Edits** check changed projects before delivering an answer. **Bug fixes, features and refactors** also check the starting project and changed milestones. Ask for a regression test before the fix to capture a failing result. A matching baseline failure is reported separately; bug repair can target it.
