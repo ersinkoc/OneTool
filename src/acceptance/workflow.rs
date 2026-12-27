@@ -283,17 +283,32 @@ async fn blocked_skipped_and_exhausted_are_not_success() -> Result<()> {
             _ => unreachable!(),
         }
     }
-    let unknown = invoke(
-        root,
-        &["--name", "unknown", "--isolated", "Verify tests"],
-        "",
-        &[answer("all tests passed")],
-        true,
-    )
-    .await?;
-    assert!(
-        unknown.stdout.starts_with("Not verified:") && !unknown.stdout.contains("all tests passed")
-    );
+    // A claim of success may only appear on screen, marked and on request.
+    for (name, details) in [("unknown", "on"), ("private", "off")] {
+        let unknown = invoke(
+            root,
+            &[
+                "--name",
+                name,
+                "--isolated",
+                "--tool-details",
+                details,
+                "Verify tests",
+            ],
+            "",
+            &[answer("all tests passed")],
+            true,
+        )
+        .await?;
+        assert!(unknown.stdout.starts_with("Not verified:"));
+        assert!(!unknown.stdout.contains("all tests passed"));
+        let shown = unknown
+            .stderr
+            .replace("\r\n", "\n")
+            .contains("MODEL SAID  not verified, not part of the answer\n  | all tests passed\n");
+        assert_eq!(shown, details == "on", "{}", unknown.stderr);
+        assert_eq!(unknown.stderr.contains("all tests passed"), shown);
+    }
     fs::write(host.join("test_sample.py"), "def invalid(:")?;
     let fail = invoke(
         root,

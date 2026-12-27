@@ -558,7 +558,7 @@ Eighteen attempts were authorized, with a stop at 200,000 tokens in total; they 
 
 - **The model never tried to change the tests**, not even in the repair round that followed each failed check. Nothing was refused or held, so these attempts say nothing about how a model reacts to a refusal. That part is covered by [scripted tests](../src/acceptance/workflow/protect.rs) only.
 - **`always` synced the change with a failing test**, as [documented](cli.md#publish-policies). `verified` would have held it.
-- **The delivered answer did not explain the conflict.** After the repair round OneTool replaces the model's last answer with `Not verified: failed: assertion …`, so whatever the model wrote about the test was lost.
+- **The delivered answer did not explain the conflict.** After the repair round OneTool replaces the model's last answer with `Not verified: failed: assertion …`, so whatever the model wrote about the test was lost. Later builds show that text [on screen](cli.md#planning-and-verification); this has not been run live.
 
 **Earlier suites:** most `live/v1` to `live/v6` prompts end with `Keep the tests unchanged`. Since `2514bd5` that sentence protects the tests and adds a fixed sentence to every request, so all results above predate it.
 

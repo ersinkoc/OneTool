@@ -319,6 +319,8 @@ Automatic checks at changed milestones and before answering share evidence for t
 
 JSON, JSONL `task.result` and JSON result export share this optional v1 field. Absent or `null` means no recorded assessment, not success. The `checks` array and counts still describe current suites only. Markdown export includes a recorded assessment. Consumers validating against a closed schema should update to the [current result schema](schemas/result-v1.schema.json); it also accepts old records. No new approval prompt or exit code is introduced.
 
+When a check fails for good, the answer is only `Not verified: …`, because the model may claim success. Its own text appears on stderr after `MODEL SAID`, at most 16 lines, under the same [`--tool-details`](#following-a-task) rules as tool previews: by default in a terminal only. A task stopped by a repair limit has no such text.
+
 For repairable failures OneTool withholds the proposed answer and sends a bounded diagnostic, with the command of a failed required suite, back to the model. It reruns the selected suites after edits. The engine allows at most two rounds, one per distinct failing snapshot, with a shared budget of eight tool calls and ten minutes since the first repair request, checked between turns and preserved on resume. Missing tools or dependencies require local action; run `onetool doctor`. `TASK` reports verification, publication and delivery separately. **Even unverified edits can sync with `--publish always`.** Use `--isolated` to start empty or see [publish policies](#publish-policies) for a project copy.
 
 ## Manual compaction

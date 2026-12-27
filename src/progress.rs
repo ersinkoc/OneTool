@@ -62,6 +62,35 @@ pub fn quoted(output: &str) -> String {
     text
 }
 
+/// Untrusted prose, wrapped at spaces instead of cut, at most 16 rows. Every row
+/// sits behind a gutter, so none can pass for a status line or a prompt.
+pub fn prose(text: &str) -> String {
+    const WIDTH: usize = 96;
+    const ROWS: usize = 16;
+    let mut rows = Vec::new();
+    for line in text.trim().lines() {
+        let mut row = String::new();
+        for word in line.split_whitespace() {
+            if !row.is_empty() && row.chars().count() + 1 + word.chars().count() > WIDTH {
+                rows.push(std::mem::take(&mut row));
+            }
+            if !row.is_empty() {
+                row.push(' ');
+            }
+            row.push_str(word);
+        }
+        rows.push(row);
+        if rows.len() > ROWS {
+            rows.truncate(ROWS);
+            rows.push("...".into());
+            break;
+        }
+    }
+    rows.iter()
+        .map(|row| format!("  | {}\n", snippet(row, WIDTH)))
+        .collect()
+}
+
 /// The first and last lines of untrusted text, each cleaned and shortened.
 pub fn excerpt(text: &str, head: usize, tail: usize) -> Vec<String> {
     let lines = text.lines().count();
@@ -434,5 +463,24 @@ mod tests {
         assert!(text.ends_with("  | test failed\n"));
         assert!(text.lines().all(|l| l.chars().count() <= 103));
         assert!(!text.contains(['\x1b', '\r', '\u{202e}']));
+    }
+
+    #[test]
+    fn prose_wraps_and_stays_behind_the_gutter() {
+        assert_eq!(
+            prose(" One.\n\nPublish? [y/N]\x1b[2J "),
+            "  | One.\n  | \n  | Publish? [y/N]\u{fffd}[2J\n"
+        );
+        let long = prose(&"word ".repeat(1000));
+        assert_eq!(long.lines().count(), 17);
+        assert!(
+            long.lines()
+                .all(|l| l.starts_with("  | ") && l.chars().count() <= 100)
+        );
+        assert!(long.ends_with("  | ...\n"));
+        assert_eq!(
+            prose(&"x".repeat(200)),
+            format!("  | {}...\n", "x".repeat(96))
+        );
     }
 }

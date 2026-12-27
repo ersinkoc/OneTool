@@ -739,6 +739,7 @@ impl Session {
                 .is_some_and(|plan| plan.milestones_met(&hash))
             {
                 if verify_only {
+                    show_claim(&text, limits);
                     return Ok(Some(
                         "Not verified: no supported suite; use /verify COMMAND.".into(),
                     ));
@@ -784,6 +785,7 @@ impl Session {
             &plan.baseline,
             &hash,
         ) else {
+            show_claim(&text, limits);
             return Ok(Some(
                 "Not verified: preserved regression unavailable. Review /checks and /diff.".into(),
             ));
@@ -829,6 +831,7 @@ impl Session {
             self.save(dir)?;
             return Ok(None);
         }
+        show_claim(&text, limits);
         Ok(Some(not_verified(failed, source, prior, fresh)))
     }
 
@@ -923,6 +926,18 @@ fn select_failure<'a>(
                 existing(e),
             )
         })
+}
+
+/// What the model wrote, on stderr only and under the rules of tool previews. It
+/// may explain the failure, but it may also claim success, so it never becomes
+/// part of the delivered answer.
+fn show_claim(text: &str, limits: &Limits) {
+    if !progress::quiet() && limits.tool_details.enabled() && !text.trim().is_empty() {
+        eprint!(
+            "MODEL SAID  not verified, not part of the answer\n{}",
+            progress::prose(text)
+        );
+    }
 }
 
 /// The answer for a failed or blocked check that will not be repaired now:
