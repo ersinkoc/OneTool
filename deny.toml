@@ -1,6 +1,6 @@
 # cargo deny check: advisories, licences and sources for the release targets.
 [graph]
-# Resolve platform-specific dependencies (such as keyring's Linux D-Bus stack)
+# Resolve platform-specific dependencies (such as the Linux D-Bus stack)
 # for every published binary, not only for the machine running the check.
 targets = [
     "x86_64-unknown-linux-gnu",
@@ -14,13 +14,6 @@ all-features = true
 [advisories]
 unmaintained = "all"
 yanked = "deny"
-# keyring's Linux Secret Service backend still requires zbus 5. These crates
-# were merged into zbus 6; drop each entry when keyring moves to zbus 6.
-ignore = [
-    { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained; via keyring -> zbus 5 (Linux only)" },
-    { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained; via keyring -> zbus 5 (Linux only)" },
-    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; via keyring -> zbus 5 (Linux only)" },
-]
 
 [licenses]
 allow = [

@@ -28,8 +28,23 @@ struct Sealed {
 #[cfg(not(test))]
 mod vault {
     use super::*;
-    fn entry(id: &str) -> Result<keyring::Entry> {
-        keyring::Entry::new("com.ersinkoc.onetool.oauth", id)
+    use std::sync::LazyLock;
+
+    // Selected once per process; a store that failed to open is not retried.
+    static STORE: LazyLock<keyring_core::Result<()>> = LazyLock::new(|| {
+        #[cfg(target_os = "macos")]
+        let store = apple_native_keyring_store::keychain::Store::new()?;
+        #[cfg(windows)]
+        let store = windows_native_keyring_store::Store::new()?;
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let store = zbus_secret_service_keyring_store::Store::new()?;
+        keyring_core::set_default_store(store);
+        Ok(())
+    });
+
+    fn entry(id: &str) -> Result<keyring_core::Entry> {
+        ensure!(STORE.is_ok(), "OS keychain unavailable");
+        keyring_core::Entry::new("com.ersinkoc.onetool.oauth", id)
             .map_err(|_| anyhow::anyhow!("OS keychain unavailable"))
     }
     pub(super) fn put(id: &str, key: &[u8]) -> Result<()> {
