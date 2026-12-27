@@ -90,9 +90,9 @@ pub(crate) fn changed_tests<'a>(
     Ok(paths)
 }
 
-/// The first inline `#[cfg(test)]` module with its body, up to the brace that
+/// Every inline `#[cfg(test)]` module with its body, up to the brace that
 /// closes it. `mod tests;` only points to another file.
-fn test_module(text: &str) -> Option<Vec<&str>> {
+fn test_modules(text: &str) -> Vec<Vec<&str>> {
     let lines: Vec<_> = text.lines().collect();
     let opens = |line: &str| {
         let line = line
@@ -105,24 +105,34 @@ fn test_module(text: &str) -> Option<Vec<&str>> {
             .unwrap_or(line);
         item.starts_with("mod ") && item.contains('{')
     };
-    let start = (0..lines.len()).find(|&i| {
-        lines[i].trim_start().starts_with("#[cfg(test)]")
-            && (opens(lines[i])
+    let mut modules = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i].trim_start();
+        let starts = line.starts_with("#[cfg(test)]")
+            && (opens(line)
                 || lines[i + 1..]
                     .iter()
                     .find(|line| !line.trim_start().starts_with("#["))
-                    .is_some_and(|line| opens(line)))
-    })?;
-    let indent = lines[start].len() - lines[start].trim_start().len();
-    let end = (start + 1..lines.len())
-        .find(|&i| lines[i].len() == indent + 1 && lines[i].trim_start() == "}")
-        .unwrap_or(lines.len() - 1);
-    Some(lines[start..=end].to_vec())
+                    .is_some_and(|line| opens(line)));
+        if !starts {
+            i += 1;
+            continue;
+        }
+        let indent = lines[i].len() - line.len();
+        // Without a clear end the rest of the file counts as the module.
+        let end = (i + 1..lines.len())
+            .find(|&n| lines[n].len() == indent + 1 && lines[n].trim_start() == "}")
+            .unwrap_or(lines.len() - 1);
+        modules.push(lines[i..=end].to_vec());
+        i = end + 1;
+    }
+    modules
 }
 
-/// Whether an edit to a source file touched the tests inside it. An inline Rust
-/// test module must stay the same; elsewhere no test, skip or assertion may get
-/// lost. What cannot be read counts as touched.
+/// Whether an edit to a source file touched the tests inside it. Inline Rust
+/// test modules must stay the same, and nowhere may a test, skip or assertion
+/// get lost. What cannot be read counts as touched.
 pub(crate) fn test_edited(path: &str, old: &str, new: &str) -> bool {
     let rust = path.ends_with(".rs");
     if !(rust || path.ends_with(".py")) || old == new {
@@ -135,8 +145,12 @@ pub(crate) fn test_edited(path: &str, old: &str, new: &str) -> bool {
     let Some((old_text, new_text)) = decode(old).zip(decode(new)) else {
         return true;
     };
-    if rust && let Some(tests) = test_module(&old_text) {
-        return test_module(&new_text) != Some(tests);
+    if rust {
+        // A module that is only new takes nothing away.
+        let now = test_modules(&new_text);
+        if !test_modules(&old_text).iter().all(|m| now.contains(m)) {
+            return true;
+        }
     }
     let marks = if rust { "#[test]" } else { "def test" };
     if old.len().max(new.len()) > MAX_TEXT.div_ceil(3) * 4 {

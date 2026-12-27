@@ -39,8 +39,7 @@ impl Rules {
         for part in parts {
             let word = part.split('\'').next().unwrap_or_default();
             if word.contains('.') {
-                let name = word.replace('\\', "/");
-                rules.files.insert(name.trim_start_matches("./").into());
+                rules.files.insert(file_name(word));
             } else if word.starts_with("test") || word == "snapshots" {
                 rules.tests = true;
             } else if word.starts_with("doc") || word.starts_with("belge") {
@@ -183,9 +182,29 @@ impl Rules {
     }
 }
 
+/// The same folding as for the request, where a Turkish İ becomes a plain i.
+fn lowercase(text: &str) -> String {
+    text.to_lowercase().replace("i\u{307}", "i")
+}
+
+/// `@src/a.rs`, `(a.rs)`, `/work/a.rs` and `..\\a.rs` name project files.
+fn file_name(word: &str) -> String {
+    let name = lowercase(word).replace('\\', "/");
+    let mut name = name
+        .trim_start_matches(|c: char| !c.is_alphanumeric() && !"./_".contains(c))
+        .trim_end_matches(|c: char| !c.is_alphanumeric() && c != '_');
+    while let Some(rest) = ["./", "../", "/work/", "/"]
+        .iter()
+        .find_map(|start| name.strip_prefix(start))
+    {
+        name = rest;
+    }
+    name.into()
+}
+
 /// Whether a path is or ends with a lowercase name, at a directory boundary.
 fn ends_with(path: &str, name: &str) -> bool {
-    path.to_lowercase()
+    lowercase(path)
         .strip_suffix(name)
         .is_some_and(|dir| dir.is_empty() || dir.ends_with('/'))
 }
@@ -292,8 +311,22 @@ mod tests {
                 &["config.toml"],
             ),
             (
-                &["src/lexer.rs", ".\\a.py'yi"],
-                &["src/lexer.rs", "x/src/Lexer.rs", "a.py", "b/a.py"],
+                &[
+                    "src/lexer.rs",
+                    ".\\a.py'yi",
+                    "@web/b.ts",
+                    "/work/c.go",
+                    "(İ.txt)",
+                ],
+                &[
+                    "src/lexer.rs",
+                    "x/src/Lexer.rs",
+                    "a.py",
+                    "b/a.py",
+                    "web/b.ts",
+                    "c.go",
+                    "İ.txt",
+                ],
                 &["lexer.rs", "ba.py"],
             ),
             (&["api", "behavior"], &[], &["src/api.rs", "tests/a.rs"]),
@@ -391,6 +424,16 @@ mod tests {
                 true,
             ),
             ("#[cfg(test)]\nmod tests {\n}\n", "", true),
+            (
+                "#[cfg(test)]\nmod a {\n}\n#[cfg(test)]\nmod b {\n #[test]\n fn c() { d(); }\n}\n",
+                "#[cfg(test)]\nmod a {\n}\n#[cfg(test)]\nmod b {\n #[test]\n fn c() {}\n}\n",
+                true,
+            ),
+            (
+                "#[cfg(test)]\nmod a {\n}\n#[test]\nfn b() { assert!(c()); }\n",
+                "#[cfg(test)]\nmod a {\n}\n#[test]\nfn b() {}\n",
+                true,
+            ),
         ] {
             let changed = tests
                 .changed(

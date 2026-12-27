@@ -653,6 +653,22 @@ fn protects(sentence: &str) -> Vec<Vec<&str>> {
         "without modifying ",
         "no changes to ",
     ];
+    let sentence = sentence.trim_end_matches(['.', '!', ';', '?']);
+    let english = BANS
+        .iter()
+        .filter_map(|ban| {
+            sentence
+                .rsplit_once(ban)
+                .filter(|(before, _)| before.is_empty() || before.ends_with(' '))
+        })
+        .filter_map(|(_, object)| named_parts(object));
+    english
+        .chain(protected(sentence).map(|(_, parts)| parts))
+        .collect()
+}
+
+/// The parts in the object of a ban, if every word of it is known.
+fn named_parts(object: &str) -> Option<Vec<&str>> {
     const FILLERS: [&str; 14] = [
         "the", "any", "of", "or", "and", "existing", "current", "public", "our", "my", "its",
         "please", "file", "files",
@@ -676,32 +692,66 @@ fn protects(sentence: &str) -> Vec<Vec<&str>> {
         "formatting",
         "snapshots",
     ];
+    let words: Vec<_> = object
+        .split_whitespace()
+        .map(|w| w.trim_end_matches(','))
+        .collect();
+    let part = |w: &str| PARTS.contains(&w) || file(w);
+    let known = words.iter().enumerate().all(|(i, w)| match *w {
+        // "the test files", but not "the tests and the files".
+        "file" | "files" => i > 0 && matches!(words[i - 1], "test" | "tests"),
+        w => part(w) || FILLERS.contains(&w),
+    });
+    let open = words.last().is_some_and(|w| ["or", "and"].contains(w));
+    let parts: Vec<_> = words.into_iter().filter(|w| part(w)).collect();
+    (known && !open && !parts.is_empty()).then_some(parts)
+}
+
+/// Wording that never made a task read-only but still asks to leave something
+/// alone: "Never change the tests", "Keep the tests unchanged".
+fn spared(sentence: &str) -> Vec<Vec<&str>> {
     let sentence = sentence.trim_end_matches(['.', '!', ';', '?']);
-    let english = BANS
-        .iter()
-        .filter_map(|ban| {
-            sentence
-                .rsplit_once(ban)
-                .filter(|(before, _)| before.is_empty() || before.ends_with(' '))
-        })
-        .filter_map(|(_, object)| {
-            let words: Vec<_> = object
-                .split_whitespace()
-                .map(|w| w.trim_end_matches(','))
-                .collect();
-            let part = |w: &str| PARTS.contains(&w) || file(w);
-            let known = words.iter().enumerate().all(|(i, w)| match *w {
-                // "the test files", but not "the tests and the files".
-                "file" | "files" => i > 0 && matches!(words[i - 1], "test" | "tests"),
-                w => part(w) || FILLERS.contains(&w),
-            });
-            let open = words.last().is_some_and(|w| ["or", "and"].contains(w));
-            let parts: Vec<_> = words.into_iter().filter(|w| part(w)).collect();
-            (known && !open && !parts.is_empty()).then_some(parts)
+    let mut found = Vec::new();
+    for start in [
+        "without touching ",
+        "must not ",
+        "should not ",
+        "may not ",
+        "never ",
+        "not to ",
+    ] {
+        let Some((before, rest)) = sentence.rsplit_once(start) else {
+            continue;
+        };
+        let verb = ["change ", "edit ", "modify ", "touch "]
+            .iter()
+            .find_map(|verb| rest.strip_prefix(verb));
+        let object = if start == "without touching " {
+            Some(rest)
+        } else {
+            verb
+        };
+        if before.is_empty() || before.ends_with(' ') {
+            found.extend(object.and_then(named_parts));
+        }
+    }
+    for start in ["keep ", "leave "] {
+        let kept = sentence.rsplit_once(start).and_then(|(before, rest)| {
+            let object = [
+                "unchanged",
+                "untouched",
+                "alone",
+                "as is",
+                "as they are",
+                "as it is",
+            ]
+            .iter()
+            .find_map(|end| rest.strip_suffix(end))?;
+            (before.is_empty() || before.ends_with(' ')).then_some(object)
         });
-    english
-        .chain(protected(sentence).map(|(_, parts)| parts))
-        .collect()
+        found.extend(kept.and_then(named_parts));
+    }
+    found
 }
 
 /// The protected parts of a whole request, for the rules that hold a sync.
@@ -709,7 +759,7 @@ pub(super) fn protected_parts(goal: &str) -> Vec<String> {
     let text = normalized(goal);
     text.lines()
         .flat_map(sentences)
-        .flat_map(protects)
+        .flat_map(|sentence| [protects(sentence), spared(sentence)].concat())
         .flatten()
         .map(str::to_owned)
         .collect()
@@ -1137,6 +1187,16 @@ fn the_protected_parts_are_the_words_of_the_ban() {
         ("Hatayı düzelt ama test dosyalarını değiştirme", &["test"]),
         ("dosyalarını değiştirme", &[]),
         ("Fix the tests", &[]),
+        ("Fix it. Never change the tests.", &["tests"]),
+        (
+            "Fix it. You must not touch a.rs or the docs.",
+            &["a.rs", "docs"],
+        ),
+        ("Fix it without touching the tests", &["tests"]),
+        ("Fix it and keep the tests unchanged.", &["tests"]),
+        ("Fix it. Leave README.md as it is.", &["readme.md"]),
+        ("Fix the loop. Never change state during render.", &[]),
+        ("Fix the test that must not change the order", &[]),
     ] {
         assert_eq!(protected_parts(goal), parts, "{goal}");
     }

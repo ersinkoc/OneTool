@@ -129,9 +129,9 @@ A request such as `Fix the parser. Do not change the tests.` or `Hatayı düzelt
 | A file with an extension | Every file whose path ends with that name, new ones included. Case does not matter |
 | An API, behavior, interface, signature or formatting | Nothing. No file stands for these, so only the model sees the limit |
 
-A patch to a protected file is refused at once. If a command changes one, the model is told to restore it. If it still differs at the end, OneTool lists the files and syncs nothing, unless the policy is `ask` and you approve what it shows. To release a held change, run `onetool --resume NAME --publish ask`, or take a copy with `--export`. The protection lasts until the session syncs, so a later task cannot release an earlier change. Only a ban protects files: `Keep the tests unchanged` is a plain request to the model.
+A patch to a protected file is refused at once. If a command changes one, the model is told to restore it. If it still differs at the end, OneTool lists the files and syncs nothing, unless the policy is `ask` and you approve what it shows. To release a held change, run `onetool --resume NAME --publish ask`, or take a copy with `--export`. The protection lasts until the session syncs, so a later task cannot release an earlier change. `Keep the tests unchanged`, `Never change the tests` and `without touching the tests` protect in the same way. Other wording may not be recognized: check the `PROTECT` line, which also marks a named file that does not exist.
 
-File names decide what counts as a test. In a source file, the first inline Rust `#[cfg(test)]` module must stay the same; elsewhere OneTool compares test names, skips and assertions. An isolated session never syncs, so only patches are refused there. Disposable `run` has no such protection.
+File names decide what counts as a test. In a source file, inline Rust `#[cfg(test)]` modules must stay the same, and no test name or assertion may disappear and no skip may be added. An isolated session never syncs, so only patches are refused there. Disposable `run` has no such protection.
 
 ## Concurrent sessions
 
