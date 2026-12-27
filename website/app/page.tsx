@@ -98,6 +98,9 @@ export default function Home() {
           <Snippet text="onetool --publish verified"/>
           <p>Import the project but keep edits in the session. Use <code>/diff</code> to review them.</p>
           <Snippet text="onetool --publish never"/>
+          <p>Name what must stay the same in your request. If a protected test, document or file changes anyway, OneTool holds the whole sync until you approve it, even with automatic sync.</p>
+          <Snippet text="Fix the parser. Do not change the tests."/>
+          <a className="inline" href={sitePath('/docs/cli/#protected-files')}>See what a request can protect →</a>
         </div>
       </section>
       <section id="session" className="wrap block split" aria-labelledby="session-title">
@@ -142,16 +145,18 @@ export default function Home() {
         <div className="questions">
           <details><summary>Do I need an API key?</summary>
             <p>No. Run <code>onetool login</code> and <a href="#login">sign in with an eligible ChatGPT account</a> in your browser.</p></details>
-          <details><summary>What should I do before upgrading from v0.0.11?</summary>
-            <p>Finish pending syncs and restores, stop older clients and <a href={`${repo}/blob/main/docs/compatibility.md#before-opening-saved-work`}>back up your sessions</a>. Older clients can’t read encrypted logins or reliably resume sessions created with the new tool options.</p></details>
+          <details><summary>What should I do before upgrading?</summary>
+            <p>Finish pending syncs and restores, stop older clients and <a href={`${repo}/blob/main/docs/compatibility.md#before-opening-saved-work`}>back up your sessions</a>. Going back to an older version may not work: it can refuse sessions saved by a newer one. The <a href={sitePath('/changelog/')}>changelog</a> has the upgrade notes.</p></details>
           <details><summary>Can I use OneTool offline?</summary>
             <p>The tools run in Docker without network access. The CLI needs a connection to OpenAI for model responses and may need to download Docker images before a task.</p></details>
           <details><summary>What does OpenAI receive?</summary>
             <p>The CLI sends prompts, tool results and the file names of small projects. Tool results can include source code and test output. Even read-only reviews can share code. Use <code>--isolated</code> to start without importing project files.</p></details>
           <details><summary>Can OneTool change my files without asking?</summary>
             <p>New synced sessions ask by default. Automatic policies and some older saved sessions can write without a prompt. Use <code>--publish never</code> to keep edits in the session.</p></details>
+          <details><summary>Why did my request run read-only?</summary>
+            <p>OneTool edits only when it recognizes a request for a change, in English or Turkish. Questions and unclear requests stay read-only. Check the <code>PLAN</code> line, then start your request with <code>Edit:</code> to allow changes or <code>Read-only:</code> to <a href={sitePath('/docs/cli/#planning-and-verification')}>block them</a>.</p></details>
           <details><summary>What if tests fail?</summary>
-            <p>Check <code>/checks</code> for results. <code>--publish verified</code> holds changes if any required suite fails or results are missing. <code>--mode auto</code> alone can sync even after a failure.</p></details>
+            <p>Check <code>/checks</code> for results. <code>--publish verified</code> holds changes if any required suite fails or results are missing. <code>--mode auto</code> alone can sync even after a failure. In a terminal, you also see what the model wrote about the failure, marked as not verified.</p></details>
           <details><summary>Can I work on an existing project?</summary>
             <p>Yes. Open a trusted project in your terminal and run <code>onetool --mode review</code> for a read-only assessment. Start a new <a href="#publish">editing session</a> to apply fixes.</p></details>
           <details><summary>How do I return to a task?</summary>
@@ -162,7 +167,7 @@ export default function Home() {
         <div><div className="label">09 / Resources</div><h2>Find a guide.</h2>
           <p>Resume a session, inspect a change or learn exactly which files OneTool can see.</p>
           <a className="inline" href={sitePath(`/changelog/#v${version}`)}>What’s new in v{version} →</a>
-          <p>Since v0.2.0 you can also <a href={sitePath('/docs/cli/#project-guidance')}>share project guidance from AGENTS.md</a> or <a href={sitePath('/docs/cli/#dependent-milestones')}>split a task into milestones</a> that each need a passing check.</p>
+          <p>For larger work, <a href={sitePath('/docs/cli/#project-guidance')}>share project guidance from AGENTS.md</a> or <a href={sitePath('/docs/cli/#dependent-milestones')}>split a task into milestones</a> that each need a passing check.</p>
         </div>
         <div className="links">{guides.map(([title, detail, href]) => <a key={title} href={sitePath(`${href}/`)}><strong>{title}</strong><small>{detail}</small><span>↗</span></a>)}</div>
       </section>

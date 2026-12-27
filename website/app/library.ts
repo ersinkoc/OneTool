@@ -65,6 +65,7 @@ export function destinations(): Destination[] {
     { name: 'First task · Build a calculator', group: 'OneTool', href: sitePath('/#first-task') },
     { name: 'Working modes · --mode auto, ask, plan, review, edit', group: 'OneTool', href: sitePath('/#publish-title') },
     { name: 'Publish policies · --publish always, verified, ask, never', group: 'OneTool', href: sitePath('/#publish') },
+    { name: 'Protected files · Do not change the tests', group: 'OneTool', href: sitePath('/docs/cli/#protected-files') },
     { name: 'Saved sessions · /status /map /context /checks /compact /usage /budget /checkpoints', group: 'OneTool', href: sitePath('/#session') },
     { name: 'Automation · --non-interactive --json --jsonl --export-result', group: 'OneTool', href: sitePath('/#automation') },
     { name: 'FAQ · API keys, offline use, privacy and failed tests', group: 'OneTool', href: sitePath('/#faq') },

@@ -94,6 +94,7 @@ code { color: #d9e3d6; font-size: .92em }
 p a { color: var(--paper); text-decoration: underline; text-underline-offset: 4px; text-decoration-color: #646a63 }
 .inline { display: inline-block; font-size: 14px; color: var(--lime); margin-top: 24px }
 .inline:hover { text-decoration: underline }
+.inline + p { margin-top: 28px }
 .installer { min-width: 0 }
 .platforms { gap: 30px; border-bottom: 1px solid var(--line); margin-bottom: 24px }
 .platforms button { color: var(--sub); padding: 0 0 14px; margin-bottom: -1px; border-bottom: 1px solid transparent }

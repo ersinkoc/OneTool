@@ -63,7 +63,7 @@ export function Demo() {
         play(!playing);
       }}>{playing ? 'Ⅱ Pause' : step === steps.length - 1 ? '↻ Replay' : '▶ Play'}</button></div>
       <div className="screen mono">
-        <div><em>onetool &gt;</em> Fix the failing addition test.</div>
+        <div><em>onetool &gt;</em> Fix the failing addition test. Do not change the tests.</div>
         <div className="failure">test_add: expected 5, got −1 for add(2, 3)</div>
         <div aria-live="polite" aria-atomic="true">
           <div key={step} className="output">
