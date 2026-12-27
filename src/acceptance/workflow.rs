@@ -725,6 +725,7 @@ mod manual_compact;
 mod memory;
 mod milestones;
 mod modes;
+mod protect;
 mod publication;
 mod quality;
 mod reads;

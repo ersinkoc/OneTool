@@ -3,6 +3,7 @@
 mod test_changes;
 
 pub(crate) use test_changes::changed_tests;
+pub(super) use test_changes::test_edited;
 
 use super::{Project, STANDARD, SnapshotChanges};
 use anyhow::{Result, ensure};

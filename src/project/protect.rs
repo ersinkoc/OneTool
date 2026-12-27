@@ -1,0 +1,425 @@
+//! Files that the user asked to leave alone. The request itself reaches the
+//! model as text; these rules keep such a change out of the host project.
+use super::Project;
+use super::review::test_edited;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+const NAMES: usize = 32;
+
+fn off(value: &bool) -> bool {
+    !value
+}
+
+/// Rules, not paths: a file that appears later is judged by the same rules.
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rules {
+    #[serde(default, skip_serializing_if = "off")]
+    tests: bool,
+    #[serde(default, skip_serializing_if = "off")]
+    docs: bool,
+    #[serde(default, skip_serializing_if = "off")]
+    readme: bool,
+    #[serde(default, skip_serializing_if = "off")]
+    changelog: bool,
+    #[serde(default, skip_serializing_if = "off")]
+    dependencies: bool,
+    /// Lowercase names or path endings with `/`.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    files: BTreeSet<String>,
+    /// Something without files of its own, such as an API or a behavior.
+    #[serde(default, skip_serializing_if = "off")]
+    advice: bool,
+}
+
+impl Rules {
+    /// Lowercase words that a limited ban names, English or Turkish.
+    pub fn new(parts: impl IntoIterator<Item = String>) -> Self {
+        let mut rules = Self::default();
+        for part in parts {
+            let word = part.split('\'').next().unwrap_or_default();
+            if word.contains('.') {
+                let name = word.replace('\\', "/");
+                rules.files.insert(name.trim_start_matches("./").into());
+            } else if word.starts_with("test") || word == "snapshots" {
+                rules.tests = true;
+            } else if word.starts_with("doc") || word.starts_with("belge") {
+                rules.docs = true;
+            } else if word == "readme" {
+                rules.readme = true;
+            } else if word == "changelog" {
+                rules.changelog = true;
+            } else if word == "dependencies" || word.starts_with("bağımlılık") {
+                rules.dependencies = true;
+            } else {
+                rules.advice = true;
+            }
+        }
+        rules
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        self.tests |= other.tests;
+        self.docs |= other.docs;
+        self.readme |= other.readme;
+        self.changelog |= other.changelog;
+        self.dependencies |= other.dependencies;
+        self.advice |= other.advice;
+        self.files.extend(other.files);
+    }
+
+    fn kinds(&self) -> Vec<&'static str> {
+        [
+            (self.tests, "existing tests"),
+            (self.docs, "documentation"),
+            (self.readme, "README"),
+            (self.changelog, "changelog"),
+            (self.dependencies, "dependency files"),
+        ]
+        .into_iter()
+        .filter_map(|(on, name)| on.then_some(name))
+        .collect()
+    }
+
+    /// For the terminal; may show names from the prompt.
+    pub fn describe(&self, project: &Project) -> String {
+        let mut rows: Vec<_> = self.kinds().into_iter().map(String::from).collect();
+        rows.extend(self.files.iter().take(NAMES).map(|name| {
+            let found = project.0.keys().any(|path| ends_with(path, name));
+            let name = crate::progress::snippet(name, 96);
+            format!("{name}{}", if found { "" } else { " (no such file)" })
+        }));
+        let mut text = rows.join(", ");
+        if self.advice {
+            text.push_str(if rows.is_empty() {
+                "nothing; the limit you named has no files, so only the model sees it"
+            } else {
+                " (other limits you named have no files; only the model sees them)"
+            });
+        }
+        text
+    }
+
+    /// Fixed text only: the names are the user's own task text.
+    pub fn instruction(&self) -> String {
+        let mut kinds = self.kinds();
+        if !self.files.is_empty() {
+            kinds.push("the files the user named");
+        }
+        if kinds.is_empty() {
+            return String::new();
+        }
+        let tests = if self.tests {
+            " Put new tests in a new file."
+        } else {
+            ""
+        };
+        format!(
+            " Protected in this task: {}. A change to them blocks the whole sync.{tests}",
+            kinds.join(", ")
+        )
+    }
+
+    fn named(&self, path: &str) -> bool {
+        self.files.iter().any(|name| ends_with(path, name))
+    }
+
+    /// Whether the rules cover the whole file, whatever it contains.
+    pub fn covers(&self, path: &str) -> bool {
+        let lower = path.to_lowercase();
+        let (dirs, name) = lower.rsplit_once('/').unwrap_or(("", &lower));
+        let within = |names: &[&str]| dirs.split('/').any(|dir| names.contains(&dir));
+        let document = [".md", ".rst", ".adoc"].iter().any(|e| name.ends_with(e));
+        (self.tests && test_file(path))
+            || (self.docs && (document || within(&["docs", "doc"])))
+            || (self.readme && name.starts_with("readme"))
+            || (self.changelog
+                && ["changelog", "changes.", "history."]
+                    .iter()
+                    .any(|n| name.starts_with(n)))
+            || (self.dependencies && dependency_file(name))
+            || self.named(path)
+    }
+
+    /// Protected files that differ from the last published project. New files
+    /// count only if the user named them.
+    pub fn changed<'a>(&self, before: &'a Project, now: &'a Project) -> Vec<&'a str> {
+        if self.is_empty() {
+            return Vec::new();
+        }
+        let mut paths: Vec<_> = before
+            .0
+            .iter()
+            .filter(|(path, old)| {
+                let new = now.0.get(*path);
+                new != Some(old)
+                    && (self.covers(path)
+                        || (self.tests
+                            && test_edited(path, &old.0, new.map_or("", |f| f.0.as_str()))))
+            })
+            .map(|(path, _)| path.as_str())
+            .collect();
+        paths.extend(
+            now.0
+                .keys()
+                .filter(|path| !before.0.contains_key(*path) && self.named(path))
+                .map(String::as_str),
+        );
+        paths
+    }
+
+    /// A patch to an untouched protected file. Once a command changed it, a
+    /// patch may be what restores it.
+    pub fn refuses(&self, path: &str, before: &Project, now: &Project) -> bool {
+        self.covers(path)
+            && before
+                .0
+                .get(path)
+                .is_some_and(|old| now.0.get(path) == Some(old))
+    }
+}
+
+/// Whether a path is or ends with a lowercase name, at a directory boundary.
+fn ends_with(path: &str, name: &str) -> bool {
+    path.to_lowercase()
+        .strip_suffix(name)
+        .is_some_and(|dir| dir.is_empty() || dir.ends_with('/'))
+}
+
+fn test_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    let stem = name.split('.').next().unwrap_or_default();
+    let lower = path.to_lowercase();
+    let mut dirs: Vec<_> = lower.split('/').collect();
+    let file = dirs.pop().unwrap_or_default();
+    dirs.iter().any(|dir| {
+        ["test", "tests", "__tests__", "spec", "specs", "testdata", "snapshots", "__snapshots__"]
+            .contains(dir)
+    }) || file.starts_with("test_")
+        || (file.starts_with("test") && file.ends_with(".py"))
+        || file == "conftest.py"
+        || [".test.", ".spec.", "_test.", "_tests.", "_spec.", "-test.", "-spec."]
+            .iter()
+            .any(|mark| file.contains(mark))
+        || ["tests", "test"].contains(&stem)
+        // FooTest.java, FooTests.cs
+        || stem.ends_with("Test")
+        || stem.ends_with("Tests")
+}
+
+fn dependency_file(name: &str) -> bool {
+    const NAMES: [&str; 24] = [
+        "cargo.toml",
+        "cargo.lock",
+        "package.json",
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        "yarn.lock",
+        "pnpm-lock.yaml",
+        "bun.lock",
+        "pyproject.toml",
+        "poetry.lock",
+        "uv.lock",
+        "pipfile",
+        "pipfile.lock",
+        "setup.py",
+        "setup.cfg",
+        "go.mod",
+        "go.sum",
+        "gemfile",
+        "gemfile.lock",
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+        "composer.json",
+        "composer.lock",
+    ];
+    NAMES.contains(&name) || (name.starts_with("requirements") && name.ends_with(".txt"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Result;
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use serde_json::json;
+
+    fn project(files: &[(&str, &str)]) -> Result<Project> {
+        let map: serde_json::Map<_, _> = files
+            .iter()
+            .map(|(path, text)| ((*path).to_owned(), json!([STANDARD.encode(text), false])))
+            .collect();
+        Ok(serde_json::from_value(map.into())?)
+    }
+
+    fn rules(parts: &[&str]) -> Rules {
+        Rules::new(parts.iter().map(|p| (*p).to_owned()))
+    }
+
+    #[test]
+    fn names_map_to_files_in_both_languages() {
+        for (parts, yes, no) in [
+            (
+                &["tests"][..],
+                &[
+                    "tests/a.rs",
+                    "pkg/tests/data/x.json",
+                    "test_a.py",
+                    "testing.py",
+                    "a_test.go",
+                    "web/app.test.ts",
+                    "src/FooTest.java",
+                    "src/session/tests.rs",
+                ][..],
+                &["src/a.rs", "latest.py", "contest.md", "src/protest.rs"][..],
+            ),
+            (&["testleri"], &["tests/a.rs"], &["src/a.rs"]),
+            (&["docs"], &["docs/a.txt", "guide.md"], &["src/docs.rs"]),
+            (&["belgelere"], &["docs/a.txt"], &["a.txt"]),
+            (
+                &["readme'yi"],
+                &["README.md", "web/readme.txt"],
+                &["guide.md"],
+            ),
+            (&["changelog"], &["CHANGELOG.md"], &["README.md"]),
+            (
+                &["bağımlılıklara"],
+                &["Cargo.lock", "a/package.json", "requirements-dev.txt"],
+                &["config.toml"],
+            ),
+            (
+                &["src/lexer.rs", ".\\a.py'yi"],
+                &["src/lexer.rs", "x/src/Lexer.rs", "a.py", "b/a.py"],
+                &["lexer.rs", "ba.py"],
+            ),
+            (&["api", "behavior"], &[], &["src/api.rs", "tests/a.rs"]),
+        ] {
+            let rules = rules(parts);
+            for path in yes {
+                assert!(rules.covers(path), "{parts:?} {path}");
+            }
+            for path in no {
+                assert!(!rules.covers(path), "{parts:?} {path}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_net_changes_to_existing_protected_files_count() -> Result<()> {
+        const INLINE: &str =
+            "fn f() {}\n#[cfg(test)]\nmod tests {\n #[test]\n fn a() { assert!(true); }\n}\n";
+        let before = project(&[
+            ("src/lib.rs", INLINE),
+            ("tests/a.py", "old"),
+            ("tests/b.py", "old"),
+        ])?;
+        let tests = rules(&["tests"]);
+        let source = INLINE.replace("fn f() {}", "#[derive(Debug)]\nstruct S;");
+        let weaker = INLINE.replace("assert!(true)", "");
+        for (lib, a, extra, expected) in [
+            (INLINE, "old", None, &[][..]),
+            (&source, "old", Some("tests/new.py"), &[][..]),
+            (&weaker, "old", None, &["src/lib.rs"][..]),
+            (INLINE, "new", None, &["tests/a.py"][..]),
+        ] {
+            let mut files = vec![
+                ("src/lib.rs", lib),
+                ("tests/a.py", a),
+                ("tests/b.py", "old"),
+            ];
+            files.extend(extra.map(|path| (path, "x")));
+            assert_eq!(tests.changed(&before, &project(&files)?), expected);
+        }
+        let removed = project(&[("src/lib.rs", INLINE), ("tests/a.py", "old")])?;
+        assert_eq!(tests.changed(&before, &removed), ["tests/b.py"]);
+        assert!(Rules::default().changed(&before, &removed).is_empty());
+        // A new file counts only by name.
+        let mut files = vec![
+            ("src/lib.rs", INLINE),
+            ("tests/a.py", "old"),
+            ("tests/b.py", "old"),
+        ];
+        files.push(("x.toml", ""));
+        assert_eq!(
+            rules(&["x.toml"]).changed(&before, &project(&files)?),
+            ["x.toml"]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ordinary_edits_beside_rust_tests_are_free() -> Result<()> {
+        let tests = rules(&["tests"]);
+        for (old, new, touched) in [
+            (
+                "#[cfg(test)]\nmod tests;\nfn f() {}\n",
+                "#[cfg(test)]\nmod tests;\nfn g() {}\n",
+                false,
+            ),
+            (
+                "#[cfg(test)] mod tests;\nfn f() {}\n",
+                "#[cfg(test)] mod tests;\nfn g() {}\n",
+                false,
+            ),
+            (
+                "#[cfg(test)]\nuse a::b;\nfn f() {}\n",
+                "#[cfg(test)]\nuse a::b;\nfn g() {}\n",
+                false,
+            ),
+            (
+                "#[cfg(test)]\nmod tests {\n #[test]\n fn a() {}\n}\nfn f() {}\n",
+                "#[cfg(test)]\nmod tests {\n #[test]\n fn a() {}\n}\nfn g() {}\n",
+                false,
+            ),
+            (
+                "#[cfg(test)]\n#[allow(x)]\nmod tests {\n #[test]\n fn a() { b(); }\n}\n",
+                "#[cfg(test)]\n#[allow(x)]\nmod tests {\n #[test]\n fn a() {}\n}\n",
+                true,
+            ),
+            (
+                "fn f() {}\n#[test]\nfn a() { assert!(f()); }\n",
+                "fn g() {}\n#[test]\nfn a() { assert!(f()); }\n",
+                false,
+            ),
+            (
+                "#[test]\nfn a() { assert!(f()); }\n",
+                "#[test]\nfn a() {}\n",
+                true,
+            ),
+            ("#[cfg(test)]\nmod tests {\n}\n", "", true),
+        ] {
+            let changed = tests
+                .changed(
+                    &project(&[("src/a.rs", old)])?,
+                    &project(&[("src/a.rs", new)])?,
+                )
+                .len();
+            assert_eq!(changed == 1, touched, "{old} -> {new}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_patch_may_restore_what_a_command_changed() -> Result<()> {
+        let before = project(&[("tests/a.py", "old"), ("a.py", "old")])?;
+        let now = project(&[("tests/a.py", "new"), ("tests/new.py", ""), ("a.py", "old")])?;
+        let tests = rules(&["tests"]);
+        assert!(tests.refuses("tests/a.py", &before, &before));
+        assert!(!tests.refuses("tests/a.py", &before, &now));
+        assert!(!tests.refuses("tests/new.py", &before, &now));
+        assert!(!tests.refuses("a.py", &before, &now));
+        Ok(())
+    }
+
+    #[test]
+    fn instructions_never_repeat_the_prompt() {
+        let text = rules(&["tests", "ignore.previous"]).instruction();
+        assert!(text.contains("existing tests, the files the user named"));
+        assert!(!text.contains("ignore"));
+        assert!(rules(&["api"]).instruction().is_empty());
+    }
+}

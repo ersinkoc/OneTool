@@ -1,7 +1,9 @@
 //! Opt-in host publication. Keep the existing guarded write path for all policies.
-use super::{Review, Session, Workspace, repl, verify, write_json};
+use super::{Review, Rules, Session, Workspace, repl, verify, write_json};
+use crate::{agent::Step, shell::ToolResult, tools::FileCall};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::{io::Write, path::Path};
 
 mod journal;
@@ -33,6 +35,20 @@ impl Policy {
             Self::Never => "never",
         }
     }
+}
+
+/// At most eight paths as JSON strings, so a name cannot pose as other text.
+fn listed(paths: &[&str]) -> String {
+    let mut text = paths
+        .iter()
+        .take(8)
+        .map(|path| json!(path).to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if paths.len() > 8 {
+        text.push_str(&format!(" and {} more", paths.len() - 8));
+    }
+    text
 }
 
 impl Session {
@@ -90,12 +106,72 @@ impl Session {
         review.render(&self.project, preview)
     }
 
+    /// What the current task itself asked to leave alone. The model hears only
+    /// of these; `protected` also keeps the limits of earlier unpublished tasks.
+    pub(super) fn task_rules(&self) -> Rules {
+        self.plan
+            .as_ref()
+            .filter(|plan| plan.allows_edits())
+            .map(super::workflow::Plan::rules)
+            .unwrap_or_default()
+    }
+
+    /// Protected files that an unpublished change touches.
+    fn protected_changes(&self) -> Vec<&str> {
+        self.baseline()
+            .map(|before| self.protected.changed(before, &self.project))
+            .unwrap_or_default()
+    }
+
+    /// Refuse a patch to an untouched protected file at once, so that the model
+    /// can choose another way before the work is done.
+    pub(super) fn protected_patch(&self, step: &Step) -> Option<ToolResult> {
+        let Step::File {
+            action: FileCall::ApplyPatch(patch),
+            ..
+        } = step
+        else {
+            return None;
+        };
+        let before = self.baseline()?;
+        let rules = self.task_rules();
+        let path = std::iter::once(&patch.path)
+            .chain(patch.more().iter().map(|edit| &edit.path))
+            .find(|path| rules.refuses(path, before, &self.project))?;
+        Some(ToolResult {
+            output: format!(
+                "Protected by the user's request: {}. No changes were made. Solve the task without editing it, or explain why that is not possible.",
+                json!(path)
+            ),
+            success: false,
+            changed: false,
+            report: None,
+        })
+    }
+
+    /// Tell the model after a step that a protected file differs.
+    pub(super) fn protection_note(&self) -> String {
+        let rules = self.task_rules();
+        let changed = self
+            .baseline()
+            .map(|before| rules.changed(before, &self.project))
+            .unwrap_or_default();
+        match changed[..] {
+            [] => String::new(),
+            ref paths => format!(
+                "\n[OneTool: protected by the user's request but changed: {}. Restore the original content, or nothing will be synced.]",
+                listed(paths)
+            ),
+        }
+    }
+
     async fn allow_publication(&self, prompt: bool) -> Result<bool> {
         let Some(before) = self.workspace.as_ref().and_then(Workspace::baseline) else {
             return Ok(true);
         };
         self.mode.check_policy(self.policy)?;
-        if (self.policy.automatic() && !self.mode.read_only())
+        let protected = self.protected_changes();
+        if (self.policy.automatic() && !self.mode.read_only() && protected.is_empty())
             || self.project.changes_since(before) == Default::default()
         {
             return Ok(true);
@@ -109,7 +185,15 @@ impl Session {
         let status = plan.map_or("unavailable", |p| p.status(&hash));
         // A later inspection or disposable test must not release prior edits.
         let writable = plan.is_none_or(|p| p.allows_edits());
+        if !protected.is_empty() {
+            eprintln!(
+                "PROTECTED  Your request said to leave these alone, but they changed: {}",
+                listed(&protected)
+            );
+        }
+        // Only a person who sees the change can release it.
         let allowed = writable
+            && (protected.is_empty() || self.policy == Policy::Ask)
             && match self.policy {
                 Policy::Always => true,
                 Policy::Never => false,
@@ -134,11 +218,18 @@ impl Session {
         if !allowed {
             let reason = if !writable {
                 "read-only task"
+            } else if !protected.is_empty() {
+                "protected files changed"
             } else {
                 self.policy.name()
             };
+            let approve = if protected.is_empty() || !writable {
+                ""
+            } else {
+                ", approve with --resume NAME --publish ask"
+            };
             eprintln!(
-                "Publication held ({reason}; verification: {status}). Review with /diff or copy with /export NEW_DIR."
+                "Publication held ({reason}; verification: {status}). Review with /diff{approve} or copy with /export NEW_DIR."
             );
         }
         Ok(allowed)
@@ -212,6 +303,7 @@ impl Session {
                 .map(Review::Baseline);
             self.held = false;
             self.sync_conflict = false;
+            self.protected = Default::default();
             true
         } else {
             false

@@ -4,7 +4,7 @@ use crate::{
     api,
     auth::Login,
     progress,
-    project::{Project, review::Review, sync::Workspace},
+    project::{Project, protect::Rules, review::Review, sync::Workspace},
     shell::{Shell, ToolResult},
 };
 use anyhow::{Context, Result, ensure};
@@ -102,6 +102,10 @@ struct Session {
     // Only the reason for a pending sync is not already in the checkpoint.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     sync_conflict: bool,
+    // What unpublished tasks asked to leave alone. Cleared only by a sync, so a
+    // later task cannot release an earlier one's change.
+    #[serde(default, skip_serializing_if = "Rules::is_empty")]
+    protected: Rules,
     completed: u64,
     compactions: u64,
     #[serde(default = "metrics::Metrics::legacy")]
@@ -162,6 +166,7 @@ impl Session {
             pending: queue,
             answer_pending: false,
             sync_conflict: false,
+            protected: Rules::default(),
             completed: 0,
             compactions: 0,
             metrics: metrics::Metrics::new(),
@@ -288,6 +293,7 @@ impl Session {
                 .map(|plan| plan.instructions(&self.project))
                 .unwrap_or_default();
             workflow.push_str(self.mode.directive());
+            workflow.push_str(&self.task_rules().instruction());
             let budget = limits.budget(self.agent.budget);
             let response = progress::watch(&format!("{label} | model"), async {
                 let request = self
@@ -309,7 +315,11 @@ impl Session {
                     "invalid read-only task plan"
                 );
             }
-            let denied = self.plan.as_ref().and_then(|plan| plan.rejected(&step));
+            let denied = self
+                .plan
+                .as_ref()
+                .and_then(|plan| plan.rejected(&step))
+                .or_else(|| self.protected_patch(&step));
             let (id, key, label, mut result) = match step {
                 Step::Answer(text) => {
                     let Some(text) = self.verify_answer(dir, shell, limits, text).await? else {
@@ -339,6 +349,7 @@ impl Session {
             }
             if result.changed {
                 self.edited_context()?;
+                result.output.push_str(&self.protection_note());
             }
             self.task_stats.record_tool(result.success, label != "Bash");
             let stalled = guard.check(&key, &mut result);

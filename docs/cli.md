@@ -45,7 +45,7 @@ Use `--non-interactive` for coding sessions, including `--resume`, with text, `-
 
 | Code | Meaning |
 | --- | --- |
-| `0` | The command completed. A delivered answer can still have failed checks or edits held by `verified` or `never`. Check `verification` and `publication` separately. |
+| `0` | The command completed. A delivered answer can still have failed checks or edits held by `verified`, `never` or [protected files](#protected-files). Check `verification` and `publication` separately. |
 | `1` | Execution or session validation failed, e.g. no pending task, Docker unavailable, conflicting local edits, interrupted transport, turn limit or a handled Ctrl+C. A checkpoint may be resumable. |
 | `2` | Command-line parsing failed, e.g. incompatible flags or an invalid option value. |
 | `3` | `user-action-required` on stderr: `--non-interactive` stopped for an `ask` publication hold, including the default in synchronized `edit` mode. |
@@ -113,7 +113,25 @@ Use `onetool --publish verified 'Fix the failing tests'` or `onetool session dem
 - **Confirm** shows a bounded diff on stderr, which may contain private text. Only `y` or `yes` on stdin approves this snapshot. Blank input, EOF or any other reply holds it. Another edit or retry needs fresh approval.
 - **Hold** delivers the answer but keeps edits in the session. `never` still imports the project. Follow-up prompts and queued tasks continue on the saved copy until sync; `/diff` and `/changes` show the cumulative pending edits. Inspect `/status` or use `/export NEW_DIR` for a separate copy.
 - Plain resume preserves a hold. To reconsider it, run `onetool --resume demo --publish ask` without another task. An explicit `always` retries guarded sync immediately, even for unverified changes. The selected policy applies to subsequent tasks. Restricted checkpoints require a policy-aware build; older binaries reject them rather than auto-syncing.
+- [Protected files](#protected-files) that changed turn **Sync** into **Hold** under `always` and `verified`. An explicit retry with `always` holds them again.
 - `--publish` is for synchronized sessions only. It cannot grant tool permissions, attach an isolated project, or be combined with `--isolated` or disposable `run`.
+
+### Protected files
+
+A request such as `Fix the parser. Do not change the tests.` or `Hatayı düzelt, testleri değiştirme` lets the task edit, but protects what it names. The `PROTECT` line shows what OneTool enforces:
+
+| Named in the request | Protected |
+| --- | --- |
+| Tests | Existing files in directories such as `tests/`, files such as `test_a.py`, `a_test.go` or `a.test.ts`, and tests inside Rust and Python source files. New test files are allowed |
+| Documentation | Existing files in `docs/` and `.md`, `.rst` and `.adoc` files |
+| README, changelog | Existing files with these names |
+| Dependencies | Existing manifests and lockfiles, such as `Cargo.toml`, `package.json` or `requirements.txt` |
+| A file with an extension | Every file whose path ends with that name, new ones included. Case does not matter |
+| An API, behavior, interface, signature or formatting | Nothing. No file stands for these, so only the model sees the limit |
+
+A patch to a protected file is refused at once. If a command changes one, the model is told to restore it. If it still differs at the end, OneTool lists the files and syncs nothing, unless the policy is `ask` and you approve what it shows. To release a held change, run `onetool --resume NAME --publish ask`, or take a copy with `--export`. The protection lasts until the session syncs, so a later task cannot release an earlier change. Only a ban protects files: `Keep the tests unchanged` is a plain request to the model.
+
+File names decide what counts as a test. In a source file, the first inline Rust `#[cfg(test)]` module must stay the same; elsewhere OneTool compares test names, skips and assertions. An isolated session never syncs, so only patches are refused there. Disposable `run` has no such protection.
 
 ## Concurrent sessions
 
@@ -237,7 +255,7 @@ Put the request on the first line, as its first words: `Fix the login page` or `
 
 Everything else defaults to inspection: questions, reviews, plans, quoted text, intentions such as `We need to update the changelog`, and other changes after a reason, such as `The cache is unused. Delete it.` `Could you fix this bug?` and `Bu hatayı düzeltebilir misin?` request a repair, despite the question mark. `Run the tests` and `Testleri çalıştır` request verification, not edits.
 
-A ban such as `Do not change files` or `Hiçbir şeyi değiştirme` makes the whole task read-only, wherever it stands and also after `Edit:`. A ban that names only tests, documentation, an API, behavior, dependencies or files with an extension, such as `Do not change the tests` or `Testleri değiştirme`, limits the change instead. The model gets it as part of your request, but OneTool does not enforce it: review the changes before a sync. If the ban contains any other word, or a later sentence could widen it, it covers everything.
+A ban such as `Do not change files` or `Hiçbir şeyi değiştirme` makes the whole task read-only, wherever it stands and also after `Edit:`. A ban that names only tests, documentation, an API, behavior, dependencies or files with an extension, such as `Do not change the tests` or `Testleri değiştirme`, limits the change instead, and OneTool [keeps those files out of the sync](#protected-files). If the ban contains any other word, or a later sentence could widen it, it covers everything.
 
 Recognition is heuristic, in English and Turkish, and stays read-only when in doubt. Check the `PLAN` line, and use `Read-only:` to block writes or `Edit:` to request a change explicitly. Resuming a saved plan keeps its original mode.
 

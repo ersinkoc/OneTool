@@ -11,10 +11,7 @@ pub(super) enum Access {
 
 impl Mode {
     pub(super) fn select(goal: &str) -> Self {
-        let text = goal
-            .to_lowercase()
-            .replace("i\u{307}", "i")
-            .replace('’', "'");
+        let text = normalized(goal);
         if Self::constrained(&text) {
             return Self::Inspect;
         }
@@ -505,7 +502,7 @@ fn turkish(sentence: &str, opens: bool) -> Option<Mode> {
             request.to_owned(),
             &["", "in", "yin", "ın", "iniz", "yiniz"][..],
         )
-    } else if let Some(at) = protected(sentence) {
+    } else if let Some((at, _)) = protected(sentence) {
         (
             Mode::words(&sentence[..at]),
             &["", "in", "yin", "ın", "iniz", "yiniz"][..],
@@ -637,6 +634,12 @@ fn forbids(sentence: &str) -> bool {
 /// "the tests before I approve" and a list that goes on in the next line do not
 /// count, so they forbid every edit.
 fn limits(sentence: &str) -> usize {
+    protects(sentence).len()
+}
+
+/// What each limited ban of a sentence names. `limits` counts these, so the
+/// request and the protection can never disagree.
+fn protects(sentence: &str) -> Vec<Vec<&str>> {
     const BANS: [&str; 11] = [
         "do not edit ",
         "don't edit ",
@@ -681,28 +684,47 @@ fn limits(sentence: &str) -> usize {
                 .rsplit_once(ban)
                 .filter(|(before, _)| before.is_empty() || before.ends_with(' '))
         })
-        .filter(|(_, object)| {
+        .filter_map(|(_, object)| {
             let words: Vec<_> = object
                 .split_whitespace()
                 .map(|w| w.trim_end_matches(','))
                 .collect();
             let part = |w: &str| PARTS.contains(&w) || file(w);
-            words.iter().any(|w| part(w))
-                && words.iter().enumerate().all(|(i, w)| match *w {
-                    // "the test files", but not "the tests and the files".
-                    "file" | "files" => i > 0 && matches!(words[i - 1], "test" | "tests"),
-                    w => part(w) || FILLERS.contains(&w),
-                })
-                && !words.last().is_some_and(|w| ["or", "and"].contains(w))
-        })
-        .count();
-    english + usize::from(protected(sentence).is_some())
+            let known = words.iter().enumerate().all(|(i, w)| match *w {
+                // "the test files", but not "the tests and the files".
+                "file" | "files" => i > 0 && matches!(words[i - 1], "test" | "tests"),
+                w => part(w) || FILLERS.contains(&w),
+            });
+            let open = words.last().is_some_and(|w| ["or", "and"].contains(w));
+            let parts: Vec<_> = words.into_iter().filter(|w| part(w)).collect();
+            (known && !open && !parts.is_empty()).then_some(parts)
+        });
+    english
+        .chain(protected(sentence).map(|(_, parts)| parts))
+        .collect()
+}
+
+/// The protected parts of a whole request, for the rules that hold a sync.
+pub(super) fn protected_parts(goal: &str) -> Vec<String> {
+    let text = normalized(goal);
+    text.lines()
+        .flat_map(sentences)
+        .flat_map(protects)
+        .flatten()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn normalized(goal: &str) -> String {
+    goal.to_lowercase()
+        .replace("i\u{307}", "i")
+        .replace('’', "'")
 }
 
 /// The Turkish form of `limits`, where the object comes first: "testleri
 /// değiştirme", "testlere dokunmadan hatayı düzelt". Returns the end of a
-/// request before the object, or 0 without one.
-fn protected(sentence: &str) -> Option<usize> {
+/// request before the object, or 0 without one, and what is protected.
+fn protected(sentence: &str) -> Option<(usize, Vec<&str>)> {
     const PARTS: [&str; 20] = [
         "testleri",
         "testlere",
@@ -777,7 +799,13 @@ fn protected(sentence: &str) -> Option<usize> {
     let known = |i: usize| {
         part(i) || (i > 0 && words[i] == "ve") || ["mevcut", "test", "lütfen"].contains(&words[i])
     };
-    ((0..words.len()).any(part) && (0..words.len()).all(known)).then_some(end)
+    let clear = (0..words.len()).any(part) && (0..words.len()).all(known);
+    // "Test dosyalarını" protects tests, "a.py dosyasını" the file before it.
+    let parts = (0..words.len()).filter(|i| part(*i)).map(|i| {
+        let named = PARTS.contains(&words[i]) || file(words[i]);
+        words[if named { i } else { i - 1 }]
+    });
+    clear.then(|| (end, parts.collect()))
 }
 
 #[test]
@@ -1086,5 +1114,30 @@ fn long_prompts_are_read_in_linear_time() {
         let start = std::time::Instant::now();
         Mode::select(&part.repeat(200_000 / part.len()));
         assert!(start.elapsed().as_secs() < 5, "{part}");
+    }
+}
+
+#[test]
+fn the_protected_parts_are_the_words_of_the_ban() {
+    for (goal, parts) in [
+        (
+            "Fix a.rs. Do not change the tests or src/B.rs.",
+            &["tests", "src/b.rs"][..],
+        ),
+        ("Fix it without changing the test files", &["test"]),
+        (
+            "Hatayı düzelt, testleri ve a.py'yi değiştirme",
+            &["testleri", "a.py'yi"],
+        ),
+        ("Hatayı düzelt, dosya.txt'yi değiştirme", &["dosya.txt'yi"]),
+        (
+            "Hatayı düzelt. config.toml dosyasına dokunma.",
+            &["config.toml", "config.toml"],
+        ),
+        ("Hatayı düzelt ama test dosyalarını değiştirme", &["test"]),
+        ("dosyalarını değiştirme", &[]),
+        ("Fix the tests", &[]),
+    ] {
+        assert_eq!(protected_parts(goal), parts, "{goal}");
     }
 }

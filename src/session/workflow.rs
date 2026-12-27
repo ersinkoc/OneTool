@@ -1,7 +1,7 @@
 //! Task state is separate from the model transcript. Only fixed workflow rules
 //! and engine classifications go into the instruction prefix.
 use super::{
-    Limits, Project, Session, Shell, progress,
+    Limits, Project, Rules, Session, Shell, progress,
     verify::{self, Evidence, Outcome, Suite},
 };
 use crate::{agent::Step, shell::ToolResult, tools::FileCall};
@@ -303,6 +303,10 @@ impl Plan {
         })
     }
 
+    pub(super) fn rules(&self) -> Rules {
+        Rules::new(routing::protected_parts(&self.goal))
+    }
+
     pub(super) fn allows_edits(&self) -> bool {
         self.mode.access() == Access::Workspace
     }
@@ -478,7 +482,7 @@ impl Plan {
 }
 
 impl Session {
-    fn baseline(&self) -> Option<&Project> {
+    pub(super) fn baseline(&self) -> Option<&Project> {
         self.workspace
             .as_ref()
             .and_then(super::Workspace::baseline)
@@ -504,7 +508,15 @@ impl Session {
             if before.is_none_or(|p| self.project.changes_since(p) != Default::default()) {
                 plan.invalidate(&self.project);
             }
+            let unpublished = self.workspace.is_some()
+                && before.is_some_and(|p| self.project.changes_since(p) != Default::default());
             self.plan = Some(plan);
+            let rules = self.task_rules();
+            if unpublished {
+                self.protected.merge(rules);
+            } else {
+                self.protected = rules;
+            }
         }
     }
 
@@ -529,6 +541,9 @@ impl Session {
                 plan.phase,
                 plan.milestone
             );
+            if plan.allows_edits() && !self.protected.is_empty() {
+                eprintln!("PROTECT  {}", self.protected.describe(&self.project));
+            }
         }
         if let Some(pause) = &plan.pause {
             eprintln!("Resuming after {}", progress::snippet(pause, 96));
