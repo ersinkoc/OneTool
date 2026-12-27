@@ -190,13 +190,13 @@ fn reject_oversized_trees_without_partial_import() -> Result<()> {
     };
     let file = host.join("payload");
     fs::File::create(&file)?.set_len(8 * 1024 * 1024 + 1)?;
-    reject(&mut workspace, &mut snapshot, "workspace input too large")?;
+    reject(&mut workspace, &mut snapshot, "1 eligible files, 8.1 MiB")?;
     fs::remove_file(file)?;
     // 4,097 tiny files isolate the count guard from the byte guard.
     for i in 0..=LARGE {
         fs::write(host.join(format!("tiny{i}")), b"x")?;
     }
-    reject(&mut workspace, &mut snapshot, "4096 files")?;
+    reject(&mut workspace, &mut snapshot, "4,097 eligible files")?;
     ensure!(fs::read_dir(&host)?.count() == LARGE + 1);
     tmp.close()?;
     Ok(())
@@ -221,7 +221,7 @@ fn reject_experimental_sizes() -> Result<()> {
             .err()
             .context("unsupported project imported")?;
         ensure!(
-            error.to_string().contains("4096 files"),
+            error.to_string().contains("The limit is 4,096 files"),
             "unexpected failure: {error}"
         );
         ensure!(!workspace.pending() && snapshot.tool_paths().is_empty());

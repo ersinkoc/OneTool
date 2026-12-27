@@ -1,5 +1,9 @@
 //! Local preflight: no login initialization, pulls, containers or workspace writes.
-use crate::{auth, project::sync::Workspace, shell};
+use crate::{
+    auth,
+    project::sync::{TooLarge, Workspace},
+    shell,
+};
 use anyhow::{Context, Result, ensure};
 use std::{io::Write, path::Path, process::Stdio, time::Duration};
 
@@ -138,10 +142,15 @@ async fn report(
         }
         Err(e) => {
             failed = true;
-            writeln!(
-                out,
-                "[FAIL] Workspace: {e}. Choose a small project, adjust .onetoolignore or use --isolated."
-            )?;
+            write!(out, "[FAIL] Workspace: {e}")?;
+            // The size report already ends with what to do.
+            if !e.is::<TooLarge>() {
+                write!(
+                    out,
+                    ". Choose a small project, adjust .onetoolignore or use --isolated."
+                )?;
+            }
+            writeln!(out)?;
         }
     }
     ensure!(!failed, "resolve failed checks and rerun onetool doctor");
@@ -244,6 +253,7 @@ mod tests {
         assert!(result.is_err());
         assert!(text.contains(&format!("docker pull {}", shell::DEV_IMAGE)));
         assert!(text.contains("[OK] run image") && text.contains("[FAIL] Workspace"));
+        assert!(text.contains("The limit is 4,096 files and 8 MiB") && text.contains("\"large\""));
         assert!(text.contains("invalid account") && !text.contains("private-value"));
         fs::write(cwd.join(".onetoolignore"), "large\n")?;
         fs::write(cwd.join("visible"), "ok")?;

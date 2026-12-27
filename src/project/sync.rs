@@ -11,10 +11,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod survey;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use survey::TooLarge;
+
 use crate::limits::{PROJECT_BYTES as MAX_BYTES, PROJECT_FILES};
+
+/// Directory entries examined by one scan, including the ones it skips.
+const MAX_ENTRIES: usize = 32768;
 
 #[derive(Serialize, Deserialize)]
 pub struct Workspace {
@@ -85,7 +91,13 @@ impl Workspace {
 
     fn scan(&self) -> Result<Scan> {
         let mut scan = Scan::default();
-        scan.walk(&self.root, "")?;
+        if let Err(error) = scan.walk(&self.root, "") {
+            if !error.is::<TooLarge>() {
+                return Err(error);
+            }
+            // Say where the size is. A failure here must not hide the limit.
+            return Err(TooLarge::explain(&self.root).unwrap_or(error));
+        }
         scan.files.validate()?;
         Ok(scan)
     }
@@ -131,7 +143,7 @@ impl Workspace {
     // same nested rules as import. Previously imported files remain subject
     // to publication checks even if the host rules changed during the task.
     pub fn select_paths(&self, candidates: Vec<String>) -> Result<BTreeSet<String>> {
-        ensure!(candidates.len() <= 32768, "too many sandbox entries");
+        ensure!(candidates.len() <= MAX_ENTRIES, "too many sandbox entries");
         checked_dir(&self.root)?;
         let mut rules = Rules::default();
         let mut selected = BTreeSet::new();
@@ -508,6 +520,32 @@ impl Rules {
     }
 }
 
+/// The one filter for host entries, shared by the import and the size survey.
+fn admit(
+    rules: &mut Rules,
+    root: &Path,
+    prefix: &str,
+    entry: &fs::DirEntry,
+) -> Result<Option<(String, fs::Metadata)>> {
+    let Ok(name) = entry.file_name().into_string() else {
+        return Ok(None);
+    };
+    if !eligible(&name) {
+        return Ok(None);
+    }
+    let path = entry.path();
+    let meta = fs::symlink_metadata(&path)?;
+    if linked(&meta) || rules.ignored(root, &path, meta.is_dir())? {
+        return Ok(None);
+    }
+    let relative = format!("{prefix}{name}");
+    ensure!(
+        relative.len() <= 1024 && prefix.matches('/').count() < 64,
+        "workspace path too deep or long"
+    );
+    Ok(Some((relative, meta)))
+}
+
 #[derive(Default)]
 struct Scan {
     files: Project,
@@ -525,30 +563,19 @@ impl Scan {
             .context("missing workspace root")?;
         for entry in fs::read_dir(dir)? {
             self.entries += 1;
-            ensure!(self.entries <= 32768, "too many workspace entries");
+            ensure!(self.entries <= MAX_ENTRIES, TooLarge::default());
             let entry = entry?;
-            let Ok(name) = entry.file_name().into_string() else {
+            let Some((relative, meta)) = admit(&mut self.rules, root, prefix, &entry)? else {
                 continue;
             };
-            if !eligible(&name) {
-                continue;
-            }
             let path = entry.path();
-            let meta = fs::symlink_metadata(&path)?;
-            if linked(&meta) || self.rules.ignored(root, &path, meta.is_dir())? {
-                continue;
-            }
-            let relative = format!("{prefix}{name}");
-            ensure!(
-                relative.len() <= 1024 && prefix.matches('/').count() < 64,
-                "workspace path too deep or long"
-            );
             if meta.is_dir() {
                 self.walk(&path, &format!("{relative}/"))?;
             } else if meta.is_file() {
                 ensure!(
-                    self.files.0.len() < PROJECT_FILES,
-                    "workspace exceeds {PROJECT_FILES} files"
+                    self.files.0.len() < PROJECT_FILES
+                        && meta.len() <= (MAX_BYTES - self.bytes) as u64,
+                    TooLarge::default()
                 );
                 let data = read(&path, MAX_BYTES - self.bytes)?;
                 self.bytes += data.len();

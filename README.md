@@ -83,7 +83,7 @@ To queue work, separate prompts with `---` on its own line and run `onetool --fi
 
 ## Automatic synchronization
 
-1. Before each new prompt, OneTool copies eligible files, including uncommitted edits, into a private `/work` directory. The host project is not mounted. The limit is **4,096 files and 8 MiB total**.
+1. Before each new prompt, OneTool copies eligible files, including uncommitted edits, into a private `/work` directory. The host project is not mounted. The limit is **4,096 files and 8 MiB total**; for more, [choose the part a task needs](docs/workspace.md#large-projects).
 2. Tools share that copy. `SANDBOX` reports changes there. A completed answer does not prove that tests passed.
 3. After the answer and any required approval, OneTool checks for conflicts, backs up the starting snapshot and applies eligible additions and edits. Only `Synced` confirms local writes. Deletions and renames block sync. Writes are atomic per file, not per batch.
 

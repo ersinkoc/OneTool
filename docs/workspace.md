@@ -30,7 +30,39 @@ OneTool skips dotfiles and hidden directories (including `.git` and `.env`), sym
 
 Both limits apply **after filtering**. The [medium and large project benchmarks](benchmarks.md) cover a one-byte edit, checkpoint, fresh Docker restore and guarded write at 1,024 files / 2 MiB and 4,096 files / 8 MiB. At the limit, an additional eligible file or byte can prevent a new snapshot. Leave room for generated sources. The scanner also bounds traversed entries (32,768), path depth (64 components) and path length (1,024 UTF-8 bytes); long names can exhaust the separate transfer budget.
 
-A 16,384-file / 32 MiB or 65,536-file / 128 MiB eligible project is **not supported**. Start in a smaller, self-contained subtree or exclude whole unrelated directories. Do not exclude required tests or dependencies just to fit. `onetool doctor` checks the current filtered tree without executing the project. A successful scan does not guarantee a build fits the sandbox or a long session fits the 32 MiB checkpoint limit.
+A 16,384-file / 32 MiB or 65,536-file / 128 MiB eligible project is **not supported**. See [large projects](#large-projects) for how to work on a part of one. `onetool doctor` checks the current filtered tree without executing the project. A successful scan does not guarantee a build fits the sandbox or a long session fits the 32 MiB checkpoint limit.
+
+## Large projects
+
+A repository with thousands of files works when the part a task needs fits the limits. When a project does not fit, OneTool stops before it saves a session or sends your request to the model, and lists the largest directories and files on stderr. `onetool doctor` shows the same list:
+
+```text
+[FAIL] Workspace: this project is too large. 8,302 eligible files, 2.5 MiB. The limit is 4,096 files and 8 MiB after filtering.
+    4,001 files     2.0 MiB  "services/"
+    4,000 files     0.5 MiB  "fixtures/"
+    2,500 files     1.3 MiB  "services/web/"
+    1,501 files     0.8 MiB  "services/api/"
+      300 files     0.2 MiB  "libs/"
+```
+
+Each line includes the subdirectories, so `services/web/` is also counted in `services/`. `"./*"` stands for the files directly in the project root. A file of 1 MiB or more can get its own line. Counting stops after five seconds; the totals then say `At least`.
+
+**Name what the task needs.** Put a list like this in `.onetoolignore` at the project root and keep starting OneTool there:
+
+```text
+/*
+!/pyproject.toml
+!/libs/
+!/services/
+/services/*
+!/services/api/
+```
+
+`/*` leaves everything out and each `!` line brings one path back. For a nested directory, bring its parent back, leave the parent's contents out, then bring back the part you need. Include the build files, shared code and tests that the task needs: the model sees only these files, and tests that need the rest fail in the sandbox. New files outside the list are not synced. Files that `.gitignore` excludes stay excluded. Run `onetool doctor` to check the result, and change the list before a task on another part.
+
+**Or start in a subdirectory** that builds on its own. OneTool then does not read `.gitignore` or `.onetoolignore` files **above** that directory, so files that the root rules keep private can be included. Copy those rules into the subdirectory first.
+
+The limits also apply to what a task creates. Keep generated output in `target/`, which is neither saved nor synced; a command that leaves more than 4,096 eligible files or 8 MiB elsewhere fails, and OneTool keeps the last checkpoint.
 
 ## Reviewing test changes
 
