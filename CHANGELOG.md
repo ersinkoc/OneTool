@@ -4,6 +4,12 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.8.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.8.0) - 2026-12-27
+
+**Ask for a fix in more ways, and name the files that must not change.** `Fix the parser. Do not change the tests.` now edits the parser and holds the sync if a test changes.
+
+**Upgrading from v0.7.7:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. Some prompts that ran read-only can now edit: start them with `Read-only:` if they must not, above all in scripts that use `--publish always`. While work under a file protection is not synced, v0.7.7 and older refuse to open that session. Default modes, publication policies, exit codes and the fields of machine output are unchanged. Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
 ### Fixed
 
 - Recognize [more ways to ask for a change](docs/cli.md#planning-and-verification) in English and Turkish. `The login page crashes. Please fix it.`, `Help me fix the parser`, `Hatayı düzeltin` and `Bu özelliği eklemeni istiyorum` ran as read-only tasks. Unknown forms and questions stay read-only.

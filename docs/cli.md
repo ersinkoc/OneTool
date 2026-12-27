@@ -2,7 +2,7 @@
 
 [Quick start](../README.md#quick-start) · [Sync and recovery](workspace.md) · [Runtime limits](runtime.md)
 
-Commands apply to v0.7.7. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
+Commands apply to v0.8.0. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
 
 ## Prepare a development project
 
@@ -94,7 +94,7 @@ New synchronized sessions in v0.1.0 default to `edit`. Isolated sessions, v0.0.1
 
 In synchronized `edit` sessions only `--publish ask` (default) and `--publish never` are allowed. The diff on stderr can contain private text. Decline or close stdin to keep changes in the session. Use `onetool --resume fix --publish ask` for a fresh preview and decision. Approval never bypasses conflict checks. After an interrupted write, already installed files may remain; review the [recovery rules](workspace.md#interrupted-publication).
 
-The mode covers queued and follow-up prompts. Resume without `--mode` to retain it. To change modes start a new session. Older checkpoints use `auto`; non-auto sessions use checkpoint version 3, which older builds reject. `--isolated` works with every mode and never publishes to the original directory. Disposable `run` has no mode flag.
+The mode covers queued and follow-up prompts. Resume without `--mode` to retain it. To change modes start a new session. Older checkpoints use `auto`; non-auto sessions use checkpoint version 3, which releases before modes reject. Version 4 marks unsynced work under a [file protection](#protected-files); v0.7.7 and older reject it. `--isolated` works with every mode and never publishes to the original directory. Disposable `run` has no mode flag.
 
 ## Publish policies
 
