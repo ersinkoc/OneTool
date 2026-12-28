@@ -108,7 +108,7 @@ jobs:
         if: runner.os == 'macOS'
         run: >-
           cargo test --release --locked --bin onetool -j 1 -- --test-threads=1
-          project::sync::tests:: session::repl::storage::tests:: session::tests::journal::
+          project::sync:: session::repl::storage::tests:: session::tests::journal::
           session::tests::phases::storage::objects:: session::tests::phases::storage::digest::
       - name: Prepare offline containers
         if: runner.os == 'Linux'
