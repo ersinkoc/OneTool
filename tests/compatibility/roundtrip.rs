@@ -89,6 +89,11 @@ async fn upgrade() -> Result<()> {
         assert_eq!(fs::read(&file)?, bytes);
         assert_eq!(fs::read(root.join("project Ω/note.txt"))?, b"original\n");
     }
+    // For `rollback`: no release in the list knows a session with a selection.
+    let args = ["--name", "part", "--only", "note.txt", "--json", "Describe"];
+    invoke(&root, &args, "", &[answer("part answer")], true).await?;
+    let saved: Value = serde_json::from_slice(&fs::read(state("part"))?)?;
+    assert_eq!(saved["version"], 5);
     Ok(())
 }
 
@@ -102,5 +107,18 @@ async fn rollback() -> Result<()> {
         original_result(&root, name).await?;
         assert_eq!(fs::read(state(name))?, backup);
     }
+    let part = fs::read("../upgraded/session-part/state.json")?;
+    let file = state("part");
+    fs::create_dir(file.parent().context("session directory")?)?;
+    fs::write(&file, &part)?;
+    let args = ["--resume", "part", "--json", "Describe again"];
+    let rejected = invoke(&root, &args, "", &[], false).await?;
+    assert_eq!(rejected.code, 1);
+    assert!(
+        rejected.stderr.contains("unsupported checkpoint version"),
+        "{}",
+        rejected.stderr
+    );
+    assert_eq!(fs::read(&file)?, part);
     Ok(())
 }
