@@ -56,6 +56,26 @@ fn arguments_are_normalized_or_refused() -> Result<()> {
 }
 
 #[test]
+fn a_command_edits_one_path_and_never_widens_by_accident() -> Result<()> {
+    let both = only(&["libs", "my docs"])?;
+    assert_eq!(both.edit("web app/")?.0, ["web app"]);
+    assert_eq!(both.edit("+  web app")?.0, ["libs", "my docs", "web app"]);
+    assert_eq!(both.edit("+ libs")?, both);
+    assert_eq!(both.edit("- my docs")?.0, ["libs"]);
+    assert_eq!(both.edit("./+ x")?.0, ["+ x"]);
+    assert!(both.edit(".")?.is_empty());
+    for bad in ["+ .", "- .", "- web", "- lib", "+ ../x", ".."] {
+        assert!(both.edit(bad).is_err(), "{bad:?}");
+    }
+    // Empty means everything, so the last path cannot be removed.
+    assert!(only(&["libs"])?.edit("- libs").is_err());
+    let all = Only::default();
+    assert!(all.edit("+ libs").is_err() && all.edit("- libs").is_err());
+    assert_eq!(all.edit("libs")?.0, ["libs"]);
+    Ok(())
+}
+
+#[test]
 fn selection_narrows_the_import_and_keeps_the_root_rules() -> Result<()> {
     let (_tmp, mut workspace) = fixture()?;
     workspace.select(only(&["services/api", "pyproject.toml"])?)?;

@@ -74,15 +74,22 @@ impl Session {
         only: Option<&Only>,
         open: WorkingMode,
     ) -> Result<()> {
-        ensure!(
-            only.is_none_or(|only| self.workspace.as_ref().is_some_and(|w| w.only() == only)),
-            "different --only selection; reopen this session directly"
-        );
+        self.check_only(only)?;
         ensure!(
             publish.is_none_or(|policy| self.policy == policy),
             "different --publish policy; reopen this session directly"
         );
         self.check_mode(Some(open))
+    }
+
+    /// /resume never changes the part that another session works on, and never
+    /// widens the one asked for with --only or /only.
+    pub(super) fn check_only(&self, only: Option<&Only>) -> Result<()> {
+        ensure!(
+            only.is_none_or(|only| self.workspace.as_ref().is_some_and(|w| w.only() == only)),
+            "different --only selection; reopen this session directly"
+        );
+        Ok(())
     }
 
     pub(super) fn check_mode(&self, requested: Option<WorkingMode>) -> Result<()> {

@@ -6,7 +6,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ### Added
 
-- Work on a part of a [large project](docs/workspace.md#large-projects) with `--only PATH`, repeated for each file or directory. Only that part counts toward the limits, goes to the model and can be synced, and the ignore files of the whole project still apply. `onetool doctor --only PATH` checks whether it fits. A session keeps its selection; change it between tasks with `--resume NAME --only PATH`. Such a session uses checkpoint version 5, which v0.8.0 and older [refuse to open](docs/compatibility.md).
+- Work on a part of a [large project](docs/workspace.md#large-projects) with `--only PATH`, repeated for each file or directory. Only that part counts toward the limits, goes to the model and can be synced, and the ignore files of the whole project still apply. `onetool doctor --only PATH` checks whether it fits. A session keeps its selection; change it between tasks with `--resume NAME --only PATH`, or at the prompt with `/only PATH`, `/only + PATH` and `/only - PATH`. `/only` and `/status` show it. Such a session uses checkpoint version 5, which v0.8.0 and older [refuse to open](docs/compatibility.md).
 
 ### Changed
 

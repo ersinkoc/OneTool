@@ -1,5 +1,6 @@
 //! Local terminal commands are never model inputs or Bash commands.
 use super::{Session, chain, valid_name, validate};
+use crate::project::sync::Only;
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     collections::VecDeque,
@@ -17,6 +18,8 @@ const HELP: &str = "Enter a task and press Enter. Each answer returns here.
   /sessions      List saved session names
   /storage [NAME] Show saved session sizes and read-only cleanup preview
   /resume NAME   Switch to a checkpoint and continue unfinished tasks
+  /only [PATH]   Show or change the part of the project that tasks work on
+                 /only + PATH adds, /only - PATH removes, /only . is everything
   /checkpoints   List this session's pre-sync backups
   /restore N [apply] Preview affected paths; apply asks before writing
   /undo N        Preview reversing publication N (no writes)
@@ -134,7 +137,40 @@ impl Direction {
     }
 }
 
+/// The current selection; none in an isolated session.
+pub(super) fn selection(only: Option<&Only>) {
+    match only {
+        Some(only) => eprintln!("ONLY     {only}"),
+        None => eprintln!("ONLY     Isolated session: no project files"),
+    }
+}
+
+/// The selection after a change, with its size if it is another one.
+pub(super) fn selected(only: &Only, size: Option<(usize, usize)>) {
+    match size {
+        Some((files, bytes)) => eprintln!(
+            "ONLY     {only}  |  {files} files, {:.1} MiB  |  from the next task",
+            bytes as f64 / (1024.0 * 1024.0)
+        ),
+        None => eprintln!("ONLY     {only}  |  unchanged"),
+    }
+}
+
+/// Keep the prompt open after a refused /only. Piped input stops instead: its
+/// next line would run on files that the refused command meant to leave out.
+pub(super) fn refused(result: Result<()>) -> Result<()> {
+    if let Err(error) = result {
+        if !io::IsTerminal::is_terminal(&io::stdin()) {
+            return Err(error.context("ONLY blocked"));
+        }
+        eprintln!("ONLY     {error:#}");
+    }
+    Ok(())
+}
+
 pub(super) enum Event {
+    /// The argument of /only; empty only before the first task.
+    Only(String),
     Preview(u64, Direction),
     Tasks(VecDeque<String>),
     Verify(String),
@@ -182,6 +218,7 @@ const COMMANDS: &[(&str, Arguments, Handler)] = &[
     ("/last", Arguments::None, handle_last),
     ("/usage", Arguments::None, handle_usage),
     ("/status", Arguments::None, handle_status),
+    ("/only", Arguments::Optional, handle_only),
     ("/changes", Arguments::None, handle_changes),
     ("/diff", Arguments::Optional, handle_changes),
     ("/history", Arguments::Optional, handle_history),
@@ -386,6 +423,9 @@ fn handle_status(req: Request<'_>) -> Result<Option<Event>> {
             if !s.policy.automatic() {
                 eprintln!("SYNC     --publish {}", s.policy.name());
             }
+            if let Some(w) = s.workspace.as_ref().filter(|w| !w.only().is_empty()) {
+                eprintln!("ONLY     {}", w.only());
+            }
             let names = if s.agent.coding_tools() {
                 "bash  read_file  search  apply_patch"
             } else {
@@ -407,6 +447,17 @@ fn handle_status(req: Request<'_>) -> Result<Option<Event>> {
         ),
     };
     Ok(None)
+}
+
+fn handle_only(req: Request<'_>) -> Result<Option<Event>> {
+    let Request { session, arg, .. } = req;
+    match session {
+        Some(s) if arg.is_empty() => {
+            selection(s.workspace.as_ref().map(|w| w.only()));
+            Ok(None)
+        }
+        _ => Ok(Some(Event::Only(arg.to_owned()))),
+    }
 }
 
 fn handle_changes(req: Request<'_>) -> Result<Option<Event>> {

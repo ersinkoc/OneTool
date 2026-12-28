@@ -60,6 +60,8 @@ onetool --only services/api --only libs --only pyproject.toml 'Fix the failing t
 - Checks run on the selected part only, also with `--publish verified`. A pass says nothing about code elsewhere that uses the changed files: run the full test suite before you commit.
 - `--agents-md` sends only the `AGENTS.md` files inside the selection. Add `--only AGENTS.md` for the one at the root.
 - The session keeps the selection. Between tasks, `onetool --resume NAME --only web 'Next task'` replaces it and `--only .` selects the whole project again. The conversation stays, including what earlier tasks showed the model. OneTool refuses the change while a task is unfinished or its edits are not synced; queued tasks that have not started run with the new selection. Once a task ran with another selection, [`/restore`](cli.md#restore-a-project) refuses earlier publications.
+- At the prompt, `/only` shows the selection. `/only + libs` adds a path, for example one that the model says it needs; `/only - libs` removes one, `/only web` replaces them all and `/only .` selects the whole project. The rules above apply. Until the next task starts, `/map`, `/diff`, `/verify` and `/export` still use the saved files. If input is piped, a refused `/only` ends the run, so the next line cannot run on files you meant to leave out.
+- A change to a part that is over the limits is refused, and the session keeps its selection.
 - A session with a selection uses [checkpoint version 5](compatibility.md#supported-contracts), which v0.8.0 and older refuse to open.
 
 **For a permanent choice**, put a list like this in `.onetoolignore` at the project root:

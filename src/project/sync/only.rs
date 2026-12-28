@@ -51,6 +51,43 @@ impl Only {
         Ok(Self(paths))
     }
 
+    /// The argument of `/only`: `PATH` or `.` replaces the selection, `+ PATH`
+    /// adds to it and `- PATH` removes from it. One path, which may have spaces.
+    pub(crate) fn edit(&self, arg: &str) -> Result<Self> {
+        let (op, path) = match arg.split_once(char::is_whitespace) {
+            Some((op @ ("+" | "-"), path)) => (op, path.trim()),
+            _ => ("", arg),
+        };
+        let one = Self::parse(&[path.to_owned()])?;
+        if op.is_empty() {
+            return Ok(one);
+        }
+        ensure!(
+            !self.is_empty(),
+            "the whole project is selected; /only PATH narrows it"
+        );
+        let path = one
+            .0
+            .first()
+            .context("use /only . to select the whole project")?;
+        let mut paths = self.0.clone();
+        if op == "+" {
+            paths.push(path.clone());
+            return Self::parse(&paths);
+        }
+        paths.retain(|p| p != path);
+        ensure!(
+            paths.len() < self.0.len(),
+            "{path:?} is not in the selection: {self}"
+        );
+        // An empty selection means everything: never get there by removing.
+        ensure!(
+            !paths.is_empty(),
+            "{path:?} is the only selected path; use /only . to select the whole project"
+        );
+        Ok(Self(paths))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

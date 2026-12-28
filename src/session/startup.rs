@@ -4,6 +4,27 @@ use super::*;
 #[cfg(test)]
 mod tests;
 
+/// `/only` before the first task: like starting with `--only`.
+pub(super) fn first_only(
+    only: &mut Option<Only>,
+    arg: &str,
+    isolated: bool,
+    cwd: &Path,
+    account: &Path,
+) -> Result<()> {
+    let current = only.clone().unwrap_or_default();
+    if arg.is_empty() {
+        repl::selection((!isolated).then_some(&current));
+        return Ok(());
+    }
+    ensure!(!isolated, "--only requires a synchronized session");
+    let next = current.edit(arg)?;
+    let (project, bytes) = Workspace::preview_only(cwd, account, next.clone())?;
+    repl::selected(&next, Some((project.tool_paths().len(), bytes)));
+    *only = Some(next);
+    Ok(())
+}
+
 pub(super) enum Opening {
     Exported,
     New,
@@ -119,21 +140,23 @@ impl Session {
     }
 
     /// Change the selected part between tasks. The conversation stays; the
-    /// next task takes a fresh snapshot. A refusal leaves the checkpoint as is.
+    /// next task takes a fresh snapshot. A refusal, also of a part over the
+    /// project limits, leaves the checkpoint as is. Returns the files and bytes
+    /// of the new part, or nothing if it is the current one.
     pub(super) fn resume_only(
         &mut self,
         only: &Only,
         dir: &Path,
         cwd: &Path,
         account: &Path,
-    ) -> Result<()> {
+    ) -> Result<Option<(usize, usize)>> {
         let workspace = self
             .workspace
-            .as_mut()
+            .as_ref()
             .context("--only requires a synchronized session")?;
         workspace.check(cwd, account)?;
         if workspace.only() == only {
-            return Ok(());
+            return Ok(None);
         }
         ensure!(
             self.active.is_none()
@@ -143,9 +166,37 @@ impl Session {
                 && !workspace.pending(),
             "finish the current task and its sync before changing --only"
         );
-        workspace.select(only.clone())?;
+        let (project, bytes) = Workspace::preview_only(cwd, account, only.clone())?;
+        // Nothing is pending, so a new binding differs in the selection only.
+        let mut next = Workspace::bind(cwd, account)?;
+        next.select(only.clone())?;
+        let before = self.workspace.replace(next);
         self.stamp();
-        self.save(dir)
+        if let Err(error) = self.save(dir) {
+            // The prompt stays open: keep what the checkpoint says.
+            self.workspace = before;
+            self.stamp();
+            return Err(error);
+        }
+        Ok(Some((project.tool_paths().len(), bytes)))
+    }
+
+    /// `/only` with an argument, between tasks.
+    pub(super) fn change_only(
+        &mut self,
+        arg: &str,
+        dir: &Path,
+        cwd: &Path,
+        account: &Path,
+    ) -> Result<()> {
+        let workspace = self
+            .workspace
+            .as_ref()
+            .context("--only requires a synchronized session")?;
+        let only = workspace.only().edit(arg)?;
+        let size = self.resume_only(&only, dir, cwd, account)?;
+        repl::selected(&only, size);
+        Ok(())
     }
 
     pub(super) async fn resume_work(

@@ -130,16 +130,146 @@ async fn a_selection_cannot_change_under_unsynced_work() -> Result<()> {
     .await?;
     let before = state(root)?;
     let args = ["--resume", "part", "--only", "web", "Update the text"];
-    let refused = invoke(root, &args, "", &[], false).await?;
-    assert!(
-        refused.stderr.contains("before changing --only"),
-        "{}",
-        refused.stderr
-    );
-    assert!(refused.requests.is_empty() && state(root)? == before);
+    for (args, input) in [
+        (&args[..], ""),
+        (&args[..2], "/only web\nUpdate the text\n"),
+    ] {
+        let refused = invoke(root, args, input, &[], false).await?;
+        assert!(
+            refused.stderr.contains("before changing --only"),
+            "{}",
+            refused.stderr
+        );
+        assert!(refused.requests.is_empty() && state(root)? == before);
+    }
     assert_eq!(
         fs::read_to_string(host.join("api/main.py"))?,
         "API_TEXT = 1\n"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_prompt_shows_and_changes_the_part_between_tasks() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    project(root)?;
+    // Before the first task, like starting with --only; then between tasks.
+    let run = invoke(
+        root,
+        &["--name", "part"],
+        "/only\n/only api\nUpdate the API text\n/status\n/only + web\n/only\n/only - api\nUpdate the web text\n/exit\n",
+        &[
+            bash("one", "cat */*.py"),
+            answer("done"),
+            bash("two", "cat */*.py; ls | tr '\\n' '+'"),
+            answer("done"),
+        ],
+        true,
+    )
+    .await?;
+    for line in [
+        "ONLY     whole project",
+        "ONLY     \"api\"  |  1 files, 0.0 MiB  |  from the next task",
+        "ONLY     \"api\", \"web\"  |  2 files",
+        "ONLY     \"web\"  |  1 files",
+    ] {
+        assert!(run.stderr.contains(line), "{line}: {}", run.stderr);
+    }
+    let first = run.requests[1].to_string();
+    assert!(first.contains("API_TEXT = 1") && !first.contains("WEB_TEXT"));
+    let second = run.requests[3].to_string();
+    assert!(second.contains("WEB_TEXT = 1") && second.contains("web+") && !second.contains("api+"));
+    let saved: Value = serde_json::from_slice(&state(root)?)?;
+    assert_eq!(saved["version"], 5);
+    assert_eq!(saved["workspace"]["only"], json!(["web"]));
+
+    // Showing it writes nothing. A piped script must not go on to run its
+    // next line on files that a refused command meant to leave out.
+    let before = state(root)?;
+    let resume = ["--resume", "part"];
+    let shown = invoke(root, &resume, "/only\n/exit\n", &[], true).await?;
+    assert!(
+        shown.stderr.contains("ONLY     \"web\"\n"),
+        "{}",
+        shown.stderr
+    );
+    assert!(state(root)? == before);
+    let bad = invoke(root, &resume, "/only wbe\nUpdate the text\n", &[], false).await?;
+    assert!(bad.stderr.contains("ONLY blocked"), "{}", bad.stderr);
+    assert!(bad.requests.is_empty() && state(root)? == before);
+
+    // --only keeps /resume away from sessions with another part; /only moves
+    // that along with the selection.
+    let second = ["--name", "second", "--only", "api"];
+    let look = || [bash("look", "cat api/main.py"), answer("done")];
+    let input = "Update the API text\n/resume part\n";
+    let kept = invoke(root, &second, input, &look(), false).await?;
+    assert!(
+        kept.stderr.contains("different --only selection"),
+        "{}",
+        kept.stderr
+    );
+    // The same before the first task: the other session keeps its own part.
+    let before = state(root)?;
+    let fresh = "/only api\n/resume part\n/only\n";
+    let kept = invoke(root, &["--name", "third"], fresh, &[], false).await?;
+    assert!(
+        kept.stderr.contains("different --only selection"),
+        "{}",
+        kept.stderr
+    );
+    assert!(state(root)? == before);
+    let input = "/only web\n/resume part\n/only\n/exit\n";
+    let moved = invoke(
+        root,
+        &["--resume", "second", "--only", "api"],
+        input,
+        &[],
+        true,
+    )
+    .await?;
+    assert!(
+        moved.stderr.ends_with("ONLY     \"web\"\nonetool[part]> "),
+        "{}",
+        moved.stderr
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_part_over_the_limits_is_refused_before_it_is_saved() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let host = project(root)?;
+    let start = ["--name", "part", "--only", "api", "Update the API text"];
+    let look = [bash("look", "cat api/main.py"), answer("done")];
+    invoke(root, &start, "", &look, true).await?;
+    for i in 0..9 {
+        fs::write(host.join(format!("web/{i}.txt")), "x".repeat(1_000_000))?;
+    }
+    let before = state(root)?;
+    let args = ["--resume", "part", "--only", "."];
+    for (args, input) in [(&args[..], ""), (&args[..2], "/only .\nUpdate the text\n")] {
+        let refused = invoke(root, args, input, &[], false).await?;
+        assert!(refused.stderr.contains("8 MiB"), "{}", refused.stderr);
+        assert!(refused.requests.is_empty() && state(root)? == before);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_isolated_prompt_has_no_part_to_select() -> Result<()> {
+    let tmp = fixture()?;
+    project(tmp.path())?;
+    let input = "/only\n/only api\nUpdate the text\n";
+    let run = invoke(tmp.path(), &["--isolated"], input, &[], false).await?;
+    assert!(
+        run.stderr.contains("synchronized session"),
+        "{}",
+        run.stderr
+    );
+    assert!(run.stderr.contains("Isolated session"), "{}", run.stderr);
+    assert!(run.requests.is_empty());
     Ok(())
 }

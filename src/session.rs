@@ -545,6 +545,9 @@ impl Session {
                     eprintln!("{e:#}");
                 }
             }
+            repl::Event::Only(arg) => {
+                repl::refused(self.change_only(&arg, dir, cwd, account))?;
+            }
             repl::Event::Tasks(tasks) => self.enqueue(tasks)?,
         }
         Ok(())
@@ -732,7 +735,7 @@ async fn run_session(
         mut input,
     } = options;
     let (mode, publish, export) = (input.mode, input.publish, input.export.take());
-    let only = (!input.only.is_empty())
+    let mut only = (!input.only.is_empty())
         .then(|| Only::parse(&input.only))
         .transpose()?;
     let file = input.file.take();
@@ -788,7 +791,7 @@ async fn run_session(
         repl::welcome(&cwd, sync, policy);
     }
     // No model lookup or new checkpoint until the user actually submits a task.
-    if session.is_none() && queue.is_empty() {
+    while session.is_none() && queue.is_empty() {
         match repl::read(&name, &root, None, &limits).await? {
             repl::Event::Exit => return Ok(()),
             repl::Event::Verify(_)
@@ -796,10 +799,16 @@ async fn run_session(
             | repl::Event::Checkpoints
             | repl::Event::Preview(..)
             | repl::Event::Restore(..) => anyhow::bail!("no snapshot yet"),
+            repl::Event::Only(arg) => {
+                repl::refused(startup::first_only(
+                    &mut only, &arg, isolated, &cwd, account,
+                ))?;
+            }
             repl::Event::Tasks(tasks) => queue = tasks,
             repl::Event::Resume(next, saved, owner) => {
                 config.check(&saved)?;
                 limits.check(&saved)?;
+                saved.check_only(only.as_ref())?;
                 _owner = owner;
                 name = next;
                 dir = root.join(format!("session-{name}"));
@@ -924,6 +933,10 @@ async fn run_session(
                 session
                     .local_command(event, &host, shell, &limits, respond)
                     .await?;
+                // --only also limits which sessions /resume opens: follow /only.
+                if only.is_some() {
+                    only = session.workspace.as_ref().map(|w| w.only().clone());
+                }
             }
         }
     }
