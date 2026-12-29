@@ -24,6 +24,10 @@ pub(crate) const LIMIT: usize = 8192;
 // Verification parses the whole runner report locally, so it reads far more
 // than a tool result may send. A longer stream still cannot prove a pass.
 const CHECK_LIMIT: usize = 1 << 20;
+// Bash reads its script from stdin, where a program that asks for input would
+// find the remaining lines and skip them. Read them all first, then leave stdin
+// empty. `eval` keeps the script's line numbers and exit status.
+const WHOLE_SCRIPT: &str = "IFS= read -rd '' REPLY; exec </dev/null; eval \"$REPLY\"\n";
 
 pub struct ToolResult {
     pub output: String,
@@ -552,6 +556,7 @@ impl Shell {
         let stderr = child.stderr.take().context("no stderr")?;
         timeout(Duration::from_secs(seconds), async {
             let send = async move {
+                stdin.write_all(WHOLE_SCRIPT.as_bytes()).await?;
                 stdin.write_all(script.as_bytes()).await?;
                 drop(stdin);
                 Ok::<_, std::io::Error>(())
@@ -867,6 +872,39 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(file)?, "original");
         assert!(large.contains("[truncated]"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_program_that_reads_input_cannot_consume_the_script() -> Result<()> {
+        let mut shell = Shell::default();
+        let result = async {
+            let mut seen = Vec::new();
+            for script in [
+                "cat\nread -r line || echo no input\necho next\nexit 7",
+                "printf 'a\\n' | cat\ncat <<'X'\n$b\nX\n(exit 3)",
+                "set -u\necho \"$missing\"",
+                "nosuchcommand",
+                "",
+            ] {
+                let run = shell.run(script).await?;
+                let code = run.report.as_ref().and_then(|r| r.exit_code);
+                seen.push((code, run.output));
+            }
+            Ok::<_, anyhow::Error>(seen)
+        }
+        .await;
+        let seen = crate::finish(result, shell.close().await)?;
+        let codes: Vec<_> = seen.iter().map(|(code, _)| *code).collect();
+        assert_eq!(codes, [7, 3, 1, 127, 0].map(Some), "{seen:?}");
+        for (row, text) in [
+            (0, "stdout:\nno input\nnext\n\nstderr:\n"),
+            (1, "stdout:\na\n$b\n\nstderr:\n"),
+            (2, "bash: line 2: missing: unbound variable"),
+            (3, "bash: line 1: nosuchcommand: command not found"),
+        ] {
+            assert!(seen[row].1.contains(text), "{text:?} in {:?}", seen[row]);
+        }
         Ok(())
     }
 

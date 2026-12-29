@@ -357,6 +357,8 @@ Grouped edits are all matched against the files as saved in the checkpoint. If a
 
 The sandbox image has `python3` but no `python`. Bash runs `python3` for `python`, also in resumed sessions, `/verify COMMAND` and `Milestone:` checks. Other programs do not know the name, so `timeout 60 python …`, `env X=1 python …`, `sh` scripts and Makefiles still need `python3`.
 
+Programs in a script get empty input, never the rest of the script: `input()` raises `EOFError` at once, and the next line still runs. Pipe the input in or use a here-document, for example `printf '2 3\n' | python3 app.py`.
+
 Bash results contain a JSON line below the exit status:
 
 ```text
