@@ -210,7 +210,7 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 | `/export DIR` | Copy saved project files without overwriting an existing directory. |
 | `/exit` or EOF | Leave the prompt. Saved work remains available. |
 
-`/changes` and `/diff` compare the last completed task’s starting snapshot with its final sandbox files, including in isolated sessions. They do not read the live project or Git history. Later host edits are not part of this comparison. The checkpoint retains changed originals and added paths until the next task; older sessions without a baseline need a new task first. Both commands limit each preview to 120 lines and 16 KiB, including any truncation notice. They replace terminal control characters. `/diff` shows sizes instead of contents for binary files and text files larger than 256 KiB.
+`/changes` and `/diff` compare the last completed task’s starting snapshot with its final sandbox files, including in isolated sessions. They do not read the live project or Git history. Later host edits are not part of this comparison. The checkpoint retains changed originals and added paths until the next task; older sessions without a baseline need a new task first. Both commands limit each preview to 120 lines and 16 KiB, including any truncation notice. They replace terminal control characters with `�`. A `�` at the end of a line in `/diff` is a Windows line ending; it appears only when line endings are mixed or changed. `/diff` shows sizes instead of contents for binary files and text files larger than 256 KiB.
 
 These are local controls, not tools for the model. Enter paths with spaces **without quotes** here. To send a prompt beginning with `/`, type `//` instead.
 

@@ -15,6 +15,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 ### Fixed
 
 - Show a refused `bash` call in `/history` as refused, with its result. Before, it looked as if it had run, or, without a `command`, was listed as unavailable and `/history N` could not open it.
+- Leave out the `�` that `/diff` printed at the end of every changed line in files with Windows line endings. It stays where line endings are mixed or changed.
 
 ## [0.8.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.8.0) - 2026-12-27
 

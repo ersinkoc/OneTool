@@ -218,6 +218,12 @@ fn file_diff(out: &mut String, old: &str, new: &str) -> Result<()> {
         writeln!(out, "  Large text: {} -> {} bytes", a.len(), b.len())?;
         return Ok(());
     }
+    // Mark a carriage return only where line endings differ or change.
+    let windows = [a, b]
+        .iter()
+        .flat_map(|text| text.split_inclusive('\n'))
+        .all(|line| !line.ends_with('\n') || line.ends_with("\r\n"));
+    let ending = if windows { "\r\n" } else { "\n" };
     for hunk in hunks(a, b) {
         for (i, (mark, line)) in hunk.lines.into_iter().enumerate() {
             if over_limit(out) {
@@ -226,7 +232,7 @@ fn file_diff(out: &mut String, old: &str, new: &str) -> Result<()> {
             if i == 0 {
                 writeln!(out, "@@ -{} +{} @@", hunk.old, hunk.new)?;
             }
-            let body = line.strip_suffix('\n').unwrap_or(line);
+            let body = line.strip_suffix(ending).unwrap_or(line);
             let end = body.floor_char_boundary(512);
             let tail = if end < body.len() {
                 "... [line truncated]"
@@ -361,6 +367,26 @@ mod tests {
         for omitted in ["private", "common", "no content change"] {
             assert!(!view.contains(omitted));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn windows_line_endings_are_marked_only_where_they_differ() -> Result<()> {
+        let diff = |old: &str, new: &str| -> Result<String> {
+            let mut out = String::new();
+            file_diff(&mut out, &STANDARD.encode(old), &STANDARD.encode(new))?;
+            Ok(out)
+        };
+        assert_eq!(
+            diff("a\r\nold\r\n", "a\r\nnew\r\n")?,
+            "@@ -2 +2 @@\n-old\n+new\n"
+        );
+        assert_eq!(diff("", "new\r\n")?, "@@ -1 +1 @@\n+new\n");
+        // Without the mark both sides would read the same.
+        assert_eq!(diff("a\r\n", "a\n")?, "@@ -1 +1 @@\n-a�\n+a\n");
+        assert_eq!(diff("a\r\nb\n", "a\r\nb\r\n")?, "@@ -2 +2 @@\n-b\n+b�\n");
+        // A carriage return inside a line is content.
+        assert_eq!(diff("", "a\rb\r\n")?, "@@ -1 +1 @@\n+a�b\n");
         Ok(())
     }
 
