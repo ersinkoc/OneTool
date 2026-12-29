@@ -101,6 +101,44 @@ async fn rust_integration_uses_final_library_and_rejects_incompatible_api() -> R
 }
 
 #[tokio::test]
+async fn rust_should_panic_cases_are_replayed() -> Result<()> {
+    let manifest = (
+        "Cargo.toml",
+        "[package]\nname='sample'\nversion='0.1.0'\nedition='2021'\n",
+    );
+    let path = "tests/regression.rs";
+    let mut shell = Shell::default();
+    for (attribute, body, expected) in [
+        ("should_panic", "panic!()", "passed"),
+        ("should_panic", "()", "failed"),
+        (
+            "should_panic(expected = \"no\")",
+            "panic!(\"no\")",
+            "passed",
+        ),
+        (
+            "should_panic(expected = \"no\")",
+            "panic!(\"yes\")",
+            "failed",
+        ),
+        ("should_panic = \"no\"", "panic!(\"no\")", "passed"),
+    ] {
+        let test = format!("{RS}#[test]\n#[{attribute}]\nfn refuses() {{ sample::refuse(); }}\n");
+        let code = format!("pub fn value() -> u8 {{ 2 }}\npub fn refuse() {{ {body} }}\n");
+        let old = project(&[manifest, ("src/lib.rs", &code), (path, &test)])?;
+        let new = project(&[manifest, ("src/lib.rs", &code), (path, RS)])?;
+        let result = replay(&mut shell, &old, &new, 30).await;
+        assert_eq!(
+            result.summary(),
+            expected,
+            "{attribute} {body}: {}",
+            serde_json::to_string(&result)?
+        );
+    }
+    shell.close().await
+}
+
+#[tokio::test]
 async fn deleted_or_moved_python_tests_fail_without_overwriting_current_files() -> Result<()> {
     let old = project(&[("tests/test_case.py", PY), ("value.py", "number = 2")])?;
     let mut shell = Shell::default();

@@ -189,7 +189,7 @@ impl Report {
                         .and_then(|s| s.strip_suffix(" ... ok"))
                     {
                         let Some(target) = target else { return };
-                        if !passed.insert(hash(&format!("{target}\n{name}"))) {
+                        if !passed.insert(hash(&format!("{target}\n{}", case(name)))) {
                             return;
                         }
                     }
@@ -226,10 +226,23 @@ impl Report {
     }
 }
 
+// One header per libtest block, doctests included. A doctest keeps its whole
+// line, so that it cannot pass for a test binary. Its name holds a line number:
+// once moved, it counts as another test.
 fn cargo_targets(stderr: &str) -> impl Iterator<Item = &str> {
-    stderr
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("Running "))
+    stderr.lines().map(str::trim).filter_map(|line| {
+        line.strip_prefix("Running ")
+            .or_else(|| line.starts_with("Doc-tests ").then_some(line))
+    })
+}
+
+/// The test's name without the mode that libtest adds to its result row, but
+/// not to its failure block: `a::b - should panic`.
+pub(in crate::session::verify) fn case(row: &str) -> &str {
+    [" - should panic", " - compile fail", " - compile"]
+        .iter()
+        .find_map(|mode| row.strip_suffix(mode))
+        .unwrap_or(row)
 }
 
 pub(super) fn hash(text: &str) -> String {
@@ -291,7 +304,7 @@ pub(super) fn collect(scope: Suite, failed: u64, stdout: &str, stderr: &str) -> 
                 if let Some(name) = line
                     .strip_prefix("test ")
                     .and_then(|s| s.strip_suffix(" ... FAILED"))
-                    && !names.insert(name)
+                    && !names.insert(case(name))
                 {
                     return None;
                 }

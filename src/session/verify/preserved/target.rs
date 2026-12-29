@@ -109,7 +109,14 @@ fn rust(text: &str) -> Option<BTreeSet<String>> {
                 match attribute {
                     "test" => test = true,
                     "ignore" | "should_panic" => (),
-                    reason if reason.starts_with("ignore = \"") => (),
+                    reason
+                        if [
+                            "ignore = \"",
+                            "should_panic = \"",
+                            "should_panic(expected = \"",
+                        ]
+                        .iter()
+                        .any(|form| reason.starts_with(form)) => {}
                     _ => return None,
                 }
                 line = rest.trim_start();

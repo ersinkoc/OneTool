@@ -362,3 +362,68 @@ fn identity_stop_trades_late_fixes_for_repair_calls() {
     trace[1].report.as_mut().unwrap().truncated = true;
     assert_eq!(run(&trace, true), (true, false, 8, 0));
 }
+
+// Taken from cargo 1.99.1; the row carries a mode that the failure block omits.
+const MODES: &str = "running 2 tests\ntest quiet - should panic ... FAILED\ntest calc ... FAILED\n\nfailures:\n\n---- quiet stdout ----\nnote: test did not panic as expected at src/lib.rs:9:8\n---- calc stdout ----\n\nthread 'calc' (17) panicked at src/lib.rs:3:2:\nassertion failed: x\n\nfailures:\n    calc\n    quiet\n\ntest result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s";
+
+#[test]
+fn cargo_should_panic_rows_match_their_failure_blocks() {
+    let baseline = [evidence(Suite::Cargo, MODES, TARGET)];
+    let same = evidence(Suite::Cargo, MODES, TARGET).compare(&baseline);
+    assert_eq!((same.existing, same.unknown), (2, 0));
+    let out = "running 2 tests\ntest quiet - should panic ... ok\ntest calc ... ok\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s";
+    let mut fixed = evidence(Suite::Cargo, out, TARGET);
+    let old = baseline[0].report.as_ref().unwrap();
+    let report = fixed.report.as_mut().unwrap();
+    report.confirm_passes(out, TARGET, old);
+    let delta = fixed.compare(&baseline);
+    assert_eq!((delta.resolved, delta.unknown), (2, 0));
+    // A row whose block is missing still leaves the run unidentified.
+    let odd = MODES.replace("---- quiet stdout", "---- other stdout");
+    assert_eq!(
+        evidence(Suite::Cargo, &odd, TARGET)
+            .compare(&baseline)
+            .unknown,
+        2
+    );
+}
+
+#[test]
+fn cargo_doctests_have_their_own_target() {
+    let headers = format!("{TARGET}\n   Doc-tests sample\n");
+    let doc = |status: &str, tail: &str| {
+        format!(
+            "{PASS}\n\nrunning 2 tests\ntest src/lib.rs - f (line 4) - compile fail ... ok\ntest src/lib.rs - f (line 1) ... {status}\n{tail}"
+        )
+    };
+    let ok = doc(
+        "ok",
+        "\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s",
+    );
+    let failed = |thread: u32| {
+        doc(
+            "FAILED",
+            &format!(
+                "\nfailures:\n\n---- src/lib.rs - f (line 1) stdout ----\nTest executable failed (exit status: 101).\n\nstderr:\n\nthread 'main' ({thread}) panicked at src/lib.rs:5:1:\nassertion failed: x\n\n\n\nfailures:\n    src/lib.rs - f (line 1)\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s"
+            ),
+        )
+    };
+    // A passing doctest does not hide that a failing test now passes.
+    let unit = [evidence(Suite::Cargo, FAIL, TARGET)];
+    let doctest = [evidence(Suite::Cargo, &failed(106), &headers)];
+    for baseline in [&unit, &doctest] {
+        let mut fixed = evidence(Suite::Cargo, &ok, &headers);
+        fixed.report.as_mut().unwrap().confirm_passes(
+            &ok,
+            &headers,
+            baseline[0].report.as_ref().unwrap(),
+        );
+        let delta = fixed.compare(baseline);
+        assert_eq!((delta.resolved, delta.unknown), (1, 0));
+    }
+    assert!(
+        evidence(Suite::Cargo, &failed(155), &headers)
+            .compare(&doctest)
+            .all_existing()
+    );
+}

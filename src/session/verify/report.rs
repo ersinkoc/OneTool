@@ -1,6 +1,6 @@
 //! Parse bounded runner output, not the combined tool preview. Unknown or
 //! contradictory summaries are not proof that the required suite passed.
-mod failures;
+pub(super) mod failures;
 mod skips;
 pub(in crate::session) use skips::Skips;
 

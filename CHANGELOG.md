@@ -17,6 +17,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 - Show a refused `bash` call in `/history` as refused, with its result. Before, it looked as if it had run, or, without a `command`, was listed as unavailable and `/history N` could not open it.
 - Leave out the `�` that `/diff` printed at the end of every changed line in files with Windows line endings. It stays where line endings are mixed or changed.
 - Let `/map` match the words inside joined names: `/map user service` now puts `UserService.ts` first. It also links the modules of Rust files in `tests/`, `benches/`, `examples/` and `src/bin/`, such as `tests/api.rs -> tests/common/mod.rs`.
+- Recognize Rust tests marked `#[should_panic]`, and doctests, when comparing test runs. One such failure made the whole `Failures:` line `unknown`, so OneTool could ask the model to repair tests that already failed before the task. A passing doctest hid that other tests were fixed. A changed test file with `#[should_panic]`, also with `expected`, left its [preserved regression](docs/workspace.md#preserved-test-copies) `unavailable`, so `--publish verified` held the edits.
 
 ## [0.8.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.8.0) - 2026-12-27
 

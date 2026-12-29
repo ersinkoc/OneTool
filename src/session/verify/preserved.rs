@@ -3,6 +3,7 @@
 mod target;
 #[cfg(test)]
 mod tests;
+use super::report::failures::case;
 use super::{Evidence, KnownSkips, Outcome, Project, Report, Shell, Suite, progress};
 use crate::{project::review::changed_tests, shell::CommandOutput};
 use serde::{Deserialize, Serialize};
@@ -220,7 +221,7 @@ impl Target {
                 continue;
             };
             let name = if cargo {
-                name.strip_prefix("test ").unwrap_or_default()
+                case(name.strip_prefix("test ").unwrap_or_default())
             } else {
                 name
             };
