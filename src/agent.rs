@@ -155,7 +155,7 @@ struct Args {
     command: String,
 }
 
-fn bash_command(raw: &str) -> Result<String> {
+pub(crate) fn bash_command(raw: &str) -> Result<String> {
     let Args { command } =
         serde_json::from_str(raw).map_err(|_| anyhow::anyhow!("invalid bash arguments"))?;
     ensure!(

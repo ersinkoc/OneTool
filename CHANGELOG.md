@@ -12,6 +12,10 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 - When a project is over the limit of 4,096 files or 8 MiB, list its largest directories and files, in `onetool doctor` and at the start of a session, instead of only naming the limit. The limits are unchanged. A new guide shows how to [work on a part of a large project](docs/workspace.md#large-projects), and warns that starting in a subdirectory skips the ignore files above it.
 
+### Fixed
+
+- Show a refused `bash` call in `/history` as refused, with its result. Before, it looked as if it had run, or, without a `command`, was listed as unavailable and `/history N` could not open it.
+
 ## [0.8.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.8.0) - 2026-12-27
 
 **Ask for a fix in more ways, and name the files that must not change.** `Fix the parser. Do not change the tests.` now edits the parser and holds the sync if a test changes.

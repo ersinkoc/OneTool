@@ -1,7 +1,7 @@
 //! Local views of validated tool calls. No additional transcript or model input.
 use super::Session;
 use crate::{
-    agent::Step,
+    agent::{Step, bash_command},
     progress::{self, Ink, excerpt, snippet},
     project::{review::hunks, sync::sidecar},
     tools::{FileCall, Patch},
@@ -241,9 +241,8 @@ fn saved_input(call: &Value, details: bool) -> Option<String> {
     let name = call["name"].as_str()?;
     let raw = call["arguments"].as_str()?;
     if name == "bash" {
-        let args: Value = serde_json::from_str(raw).ok()?;
         let show = if details { bash_details } else { bash_input };
-        return Some(show(args["command"].as_str()?));
+        return Some(bash_command(raw).map_or_else(|_| refused(name, raw), |c| show(&c)));
     }
     let show = if details { file_details } else { file_input };
     match FileCall::parse(name, raw) {
@@ -508,6 +507,36 @@ mod tests {
             assert_eq!(saved_input(&saved, true), input(&step));
         }
         assert!(input(&Step::Answer("done".into())).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_refused_bash_call_stays_readable_and_marked() -> Result<()> {
+        for raw in [
+            r#"{"cmd":"ls"}"#,
+            r#"{"command":" "}"#,
+            r#"{"command":"true","extra":1}"#,
+        ] {
+            let mut session = Session::new("demo".into(), None, ["task".into()].into())?;
+            session.agent.turns.push_back(vec![
+                json!({"type":"function_call","call_id":"a","name":"bash","arguments":raw}),
+                json!({"type":"function_call_output","call_id":"a","output":"Nothing ran"}),
+            ]);
+            let live = input(&Step::Invalid {
+                id: "a".into(),
+                name: "bash",
+                arguments: raw.into(),
+                reason: String::new(),
+            })
+            .unwrap();
+            for (arg, result) in [("", false), ("1", true)] {
+                let mut out = Vec::new();
+                history(Path::new("unused"), Some(&session), arg, &mut out)?;
+                let text = String::from_utf8(out)?;
+                assert!(text.contains(&live), "{text}");
+                assert_eq!(text.contains("Nothing ran"), result, "{text}");
+            }
+        }
         Ok(())
     }
 

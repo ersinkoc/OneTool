@@ -83,6 +83,7 @@ async fn refused_calls_are_saved_and_stay_readable() -> Result<()> {
             r#"{"path":"src/lib.rs","old_text":"x","new_text":"y","all":true}"#,
         ),
         ("bash", r#"{"command":" "}"#),
+        ("bash", r#"{"cmd":"ls"}"#),
         ("bash", r#"{"command":"true","extra":1}"#),
     ]
     .map(|(name, raw)| (name, raw.to_owned()))
@@ -134,8 +135,11 @@ async fn refused_calls_are_saved_and_stay_readable() -> Result<()> {
     let mut shown = Vec::new();
     super::activity::history(dir, Some(&session), "", &mut shown)?;
     super::activity::history(dir, Some(&session), "1", &mut shown)?;
+    let older = calls.len() - calls.iter().position(|c| c.1.contains("cmd")).unwrap();
+    super::activity::history(dir, Some(&session), &older.to_string(), &mut shown)?;
     let shown = String::from_utf8(shown)?;
     assert!(shown.contains("read_file (refused)"), "{shown}");
+    assert!(shown.contains("bash (refused)"), "{shown}");
     assert!(!shown.contains("(input unavailable)"), "{shown}");
 
     session.agent.turns.push_back(vec![
