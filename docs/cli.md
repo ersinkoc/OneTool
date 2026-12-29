@@ -355,6 +355,8 @@ The first request of a new four-tool session also carries the paths of all eligi
 
 Grouped edits are all matched against the files as saved in the checkpoint. If any file has changed, or any anchor is missing, ambiguous or overlapping, no file in the group changes.
 
+`read_file` does not show the `\r` of Windows line endings. A line break in `old_text` therefore matches either ending, and new lines take the ending found at that place. Text that contains a `\r` is used exactly as given.
+
 The sandbox image has `python3` but no `python`. Bash runs `python3` for `python`, also in resumed sessions, `/verify COMMAND` and `Milestone:` checks. Other programs do not know the name, so `timeout 60 python …`, `env X=1 python …`, `sh` scripts and Makefiles still need `python3`.
 
 Programs in a script get empty input, never the rest of the script: `input()` raises `EOFError` at once, and the next line still runs. Pipe the input in or use a here-document, for example `printf '2 3\n' | python3 app.py`.

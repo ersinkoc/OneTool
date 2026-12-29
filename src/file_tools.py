@@ -60,17 +60,39 @@ def checked(data, digest):
     return data.decode('utf-8')
 
 
+def locate(text, old, start=0):
+    # read_file hides the \r of a Windows line ending, so a line feed in an
+    # anchor matches either ending. An anchor with a \r is literal.
+    if '\r' in old or '\r' not in text:
+        at = text.find(old, start)
+        return (at, at + len(old)) if at >= 0 else None
+    lines = map(re.escape, old.split('\n'))
+    found = re.compile(r'(?:\r\n|(?<!\r)\n)'.join(lines)).search(text, start)
+    return found and found.span()
+
+
+def endings(text, at, old, new):
+    # New lines take the line ending of the text they replace or stand in.
+    if '\r' in old or '\r' in new:
+        return new
+    end = text.find('\n', at)
+    if end < 0:
+        end = text.rfind('\n', 0, at)
+    return new.replace('\n', '\r\n') if end > 0 and text[end - 1] == '\r' else new
+
+
 def replaced(text, edits, label):
     # Match every anchor against the same version, never an intermediate one.
     spans = []
     for index, edit in edits:
         old = edit['old_text']
-        at = text.find(old)
-        if at < 0:
+        span = locate(text, old)
+        if not span:
             raise Conflict(label(index) + 'Missing or stale anchor; read_file again')
-        if text.find(old, at + 1) >= 0:
+        at, stop = span
+        if locate(text, old, at + 1):
             raise Conflict(label(index) + 'Ambiguous anchor; include more context')
-        spans.append((at, at + len(old), index, edit['new_text']))
+        spans.append((at, stop, index, endings(text, at, old, edit['new_text'])))
     parts = []
     end = 0
     for at, stop, index, new in sorted(spans):

@@ -381,6 +381,80 @@ async fn grouped_patches_apply_together_or_leave_the_sandbox_unchanged() -> Resu
 }
 
 #[tokio::test]
+async fn patches_match_and_keep_windows_line_endings() -> Result<()> {
+    // read_file shows no `\r`, so the model writes plain line feeds.
+    let crlf = "def f():\r\n    x = 1\r\n    return x\r\n";
+    let mixed = "a\r\nb\nc\r\nd\n";
+    let twice = "a\r\nb\r\na\nb\n";
+    let cases = [
+        (
+            crlf,
+            "    x = 1\n    return x",
+            "    x = 2\n    y = 3\n    return y",
+            Ok("def f():\r\n    x = 2\r\n    y = 3\r\n    return y\r\n"),
+        ),
+        (
+            crlf,
+            "    x = 1",
+            "    x = 2\n    x += 1",
+            Ok("def f():\r\n    x = 2\r\n    x += 1\r\n    return x\r\n"),
+        ),
+        (
+            crlf,
+            "\n    x = 1\n",
+            "\n",
+            Ok("def f():\r\n    return x\r\n"),
+        ),
+        // Text with a `\r` is taken literally, for example to change endings.
+        (
+            crlf,
+            "f():\r\n",
+            "f():\n",
+            Ok("def f():\n    x = 1\r\n    return x\r\n"),
+        ),
+        // New lines follow the ending at their place.
+        (mixed, "b\nc", "b\nx\nc", Ok("a\r\nb\nx\nc\r\nd\n")),
+        (mixed, "c", "x\nc", Ok("a\r\nb\nx\r\nc\r\nd\n")),
+        (mixed, "d", "x\nd", Ok("a\r\nb\nc\r\nx\nd\n")),
+        ("one", "one", "one\ntwo", Ok("one\ntwo")),
+        // Either ending counts when an anchor must be unique.
+        (twice, "a\nb", "c", Err("Ambiguous anchor")),
+        (twice, "a\r\nb", "c", Ok("c\r\na\nb\n")),
+        ("a\nb\n", "a\r\nb", "c", Err("Missing or stale")),
+    ];
+    let names: Vec<_> = (0..cases.len()).map(|n| format!("{n}.txt")).collect();
+    let texts: Vec<_> = names
+        .iter()
+        .zip(&cases)
+        .map(|(path, case)| (path.as_str(), case.0))
+        .collect();
+    let mut files = project(&texts)?;
+    let mut shell = Shell::default();
+    let result = async {
+        for (path, (text, old, new, expected)) in names.iter().zip(cases) {
+            let args = json!({"path":path,"old_text":old,"new_text":new,"more_edits":null});
+            let reply = call(&mut shell, &mut files, "apply_patch", args).await?;
+            let after = files.manifest(path)?.context("file")?;
+            match expected {
+                Ok(wanted) => ensure!(
+                    reply.success && after == wanted,
+                    "{path}: {} {after:?}",
+                    reply.output
+                ),
+                Err(reason) => ensure!(
+                    !reply.success && reply.output.contains(reason) && after == text,
+                    "{path}: {} {after:?}",
+                    reply.output
+                ),
+            }
+        }
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    crate::finish(result, shell.close().await)
+}
+
+#[tokio::test]
 async fn bash_reports_exit_duration_and_saved_changes() -> Result<()> {
     let mut project = project(&[("a", "1"), ("b", "2")])?;
     let mut shell = Shell::default();
