@@ -413,7 +413,7 @@ OneTool reads `AGENTS.md` files only when you ask. **`onetool --agents-md 'Fix t
 
 ## Project map
 
-After a task, use `/map` to rank eligible paths in the saved snapshot by the current or last plan goal. `/map parser tests` uses those words for this view only. File names take priority over directory matches. Without a goal or keywords, common manifests, entry points and tests come first. Ties use path order.
+After a task, use `/map` to rank eligible paths in the saved snapshot by the current or last plan goal. `/map parser tests` uses those words for this view only. File names take priority over directory matches. Joined names match by their parts: `user service` finds `UserService.ts`. Without a goal or keywords, common manifests, entry points and tests come first. Ties use path order.
 
 Arrows suggest up to three local links per row from simple Rust `mod` declarations or Python imports in the first 512 lines. This is not a complete dependency graph. Output on stderr is limited to 24 rows and 4 KiB, and may reveal private paths. The command does not read live files, send model requests or write the checkpoint.
 

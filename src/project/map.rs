@@ -34,22 +34,49 @@ fn role(path: &str, name: &str) -> &'static str {
     }
 }
 
-fn words(text: &str) -> impl Iterator<Item = &str> {
+/// Lowercase words, each followed by its parts if it joins several: `UserService`
+/// gives `userservice`, `user` and `service`.
+fn words(text: &str) -> impl Iterator<Item = String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
+        .flat_map(|word| {
+            let parts = parts(word);
+            let joined = parts.len() > 1;
+            std::iter::once(word)
+                .chain(parts.into_iter().filter(move |_| joined))
+                .map(str::to_lowercase)
+        })
+}
+
+// Split before a capital that follows another kind of letter, and before the
+// last capital of a run that starts a word: `HTTPServer` is `HTTP` and `Server`.
+fn parts(word: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut previous = None;
+    let mut chars = word.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let next = chars.peek().is_some_and(|(_, c)| c.is_lowercase());
+        if c.is_uppercase() && previous.is_some_and(|p: char| !p.is_uppercase() || next) {
+            out.extend(word.get(start..at));
+            start = at;
+        }
+        previous = Some(c);
+    }
+    out.extend(word.get(start..));
+    out
 }
 
 // A named module beats a partial match in a test name or a directory.
-fn rank(path: &str, terms: &BTreeSet<&str>) -> (usize, &'static str) {
+fn rank(path: &str, terms: &BTreeSet<String>) -> (usize, &'static str) {
     let name = path.rsplit('/').next().unwrap_or(path);
     let kind = role(path, name);
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-    let stem = stem.to_lowercase();
-    let dirs = path.strip_suffix(name).unwrap_or_default().to_lowercase();
+    let dirs = path.strip_suffix(name).unwrap_or_default();
     let hits = |text: &str| words(text).filter(|w| terms.contains(w)).take(8).count();
-    let score = usize::from(terms.contains(stem.as_str())) * 1000
-        + hits(&stem) * 100
-        + hits(&dirs) * 10
+    let score = usize::from(terms.contains(&stem.to_lowercase())) * 1000
+        + hits(stem) * 100
+        + hits(dirs) * 10
         + match kind {
             "manifest" => 3,
             "entry" => 2,
@@ -57,6 +84,17 @@ fn rank(path: &str, terms: &BTreeSet<&str>) -> (usize, &'static str) {
             _ => 0,
         };
     (score, kind)
+}
+
+// Cargo builds each file here as a crate of its own, so its modules are beside it.
+fn crate_root(dir: &str, name: &str) -> bool {
+    matches!(name, "lib.rs" | "main.rs")
+        || dir == "src/bin"
+        || dir.ends_with("/src/bin")
+        || matches!(
+            dir.rsplit('/').next(),
+            Some("tests" | "benches" | "examples")
+        ) && !dir.split('/').any(|part| part == "src")
 }
 
 // These are navigation hints, not a parser or dependency resolution. Never
@@ -71,7 +109,7 @@ fn links<'a>(path: &str, text: &str, paths: &[&'a str]) -> Vec<&'a str> {
         format!("{dir}/")
     };
     let rust = path.ends_with(".rs");
-    if rust && !matches!(name, "lib.rs" | "main.rs" | "mod.rs") {
+    if rust && name != "mod.rs" && !crate_root(dir, name) {
         prefix.push_str(name.trim_end_matches(".rs"));
         prefix.push('/');
     }
@@ -88,6 +126,7 @@ fn links<'a>(path: &str, text: &str, paths: &[&'a str]) -> Vec<&'a str> {
             let decl = decl
                 .strip_prefix("pub ")
                 .or_else(|| decl.strip_prefix("pub(crate) "))
+                .or_else(|| decl.strip_prefix("pub(super) "))
                 .unwrap_or(decl);
             let Some(module) = decl.strip_prefix("mod ").and_then(|s| s.strip_suffix(';')) else {
                 continue;
@@ -140,8 +179,7 @@ fn links<'a>(path: &str, text: &str, paths: &[&'a str]) -> Vec<&'a str> {
 impl Project {
     pub fn project_map(&self, query: &str) -> Result<String> {
         let paths = self.tool_paths();
-        let query = query.to_lowercase();
-        let terms = words(&query).collect();
+        let terms = words(query).collect();
         let mut ranked: Vec<_> = paths
             .iter()
             .map(|&path| {
@@ -224,6 +262,86 @@ mod tests {
         for absent in ["private", "external", "missing", "hidden"] {
             assert!(!map.contains(absent));
         }
+        Ok(())
+    }
+
+    fn sample(paths: &[(&str, &str)]) -> Project {
+        let mut project = Project::default();
+        for (path, body) in paths {
+            project
+                .0
+                .insert((*path).into(), (STANDARD.encode(body), false));
+        }
+        project
+    }
+
+    #[test]
+    fn project_map_matches_words_inside_joined_names() -> Result<()> {
+        let project = sample(&[
+            ("a/index.ts", ""),
+            ("src/UserService.ts", ""),
+            ("src/HTTPServer.go", ""),
+            ("src/userServiceHelper.ts", ""),
+            ("webApp/zeta.ts", ""),
+        ]);
+        let order = |query: &str| -> Result<Vec<String>> {
+            let map = project.project_map(query)?;
+            Ok(map
+                .lines()
+                .skip(1)
+                .filter_map(|line| line.split_whitespace().nth(1))
+                .map(str::to_owned)
+                .collect())
+        };
+        for (query, first) in [
+            ("fix the user service", "src/UserService.ts"),
+            ("UserService", "src/UserService.ts"),
+            ("userservice", "src/UserService.ts"),
+            ("helper", "src/userServiceHelper.ts"),
+            ("server", "src/HTTPServer.go"),
+            ("http", "src/HTTPServer.go"),
+            ("app", "webApp/zeta.ts"),
+        ] {
+            assert_eq!(
+                order(query)?.first().map(String::as_str),
+                Some(first),
+                "{query}"
+            );
+        }
+        assert_eq!(
+            order("UserService")?.get(1).map(String::as_str),
+            Some("src/userServiceHelper.ts")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn project_map_links_modules_of_rust_crate_roots() -> Result<()> {
+        let map = sample(&[
+            ("tests/api.rs", "mod common;"),
+            ("tests/common/mod.rs", "pub(super) mod server;"),
+            ("tests/common/server.rs", ""),
+            ("crates/core/benches/speed.rs", "mod data;"),
+            ("crates/core/benches/data.rs", ""),
+            ("src/bin/tool.rs", "mod args;"),
+            ("src/bin/args.rs", ""),
+            ("src/parser.rs", "mod args;"),
+            ("src/args.rs", ""),
+            ("src/tests/case.rs", "mod args;"),
+            ("src/tests/args.rs", ""),
+        ])
+        .project_map("")?;
+        for link in [
+            "tests/api.rs -> tests/common/mod.rs",
+            "tests/common/mod.rs -> tests/common/server.rs",
+            "crates/core/benches/speed.rs -> crates/core/benches/data.rs",
+            "src/bin/tool.rs -> src/bin/args.rs",
+        ] {
+            assert!(map.contains(link), "{link}\n{map}");
+        }
+        // An ordinary module keeps its children in a directory of its own name.
+        assert!(!map.contains("src/parser.rs ->"), "{map}");
+        assert!(!map.contains("src/tests/case.rs ->"), "{map}");
         Ok(())
     }
 
