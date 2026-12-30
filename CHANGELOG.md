@@ -22,6 +22,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 - Recognize Rust tests marked `#[should_panic]`, and doctests, when comparing test runs. One such failure made the whole `Failures:` line `unknown`, so OneTool could ask the model to repair tests that already failed before the task. A passing doctest hid that other tests were fixed. A changed test file with `#[should_panic]`, also with `expected`, left its [preserved regression](docs/workspace.md#preserved-test-copies) `unavailable`, so `--publish verified` held the edits.
 - Recognize more file names when a request says to leave [tests, documentation or dependencies](docs/cli.md#protected-files) alone, such as `TestFoo.java`, `login.cy.ts`, `e2e/`, `App.Tests/`, `guide.mdx`, `App.csproj`, `pubspec.yaml` and `requirements/dev.txt`. A change to them was synced; now it is held.
 - Stop refusing another ChatGPT account in `onetool login` after `onetool logout`. OneTool ended with `unexpected ChatGPT account`. While still signed in, another account is refused with a message that says to log out first.
+- Update the Linux keychain connection to zbus 6.11, which fixes [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740). One message from another local program could cut OneTool off from the keychain or use up its memory.
 
 ## [0.8.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.8.0) - 2026-12-27
 
