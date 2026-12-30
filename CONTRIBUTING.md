@@ -34,7 +34,7 @@ The check lists missing lines and fails if any instrumented Rust line on the cur
 
 See [task outcome metrics](docs/outcomes.md) for the account-free `-Suite outcomes` runner and its PowerShell contract test. Keep scripted results separate from live evaluations.
 
-Run `pwsh -NoProfile -File ./tests/automation.ps1 -ExitCriteria` with PowerShell 7.4+, Cargo and the Linux Docker prerequisites above for the v0.0.11 source checks. It validates redirected JSON and JSONL against local schemas and tests unattended approval with stdin held open, private previews, recovery after interruption and legacy resume. The fixtures use temporary projects and loopback responses, not a live account. Omit `-ExitCriteria` for the automation suite and schema checks alone.
+Run `pwsh -NoProfile -File ./tests/automation.ps1 -ExitCriteria` with PowerShell 7.4+, Cargo and the Linux Docker prerequisites above for the automation checks. It validates redirected JSON and JSONL against local schemas and tests unattended approval with stdin held open, private previews, recovery after interruption and legacy resume. The fixtures use temporary projects and loopback responses, not a live account. Omit `-ExitCriteria` for the automation suite and schema checks alone.
 
 Run `cargo test --locked -j 1 acceptance::turns:: -- --test-threads=1 --nocapture` to measure a 97-turn loopback task and check capped resume. The timing includes CLI startup, Docker and local checkpoint writes. Fixture usage is synthetic; it does not measure live inference costs.
 

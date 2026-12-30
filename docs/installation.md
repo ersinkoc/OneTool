@@ -30,11 +30,11 @@ sh -c 'installer=$(curl -qfsSL https://github.com/ersinkoc/OneTool/releases/down
 
 ### What the installers check
 
-Installers check `SHA256SUMS` and `--version` before replacement. Checksums detect corruption, not publisher identity. The published v0.0.11 scripts do not verify provenance. The v0.1.0 and later installers additionally require a recent, authenticated GitHub CLI (`gh attestation verify`) for downloads. They reject missing or invalid provenance before running the binary, including downloads of unattested v0.0.11. v0.1.0 is the first release with attested binaries.
+Installers check `SHA256SUMS` and `--version` before replacement. Checksums detect corruption, not publisher identity. For downloads they also require a recent, authenticated GitHub CLI (`gh attestation verify`), and reject missing or invalid provenance before running the binary. Releases before v0.1.0 have no provenance.
 
 For release builds, run `release.yml` manually **on the matching protected `vVERSION` tag**, not on a branch. It attests each tested native binary. Publish the exact outputs without rebuilding. Verification requires the `ersinkoc/OneTool` repository, that workflow, the release tag and GitHub-hosted runners. Protect tag creation and workflow changes; provenance identifies the build, not the safety of the source. It is not OS code signing or notarization. On mismatch, stop and download a fresh copy. Do not bypass local security controls.
 
-The Windows installer (v0.1.0 and later) retries brief access or sharing failures during installation and cleanup. It does not rerun the download or version check. If a lock persists, close running OneTool processes and retry. A separate cleanup warning identifies a leftover temporary file; the original error explains why installation stopped.
+The Windows installer retries brief access or sharing failures during installation and cleanup. It does not rerun the download or version check. If a lock persists, close running OneTool processes and retry. A separate cleanup warning identifies a leftover temporary file; the original error explains why installation stopped.
 
 ## Build from source
 
@@ -74,7 +74,7 @@ In the source build, `doctor` also suggests [development profiles](runtime.md#re
 | Symptom | What to check |
 | --- | --- |
 | `onetool` not found | Open a new terminal or rerun the [installer](../README.md#install). |
-| No prompt or `--resume` option | Check `--version` using the full executable path. The v0.0.1 release has no coding sessions. Use the 0.1.0 binary. |
+| No prompt or `--resume` option | Check `--version` using the full executable path. An old copy may come first on your PATH. [Install the latest release](../README.md#install). |
 | Docker won't start | `docker info --format '{{.OSType}}'` should print `linux`. Check Docker Desktop file sharing for your temporary directory. |
 | Login expired | Close the active prompt, then run `onetool login` again. |
 | Export failed | Choose a new path under an existing writable parent. Export again from the checkpoint. |
