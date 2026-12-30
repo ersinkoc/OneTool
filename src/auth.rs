@@ -33,6 +33,17 @@ struct State {
     grant: Option<Grant>,
 }
 
+impl State {
+    fn admits(&self, subject: &str) -> Result<()> {
+        // Logout keeps the subject, but only a live grant ties it to an account.
+        ensure!(
+            self.grant.is_none() || self.subject.as_deref().is_none_or(|s| s == subject),
+            "signed in with another ChatGPT account; run onetool logout first"
+        );
+        Ok(())
+    }
+}
+
 #[derive(Serialize, Deserialize, PartialEq)]
 struct Grant {
     access: String,
@@ -273,10 +284,7 @@ impl Login {
             .await?;
         let sub = identity(jwt, &keys, &client, &nonce)
             .map_err(|_| anyhow::anyhow!("ChatGPT identity validation failed"))?;
-        ensure!(
-            account.state.subject.as_ref().is_none_or(|s| s == &sub),
-            "unexpected ChatGPT account"
-        );
+        account.state.admits(&sub)?;
         account.state.grant = Some(reply.grant(None)?);
         account.state.client = Some(client);
         account.state.subject = Some(sub);

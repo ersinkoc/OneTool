@@ -102,6 +102,11 @@ async fn logout_retires_key_only_after_revocation_and_local_commit() -> Result<(
     assert!(!vault::contains(&id));
     let signed_out: State = serde_json::from_slice(&fs::read(&path)?)?;
     assert!(signed_out.grant.is_none());
+    // Another account may sign in now, but not over a grant still in use.
+    signed_out.admits("another-subject")?;
+    fixture().admits("fixture-private-subject")?;
+    let error = fixture().admits("another-subject").unwrap_err().to_string();
+    assert!(error.contains("onetool logout") && !error.contains("subject"));
     assert!(login.account().await?.state == signed_out);
     Ok(())
 }

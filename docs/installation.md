@@ -81,4 +81,4 @@ In the source build, `doctor` also suggests [development profiles](runtime.md#re
 
 ## Uninstall
 
-Run `onetool logout` before removing the binary and the OneTool entry from your PATH or shell profile. Logout revokes the refresh grant and clears local tokens. It retains the client registration and saved projects.
+Run `onetool logout` before removing the binary and the OneTool entry from your PATH or shell profile. Logout revokes the refresh grant and clears local tokens. It retains the client registration and saved projects. OneTool refuses another ChatGPT account until you run `onetool logout`.
