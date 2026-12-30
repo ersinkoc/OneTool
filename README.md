@@ -9,7 +9,17 @@ OneTool is a terminal coding agent written in Rust. Ask ChatGPT to inspect a pro
 
 [Quick start](#quick-start) · [CLI reference](docs/cli.md) · [Changelog](CHANGELOG.md) · [Roadmap](roadmap.md) · [Contributing](CONTRIBUTING.md) · [MIT](LICENSE)
 
-> **Before you run:** Since v0.1.0, new synchronized sessions ask before writing to your project by default. `--mode auto` can write without asking. `--publish` alone selects `auto` with the specified policy. **v0.0.11 still syncs automatically** unless you choose `--mode edit`. Resuming keeps the saved policy. Bash runs without approval. The tools run offline, but prompts and tool results go to OpenAI. Start with `--isolated` for an empty workspace without write-back.
+```sh
+onetool 'Fix the parser. Do not change the tests.'
+```
+
+- **Four tools, one offline workspace.** The model searches, reads, patches and runs Bash in Docker without network access, on a filtered copy of your project.
+- **You approve the changes.** New sessions show a diff and ask before writing to your project. Conflicts, deletions and renames block the sync.
+- **Checks you can see.** OneTool runs supported Rust and Python test suites itself, compares them with the state before the task and reports what passed, failed or did not run.
+- **Files that must stay the same.** Name tests, documentation, dependencies or a file in your request, and OneTool [holds the whole sync](docs/cli.md#protected-files) if they change, until you approve.
+- **Saved sessions.** Continue a conversation, or an interrupted task or queue, from a local checkpoint.
+
+> **Before you run:** Bash runs in the sandbox without approval. The tools are offline, but prompts, tool results and the file names of small projects go to OpenAI. `--mode auto`, or `--publish always` or `verified`, can write to your project without asking. Start with `--isolated` for an empty workspace without write-back. Sessions saved by an older version [keep their policy](docs/compatibility.md), which may sync automatically. Close older OneTool processes before you upgrade.
 
 ## Install
 
@@ -70,20 +80,45 @@ Use `/help` for commands. To keep the files outside OneTool, use `/export ../cal
 Run `onetool doctor` from the project directory to check local login, Docker, the two pinned images and workspace limits. It makes no changes. Follow any printed `docker pull` commands for missing images. The first run may download an image.
 
 ```sh
-onetool --mode edit --name calc -i 'Add tests for the calculator and run them.'
+onetool --name calc -i 'Add tests for the calculator and run them.'
 ```
 
-`--mode edit` asks before writing changes on v0.0.11 and later. Without an explicit mode or policy, new synchronized sessions sync automatically on v0.0.11 but ask first in v0.1.0. [Existing sessions keep their saved mode](docs/compatibility.md); [this table](docs/compatibility.md#defaults-modes-and-exit-codes) shows what each command combination selects and how it exits. `-i` keeps the prompt open after the task. After `/exit`, continue from the same directory:
+OneTool shows the diff and asks before it writes. `-i` keeps the prompt open after the task. After `/exit`, continue from the same directory:
 
 ```sh
 onetool --resume calc 'Test negative inputs too.'
 ```
 
+OneTool edits only when it recognizes a request for a change, in English or Turkish. Questions and unclear requests stay read-only. Check the `PLAN` line; start with `Edit:` to ask for changes or `Read-only:` to [block them](docs/cli.md#planning-and-verification).
+
 To queue work, separate prompts with `---` on its own line and run `onetool --file tasks.md`. [Task lists and interruption recovery](docs/cli.md#task-lists)
+
+## Choose how it works
+
+A [mode](docs/cli.md#working-modes) says what the model may do. A session keeps its mode.
+
+| Mode | Use it to | Edits |
+| --- | --- | --- |
+| `--mode edit` (default in a project) | Change code | Asks before writing to your project |
+| `--mode ask` | Understand code | None |
+| `--mode plan` | Outline a change | None |
+| `--mode review` | Find issues | None |
+| `--mode auto` | Work without prompts | Syncs automatically, even if checks fail |
+
+A [publish policy](docs/cli.md#publish-policies) says when edits reach your project. `--publish` without a mode selects `auto` with that policy.
+
+| Policy | Edits reach your project |
+| --- | --- |
+| `--publish ask` | After you approve the diff |
+| `--publish verified` | Only when all required suites pass on the exact copy being synced |
+| `--publish never` | Never. Review with `/diff` or copy them out with `/export` |
+| `--publish always` | After every task, even if checks fail |
+
+[This table](docs/compatibility.md#defaults-modes-and-exit-codes) shows what each combination selects and how it exits.
 
 ## Automatic synchronization
 
-1. Before each new prompt, OneTool copies eligible files, including uncommitted edits, into a private `/work` directory. The host project is not mounted. The limit is **4,096 files and 8 MiB total**; for more, [choose the part a task needs](docs/workspace.md#large-projects).
+1. Before each new prompt, OneTool copies eligible files, including uncommitted edits, into a private `/work` directory. The host project is not mounted. The limit is **4,096 files and 8 MiB total** after filtering.
 2. Tools share that copy. `SANDBOX` reports changes there. A completed answer does not prove that tests passed.
 3. After the answer and any required approval, OneTool checks for conflicts, backs up the starting snapshot and applies eligible additions and edits. Only `Synced` confirms local writes. Deletions and renames block sync. Writes are atomic per file, not per batch.
 
@@ -91,30 +126,62 @@ Exclude sensitive files with `.onetoolignore` **before** starting. Filters canno
 
 **Conflict?** Preserve local edits and run `onetool --resume NAME --export ../recovered` to compare a separate copy. [File filters, permissions, backups and recovery](docs/workspace.md)
 
+### Large projects
+
+A project with more files still works if each task gets only the part it needs. Name that part with `--only`, which comes **after v0.8.0**. With v0.8.0, [leave the rest out with `.onetoolignore`](docs/workspace.md#large-projects) at the project root.
+
+```sh
+onetool doctor --only services/api --only libs     # Does this part fit?
+onetool --only services/api --only libs 'Fix the failing test'
+```
+
+`/only` at the prompt changes the selection between tasks. Checks then cover the selected part only; run the full test suite before you commit.
+
+## Verification
+
+OneTool checks supported Rust and Python projects in disposable offline copies and compares fixes and refactors with the state before the task. If a check fails, it can ask the model for up to two repairs.
+
+- `/plan` shows the goal, steps and remaining checks, `/checks` the results.
+- `/verify` reruns the selected suites. `/verify COMMAND` runs one more check on the saved copy.
+- [Preserved regressions](docs/cli.md#preserved-regressions) run compatible original tests against the new code, so weakening a test does not hide a failure.
+- [Milestones](docs/cli.md#dependent-milestones) split a larger task into steps that each need a passing check.
+- For dependencies, [prepare a pinned Rust or Python project](docs/runtime.md#reproducible-development-profiles) with `onetool prepare`. `onetool doctor` reports likely offline gaps without running project code.
+
+**Verification and sync are separate.** A passing check applies only to the tested snapshot. After an unverified answer you can still approve the edits, and `--mode auto` syncs them. Use `--publish verified` to hold them. See [workflow selection and limits](docs/cli.md#planning-and-verification).
+
+## Commands at the prompt
+
+| Type | To |
+| --- | --- |
+| `/status`, `/usage`, `/budget` | See the outcome, tokens and limits |
+| `/changes`, `/diff [PATH]` | Review what the last task changed |
+| `/plan`, `/checks`, `/verify` | Inspect and rerun checks |
+| `/history`, `/output`, `/last` | Read tool calls, Bash results and the last answer again |
+| `/map WORDS`, `/context` | Find relevant files, see what the session remembers |
+| `/checkpoints`, `/undo N` | List backups and [preview a restore](docs/cli.md#restore-a-project) |
+| `/compact` | Summarize older history |
+| `/export DIR`, `/resume NAME`, `/exit` | Copy the files, switch sessions, leave |
+
+[All prompt commands](docs/cli.md#prompt-commands)
+
+**Limits.** Coding tasks have no default turn limit. Cap one with `--turns`, `--task-seconds`, `--tokens` or `--repairs`, or [set defaults](docs/cli.md#session-configuration).
+
+**Guidance.** `--agents-md` sends the project's [`AGENTS.md` files](docs/cli.md#project-guidance) and `--memory` your [saved notes](docs/cli.md#project-memory) to the model. Both are off unless you ask.
+
+**Scripts.** Use `--json` for one result, `--jsonl` for a stream of [events](docs/cli.md#machine-output) and `--non-interactive` to stop with exit code `3` when approval is needed. [Export a saved result](docs/cli.md#export-a-saved-task-result) as JSON or Markdown.
+
 ## Documentation
 
 | Guide | Contents |
 | --- | --- |
 | [Installation](docs/installation.md) | Supported architectures, PATH, offline setup, build, [troubleshooting](docs/installation.md#troubleshooting) and uninstall |
 | [CLI reference](docs/cli.md) | [Session configuration](docs/cli.md#session-configuration), prompts, queues, output and token totals |
-| [Review and recovery](docs/workspace.md) | [Inspect test changes](docs/workspace.md#reviewing-test-changes), [recover conflicts](docs/workspace.md#conflicts-and-recovery) or [restore published edits](docs/cli.md#restore-a-project) |
+| [Sync and recovery](docs/workspace.md) | [File filters](docs/workspace.md#which-files-are-included), [large projects](docs/workspace.md#large-projects), [inspect test changes](docs/workspace.md#reviewing-test-changes), [recover conflicts](docs/workspace.md#conflicts-and-recovery) or [restore published edits](docs/cli.md#restore-a-project) |
 | [Upgrading from an earlier version](docs/compatibility.md) | Back up sessions, check CLI and checkpoint compatibility, roll back on a copy |
 | [Development benchmarks](docs/benchmarks.md) | Project size and resource limits, [task outcomes](docs/outcomes.md) and [platform coverage](docs/kanban.md#ot-core-06--cross-platform-native-acceptance-matrix) |
 | [Runtime limits](docs/runtime.md) | Docker resources, retries, deadlines, context and compaction |
 | [Security and privacy](SECURITY.md) | Data sent to OpenAI, local storage and private reporting |
 | [Contributing](CONTRIBUTING.md) | Development setup, tests and pull requests |
-
-**Review and automation:** Use [`--mode review`](docs/cli.md#working-modes) for read-only inspection or `--mode edit` for approval before sync. [Export a saved result](docs/cli.md#export-a-saved-task-result) or stream [JSONL events](docs/cli.md#machine-output). With `--non-interactive`, pending approval stops the queue with exit code `3`.
-
-**Session controls:** Review saved decisions with `/context`, find relevant files with `/map`, inspect verification with `/checks` and shorten older history with `/compact`. Use [publication policies](docs/cli.md#publish-policies) to require passing checks or approval before writing edits back. Use `--mode auto` to opt into automatic sync even if checks fail. Close older processes before upgrading; do not resume restricted sessions with older binaries.
-
-**Long tasks:** Coding prompts have no default turn limit. Set `--turns N` to cap usage per prompt. Use `/history` to inspect recent tool calls or `--tool-details off` to hide automatic previews. Disposable `run` is unchanged.
-
-**New in v0.1.0:** [Prepare a pinned Rust or Python project](docs/runtime.md#reproducible-development-profiles) with reviewed offline sources using `onetool prepare`. [Preserved regressions](docs/cli.md#preserved-regressions) check compatible original Rust and Python tests against current code. Weakening a test can leave the current suite green while verification fails.
-
-**Planning and verification.** In four-tool sessions, start a question with `Read-only:` to restrict the agent to search and file reads. `/plan` shows the saved goal, steps, remaining checks and pause reason. OneTool checks supported Rust and Python projects in disposable offline copies, compares bug fixes and refactors with a baseline, and can request up to two repair rounds. Use `/verify` to rerun selected checks or `/verify COMMAND` for a separate check on the saved snapshot. `doctor` reports likely offline gaps without running project code.
-
-**Verification and sync are separate.** A passing check applies only to the tested snapshot. An unverified answer can still sync eligible edits. Use `--isolated` to prevent write-back. See [workflow selection and limits](docs/cli.md#planning-and-verification) and [roadmap evidence](roadmap.md#v006--adaptive--verified-agent).
 
 ## Model contract
 

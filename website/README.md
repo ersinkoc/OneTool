@@ -4,7 +4,7 @@ Next.js App Router project. Use Node.js 22 LTS or newer and a full repository ch
 
 ```sh
 cd website
-npm install
+npm ci
 npm run dev
 ```
 
@@ -32,10 +32,6 @@ The tracked `.github/workflows/pages.yml` is the only workflow source. The local
 The production workflow builds from the full checkout, validates the domain and exported HTML links, and deploys only `website/out`. Updates to the website, documentation and release notes trigger a rebuild. No personal token or `gh-pages` branch is needed.
 
 Pull requests to `main` run the export and link checks at `/` without uploading or deploying a site.
-
-## TypeScript 7 migration
-
-Keep 5.9 locked for now. In a separate upgrade, check the project against 6.x deprecation diagnostics, then validate the stable 7.x compiler and its native bindings with the installed Next.js version, React/Node types and the Next TypeScript plugin on Node 22. Regenerate the npm lock, confirm the local `tsc --version`, run `npm run typecheck`, then run the Pages export and link checks above before merging.
 
 ## Local server checks
 

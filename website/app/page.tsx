@@ -10,7 +10,7 @@ const guides = [
   ['Installation', 'Platform support, offline setup and troubleshooting', '/docs/installation'],
   ['Security & privacy', 'Data sent to OpenAI and stored locally', '/docs/security'],
   ['CLI reference', 'Prompts, task lists and saved sessions', '/docs/cli'],
-  ['Workspace', 'File filters, sync conflicts and recovery', '/docs/workspace'],
+  ['Workspace', 'File filters, large projects and recovery', '/docs/workspace'],
   ['Runtime', 'Docker resources, context and retries', '/docs/runtime'],
   ['Contribute', 'Set up a build and submit a change', '/docs/contributing'],
 ];
@@ -159,6 +159,8 @@ export default function Home() {
             <p>Check <code>/checks</code> for results. <code>--publish verified</code> holds changes if any required suite fails or results are missing. <code>--mode auto</code> alone can sync even after a failure. In a terminal, you also see what the model wrote about the failure, marked as not verified.</p></details>
           <details><summary>Can I work on an existing project?</summary>
             <p>Yes. Open a trusted project in your terminal and run <code>onetool --mode review</code> for a read-only assessment. Start a new <a href="#publish">editing session</a> to apply fixes.</p></details>
+          <details><summary>What if my project has thousands of files?</summary>
+            <p>One task can use up to 4,096 files and 8 MiB after filtering. Run <code>onetool doctor</code> to check. Leave out what a task doesn’t need with <code>.onetoolignore</code>. After v0.8.0, you can also pick a part for one session with <code>--only services/api</code>. <a href={sitePath('/docs/workspace/#large-projects')}>Work on a large project</a>.</p></details>
           <details><summary>How do I return to a task?</summary>
             <p>Start with <code>onetool --name demo</code> and reopen it with <code>onetool --resume demo</code>. One-shot tasks started with <code>onetool run</code> don’t save a session.</p></details>
         </div>
