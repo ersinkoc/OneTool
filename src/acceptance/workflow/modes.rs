@@ -51,7 +51,19 @@ async fn working_mode_isolated_edit_and_auto() -> Result<()> {
     assert_eq!(state["version"], 1);
     assert!(state.get("mode").is_none());
     let switch = invoke(root, &["--mode", "review"], "/resume normal\n", &[], false).await?;
-    assert!(switch.stderr.contains("different --mode"));
+    assert!(switch.stderr.contains("RESUME blocked: different --mode"));
+    // Nor may the next piped line become a task of the session that is open.
+    for name in ["normal", "missing"] {
+        let input = format!("/resume {name}\nEdit note.txt\n");
+        let args = ["--name", "other", "--mode", "review"];
+        let stopped = invoke(root, &args, &input, &[], false).await?;
+        assert!(
+            stopped.stderr.contains("RESUME blocked"),
+            "{}",
+            stopped.stderr
+        );
+        assert!(stopped.requests.is_empty(), "{name}");
+    }
     Ok(())
 }
 

@@ -546,7 +546,7 @@ impl Session {
                 }
             }
             repl::Event::Only(arg) => {
-                repl::refused(self.change_only(&arg, dir, cwd, account))?;
+                repl::allowed("ONLY", self.change_only(&arg, dir, cwd, account))?;
             }
             repl::Event::Tasks(tasks) => self.enqueue(tasks)?,
         }
@@ -800,15 +800,19 @@ async fn run_session(
             | repl::Event::Preview(..)
             | repl::Event::Restore(..) => anyhow::bail!("no snapshot yet"),
             repl::Event::Only(arg) => {
-                repl::refused(startup::first_only(
-                    &mut only, &arg, isolated, &cwd, account,
-                ))?;
+                let changed = startup::first_only(&mut only, &arg, isolated, &cwd, account);
+                repl::allowed("ONLY", changed)?;
             }
             repl::Event::Tasks(tasks) => queue = tasks,
             repl::Event::Resume(next, saved, owner) => {
-                config.check(&saved)?;
-                limits.check(&saved)?;
-                saved.check_only(only.as_ref())?;
+                let allowed = config
+                    .check(&saved)
+                    .and_then(|()| limits.check(&saved))
+                    .and_then(|()| saved.check_open(isolated, &cwd, account))
+                    .and_then(|()| saved.check_first(publish, only.as_ref(), mode));
+                if !repl::allowed("RESUME", allowed)? {
+                    continue;
+                }
                 _owner = owner;
                 name = next;
                 dir = root.join(format!("session-{name}"));
@@ -860,10 +864,7 @@ async fn run_session(
     };
     use automation::Delivery;
     loop {
-        if let Some(workspace) = &session.workspace {
-            ensure!(!isolated, "--isolated cannot open a synchronized session");
-            workspace.check(&cwd, account)?;
-        }
+        session.check_open(isolated, &cwd, account)?;
         if !session.mode.automatic() {
             eprintln!("MODE     {:?}", session.mode);
         }
@@ -914,12 +915,17 @@ async fn run_session(
         match repl::read(&name, &root, Some(&session), &limits).await? {
             repl::Event::Exit => break,
             repl::Event::Resume(next, saved, owner) => {
-                config.check(&saved)?;
-                limits.check(&saved)?;
+                let allowed = config
+                    .check(&saved)
+                    .and_then(|()| limits.check(&saved))
+                    .and_then(|()| saved.check_open(isolated, &cwd, account))
+                    .and_then(|()| saved.check_switch(publish, only.as_ref(), session.mode));
+                if !repl::allowed("RESUME", allowed)? {
+                    continue;
+                }
                 _owner = owner;
                 name = next;
                 dir = root.join(format!("session-{name}"));
-                saved.check_switch(publish, only.as_ref(), session.mode)?;
                 session = *saved;
             }
             event => {

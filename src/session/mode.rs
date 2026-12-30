@@ -3,6 +3,7 @@ use super::{Policy, Session, Workspace};
 use crate::project::sync::Only;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// A session whose unpublished changes are subject to protected files.
 const PROTECTED: u8 = 4;
@@ -79,7 +80,36 @@ impl Session {
             publish.is_none_or(|policy| self.policy == policy),
             "different --publish policy; reopen this session directly"
         );
-        self.check_mode(Some(open))
+        ensure!(
+            self.mode == open,
+            "different --mode; reopen this session directly"
+        );
+        Ok(())
+    }
+
+    /// The same before the first task: nothing is open, so --mode decides, and
+    /// --publish may still change the policy.
+    pub(super) fn check_first(
+        &self,
+        publish: Option<Policy>,
+        only: Option<&Only>,
+        mode: Option<WorkingMode>,
+    ) -> Result<()> {
+        self.check_only(only)?;
+        ensure!(
+            publish.is_none() || self.workspace.is_some(),
+            "--publish requires a synchronized session"
+        );
+        self.check_mode(mode)
+    }
+
+    /// Whether this session can run in this directory.
+    pub(super) fn check_open(&self, isolated: bool, cwd: &Path, account: &Path) -> Result<()> {
+        if let Some(workspace) = &self.workspace {
+            ensure!(!isolated, "--isolated cannot open a synchronized session");
+            workspace.check(cwd, account)?;
+        }
+        Ok(())
     }
 
     /// /resume never changes the part that another session works on, and never

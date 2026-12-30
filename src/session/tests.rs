@@ -478,7 +478,7 @@ fn resume_from_the_prompt_refuses_another_policy_then_another_mode() -> Result<(
     saved.policy = Policy::Never;
     saved.mode = WorkingMode::Edit;
     let publish = "different --publish policy; reopen this session directly";
-    let mode = "different --mode; resume without --mode or start a new session";
+    let mode = "different --mode; reopen this session directly";
     for (requested, open, refusal) in [
         (None, WorkingMode::Edit, None),
         (Some(Policy::Never), WorkingMode::Edit, None),
@@ -494,6 +494,31 @@ fn resume_from_the_prompt_refuses_another_policy_then_another_mode() -> Result<(
             "{requested:?} {open:?}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_refused_resume_keeps_a_terminal_open_and_stops_piped_input() -> Result<()> {
+    use super::repl::settle;
+    let refusal = || Err(anyhow::anyhow!("different --mode"));
+    assert!(settle("RESUME", Ok(()), true)? && settle("RESUME", Ok(()), false)?);
+    assert!(!settle("RESUME", refusal(), true)?);
+    let stopped = settle("RESUME", refusal(), false).unwrap_err();
+    assert_eq!(format!("{stopped:#}"), "RESUME blocked: different --mode");
+    // A session of another directory is refused before the prompt switches to it.
+    let tmp = tempfile::tempdir()?;
+    let (here, there) = (tmp.path().join("here"), tmp.path().join("there"));
+    fs::create_dir(&here)?;
+    fs::create_dir(&there)?;
+    let account = tmp.path().join("account");
+    fs::create_dir(&account)?;
+    let mut saved = Session::new("demo".into(), None, ["goal".into()].into())?;
+    saved.check_open(true, &there, &account)?;
+    saved.workspace = Some(super::Workspace::bind(&here, &account)?);
+    saved.check_open(false, &here, &account)?;
+    let elsewhere = saved.check_open(false, &there, &account).unwrap_err();
+    assert!(elsewhere.to_string().contains("original project directory"));
+    assert!(saved.check_open(true, &here, &account).is_err());
     Ok(())
 }
 

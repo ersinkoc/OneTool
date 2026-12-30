@@ -182,7 +182,7 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 | `/help` | Show available commands. |
 | `/sessions` | List saved project names. |
 | `/storage [NAME]` | [List saved session sizes or inspect one session](#session-storage) without resuming it. |
-| `/resume NAME` | Switch to a project and continue any unfinished tasks. |
+| `/resume NAME` | Switch to a session and continue any unfinished tasks. It must belong to this directory and have the mode of the open session, and match `--publish` and `--only` if you started with them. If it is refused, the prompt stays where it was. If input is piped, a failed `/resume` ends the run. |
 | `/checkpoints` | List this session’s [pre-sync project backups](#restore-a-project). |
 | `/restore N` | Check backup N against the current session and preview affected paths without writes. |
 | `/undo N` | Preview reversing publication N, including any paths that would require deletion. |

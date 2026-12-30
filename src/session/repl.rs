@@ -156,16 +156,22 @@ pub(super) fn selected(only: &Only, size: Option<(usize, usize)>) {
     }
 }
 
-/// Keep the prompt open after a refused /only. Piped input stops instead: its
-/// next line would run on files that the refused command meant to leave out.
-pub(super) fn refused(result: Result<()>) -> Result<()> {
-    if let Err(error) = result {
-        if !io::IsTerminal::is_terminal(&io::stdin()) {
-            return Err(error.context("ONLY blocked"));
-        }
-        eprintln!("ONLY     {error:#}");
+/// Whether /only or /resume went through. The prompt stays open after a refusal.
+/// Piped input stops instead: its next line would run on files that the refused
+/// command meant to leave out, or in the session that it meant to leave.
+pub(super) fn allowed(label: &str, result: Result<()>) -> Result<bool> {
+    settle(label, result, io::IsTerminal::is_terminal(&io::stdin()))
+}
+
+pub(super) fn settle(label: &str, result: Result<()>, terminal: bool) -> Result<bool> {
+    let Err(error) = result else {
+        return Ok(true);
+    };
+    if !terminal {
+        return Err(error.context(format!("{label} blocked")));
     }
-    Ok(())
+    eprintln!("{label:<8} {error:#}");
+    Ok(false)
 }
 
 pub(super) enum Event {
@@ -639,6 +645,10 @@ pub(super) async fn read(
         match dispatch(&line, root, session, Some(limits), name) {
             Ok(Some(event)) => return Ok(event),
             Ok(None) => (),
+            // An unknown name too: the next piped line was meant for that session.
+            Err(error) if line.split_whitespace().next() == Some("/resume") => {
+                allowed("RESUME", Err(error))?;
+            }
             Err(error) => eprintln!("{error:#}"),
         }
     }

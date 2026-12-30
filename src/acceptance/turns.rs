@@ -51,11 +51,13 @@ async fn concurrent_sessions_share_account_not_checkpoints() -> Result<()> {
             &["--name", "second", "-i", "another task"],
             "/resume first\n/last\n/exit\n",
             &[answer("second answer")],
-            true,
+            false,
         )
         .await?;
-        assert!(second.stderr.contains("session first is already active"));
-        assert_eq!(second.stdout.matches("second answer").count(), 2);
+        let busy = "RESUME blocked: session first is already active";
+        assert!(second.stderr.contains(busy), "{}", second.stderr);
+        // The piped /last was meant for the other session.
+        assert_eq!(second.stdout.matches("second answer").count(), 1);
         for args in [["--resume", "first"], ["--name", "first"]] {
             let denied = invoke(root, &args, "", &[], false).await?;
             assert!(denied.stderr.contains("session first is already active"));

@@ -11,6 +11,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 ### Changed
 
 - When a project is over the limit of 4,096 files or 8 MiB, list its largest directories and files, in `onetool doctor` and at the start of a session, instead of only naming the limit. The limits are unchanged. A new guide shows how to [work on a part of a large project](docs/workspace.md#large-projects), and warns that starting in a subdirectory skips the ignore files above it.
+- End the run with an error when input is piped and `/resume NAME` fails because the session is unknown or already active. Before, the next line ran as a task of the session that was still open.
 
 ### Fixed
 
@@ -22,6 +23,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 - Recognize Rust tests marked `#[should_panic]`, and doctests, when comparing test runs. One such failure made the whole `Failures:` line `unknown`, so OneTool could ask the model to repair tests that already failed before the task. A passing doctest hid that other tests were fixed. A changed test file with `#[should_panic]`, also with `expected`, left its [preserved regression](docs/workspace.md#preserved-test-copies) `unavailable`, so `--publish verified` held the edits.
 - Recognize more file names when a request says to leave [tests, documentation or dependencies](docs/cli.md#protected-files) alone, such as `TestFoo.java`, `login.cy.ts`, `e2e/`, `App.Tests/`, `guide.mdx`, `App.csproj`, `pubspec.yaml` and `requirements/dev.txt`. A change to them was synced; now it is held.
 - Stop refusing another ChatGPT account in `onetool login` after `onetool logout`. OneTool ended with `unexpected ChatGPT account`. While still signed in, another account is refused with a message that says to log out first.
+- Keep the prompt open when `/resume NAME` is refused, for example because the session belongs to another directory or has another `--mode`. OneTool ended instead.
 - Update the Linux keychain connection to zbus 6.11, which fixes [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740). One message from another local program could cut OneTool off from the keychain or use up its memory.
 
 ## [0.8.0](https://github.com/ersinkoc/OneTool/releases/tag/v0.8.0) - 2026-12-27
