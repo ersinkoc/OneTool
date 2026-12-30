@@ -123,10 +123,10 @@ A request such as `Fix the parser. Do not change the tests.` or `Hatayı düzelt
 
 | Named in the request | Protected |
 | --- | --- |
-| Tests | Existing files in directories such as `tests/`, files such as `test_a.py`, `a_test.go` or `a.test.ts`, and tests inside Rust and Python source files. New test files are allowed |
-| Documentation | Existing files in `docs/` and `.md`, `.rst` and `.adoc` files |
+| Tests | Existing files in directories such as `tests/`, `e2e/` or `App.Tests/`, files such as `test_a.py`, `a_test.go`, `a.test.ts`, `a.cy.ts` or `TestA.java`, and tests inside Rust and Python source files. New test files are allowed |
+| Documentation | Existing files in `docs/` and `.md`, `.mdx`, `.markdown`, `.rst` and `.adoc` files |
 | README, changelog | Existing files with these names |
-| Dependencies | Existing manifests and lockfiles, such as `Cargo.toml`, `package.json` or `requirements.txt` |
+| Dependencies | Existing manifests and lockfiles, such as `Cargo.toml`, `package.json`, `requirements.txt`, `App.csproj` or `pubspec.yaml` |
 | A file with an extension | Every file whose path ends with that name, new ones included. Case does not matter |
 | An API, behavior, interface, signature or formatting | Nothing. No file stands for these, so only the model sees the limit |
 

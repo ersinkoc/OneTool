@@ -141,15 +141,20 @@ impl Rules {
         let lower = path.to_lowercase();
         let (dirs, name) = lower.rsplit_once('/').unwrap_or(("", &lower));
         let within = |names: &[&str]| dirs.split('/').any(|dir| names.contains(&dir));
-        let document = [".md", ".rst", ".adoc"].iter().any(|e| name.ends_with(e));
+        let document = [".md", ".mdx", ".markdown", ".rst", ".adoc"]
+            .iter()
+            .any(|e| name.ends_with(e));
+        // requirements/dev.txt
+        let requirement =
+            within(&["requirements"]) && (name.ends_with(".txt") || name.ends_with(".in"));
         (self.tests && test_file(path))
-            || (self.docs && (document || within(&["docs", "doc"])))
+            || (self.docs && (document || within(&["docs", "doc", "documentation"])))
             || (self.readme && name.starts_with("readme"))
             || (self.changelog
                 && ["changelog", "changes.", "history."]
                     .iter()
                     .any(|n| name.starts_with(n)))
-            || (self.dependencies && dependency_file(name))
+            || (self.dependencies && (dependency_file(name) || requirement))
             || self.named(path)
     }
 
@@ -219,28 +224,69 @@ fn ends_with(path: &str, name: &str) -> bool {
 }
 
 fn test_file(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or_default();
-    let stem = name.split('.').next().unwrap_or_default();
-    let lower = path.to_lowercase();
-    let mut dirs: Vec<_> = lower.split('/').collect();
-    let file = dirs.pop().unwrap_or_default();
-    dirs.iter().any(|dir| {
-        ["test", "tests", "__tests__", "spec", "specs", "testdata", "snapshots", "__snapshots__"]
-            .contains(dir)
-    }) || file.starts_with("test_")
+    let (dirs, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let (stem, extension) = name.split_once('.').unwrap_or((name, ""));
+    let file = name.to_lowercase();
+    dirs.split('/').any(test_dir)
+        || file.starts_with("test_")
         || (file.starts_with("test") && file.ends_with(".py"))
         || file == "conftest.py"
-        || [".test.", ".spec.", "_test.", "_tests.", "_spec.", "-test.", "-spec."]
-            .iter()
-            .any(|mark| file.contains(mark))
+        || [
+            ".test.", ".spec.", "_test.", "_tests.", "_spec.", "-test.", "-spec.", ".e2e.",
+        ]
+        .iter()
+        .any(|mark| file.contains(mark))
         || ["tests", "test"].contains(&stem)
-        // FooTest.java, FooTests.cs
-        || stem.ends_with("Test")
-        || stem.ends_with("Tests")
+        // FooTest.java, FooTests.cs, FooTestCase.php
+        || ["Test", "Tests", "TestCase"]
+            .iter()
+            .any(|end| stem.ends_with(end))
+        // Cypress. Elsewhere `cy` is Welsh, as in messages.cy.json.
+        || [".cy.js", ".cy.jsx", ".cy.ts", ".cy.tsx"]
+            .iter()
+            .any(|end| file.ends_with(end))
+        || (["java", "kt", "groovy", "scala"].contains(&extension) && jvm_test(stem))
+        // Java and Kotlin sources use this ending too, as in KeySpec.java.
+        || (["groovy", "scala"].contains(&extension) && stem.ends_with("Spec"))
+}
+
+/// `tests`, `unit_tests`, `App.Tests`, `AppTests` and `androidTest`.
+fn test_dir(dir: &str) -> bool {
+    const NAMES: [&str; 10] = [
+        "test",
+        "tests",
+        "__tests__",
+        "spec",
+        "specs",
+        "testdata",
+        "snapshots",
+        "__snapshots__",
+        "e2e",
+        "cypress",
+    ];
+    let lower = dir.to_lowercase();
+    NAMES.contains(&lower.as_str())
+        || dir.ends_with("Test")
+        || dir.ends_with("Tests")
+        || ["test", "tests"].iter().any(|end| {
+            lower
+                .strip_suffix(end)
+                .is_some_and(|rest| rest.ends_with(['.', '_', '-']))
+        })
+}
+
+/// Maven and Gradle conventions: `TestFoo` and `FooIT`. Elsewhere such names
+/// often belong to ordinary source, such as `TestRunner.tsx`.
+fn jvm_test(stem: &str) -> bool {
+    stem.strip_prefix("Test")
+        .is_some_and(|rest| rest.starts_with(char::is_uppercase))
+        || stem
+            .strip_suffix("IT")
+            .is_some_and(|rest| rest.ends_with(char::is_lowercase))
 }
 
 fn dependency_file(name: &str) -> bool {
-    const NAMES: [&str; 24] = [
+    const NAMES: [&str; 44] = [
         "cargo.toml",
         "cargo.lock",
         "package.json",
@@ -248,25 +294,49 @@ fn dependency_file(name: &str) -> bool {
         "npm-shrinkwrap.json",
         "yarn.lock",
         "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
         "bun.lock",
+        "deno.json",
+        "deno.jsonc",
+        "deno.lock",
         "pyproject.toml",
         "poetry.lock",
         "uv.lock",
+        "pdm.lock",
         "pipfile",
         "pipfile.lock",
         "setup.py",
         "setup.cfg",
         "go.mod",
         "go.sum",
+        "go.work",
+        "go.work.sum",
         "gemfile",
         "gemfile.lock",
         "pom.xml",
         "build.gradle",
         "build.gradle.kts",
+        "gradle.lockfile",
+        "libs.versions.toml",
         "composer.json",
         "composer.lock",
+        "directory.packages.props",
+        "packages.config",
+        "packages.lock.json",
+        "package.swift",
+        "package.resolved",
+        "pubspec.yaml",
+        "pubspec.lock",
+        "mix.exs",
+        "mix.lock",
+        "environment.yml",
+        "constraints.txt",
     ];
-    NAMES.contains(&name) || (name.starts_with("requirements") && name.ends_with(".txt"))
+    NAMES.contains(&name)
+        || (name.starts_with("requirements") && (name.ends_with(".txt") || name.ends_with(".in")))
+        || [".csproj", ".fsproj", ".vbproj", ".gemspec"]
+            .iter()
+            .any(|end| name.ends_with(end))
 }
 
 #[cfg(test)]
@@ -339,6 +409,56 @@ mod tests {
                 &["lexer.rs", "ba.py"],
             ),
             (&["api", "behavior"], &[], &["src/api.rs", "tests/a.rs"]),
+            // Names other languages and tools use.
+            (
+                &["tests"],
+                &[
+                    "src/TestParser.java",
+                    "src/ParserIT.java",
+                    "src/ParserSpec.scala",
+                    "src/ParserTestCase.php",
+                    "web/login.cy.ts",
+                    "web/login.e2e.ts",
+                    "e2e/login.ts",
+                    "cypress/support/a.ts",
+                    "MyApp.Tests/Parser.cs",
+                    "ParserTests/Helper.swift",
+                    "app/src/androidTest/A.kt",
+                    "unit_tests/a.c",
+                    "integration-tests/a.go",
+                ],
+                &[
+                    "src/Testimonial.java",
+                    "web/TestRunner.tsx",
+                    "src/AUDIT.java",
+                    "src/PodSpec.go",
+                    "src/KeySpec.java",
+                    "locales/app.cy.json",
+                    "latest/a.rs",
+                    "contests/a.rs",
+                    "src/Contest/a.cs",
+                ],
+            ),
+            (
+                &["docs"],
+                &["site/guide.mdx", "a.markdown", "documentation/a.txt"],
+                &["src/documentation.rs"],
+            ),
+            (
+                &["dependencies"],
+                &[
+                    "App/App.csproj",
+                    "Directory.Packages.props",
+                    "pubspec.yaml",
+                    "Package.swift",
+                    "gradle/libs.versions.toml",
+                    "a.gemspec",
+                    "requirements/dev.txt",
+                    "deno.json",
+                    "mix.exs",
+                ],
+                &["App/App.cs", "docs/requirements/a.md", "notes.txt"],
+            ),
         ] {
             let rules = rules(parts);
             for path in yes {
