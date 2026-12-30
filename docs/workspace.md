@@ -47,7 +47,7 @@ A repository with thousands of files works when the part a task needs fits the l
 
 Each line includes the subdirectories, so `services/web/` is also counted in `services/`. `"./*"` stands for the files directly in the project root. A file of 1 MiB or more can get its own line. Counting stops after five seconds; the totals then say `At least`.
 
-**Name what the task needs** with `--only`, from the project root. Repeat it for each file or directory. This option comes after v0.8.0; with v0.8.0, use the `.onetoolignore` list below.
+**Name what the task needs** with `--only`, from the project root. Repeat it for each file or directory. `--only` is available since v0.8.1; with an older version, use the `.onetoolignore` list below.
 
 ```sh
 onetool doctor --only services/api --only libs --only pyproject.toml

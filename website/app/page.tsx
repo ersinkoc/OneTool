@@ -160,7 +160,7 @@ export default function Home() {
           <details><summary>Can I work on an existing project?</summary>
             <p>Yes. Open a trusted project in your terminal and run <code>onetool --mode review</code> for a read-only assessment. Start a new <a href="#publish">editing session</a> to apply fixes.</p></details>
           <details><summary>What if my project has thousands of files?</summary>
-            <p>One task can use up to 4,096 files and 8 MiB after filtering. Run <code>onetool doctor</code> to check. Leave out what a task doesn’t need with <code>.onetoolignore</code>. After v0.8.0, you can also pick a part for one session with <code>--only services/api</code>. <a href={sitePath('/docs/workspace/#large-projects')}>Work on a large project</a>.</p></details>
+            <p>One task can use up to 4,096 files and 8 MiB after filtering. Run <code>onetool doctor</code> to check. If it is too large, name the part a task needs with <code>--only services/api</code>, or leave out the rest for good with <code>.onetoolignore</code>. <a href={sitePath('/docs/workspace/#large-projects')}>Work on a large project</a>.</p></details>
           <details><summary>How do I return to a task?</summary>
             <p>Start with <code>onetool --name demo</code> and reopen it with <code>onetool --resume demo</code>. One-shot tasks started with <code>onetool run</code> don’t save a session.</p></details>
         </div>

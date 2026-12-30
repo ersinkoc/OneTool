@@ -4,6 +4,12 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+## [0.8.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.8.1) - 2026-12-30
+
+**Work on a part of a large project.** `onetool --only services/api 'Fix the parser'` sends and syncs only that part, so a project with thousands of files fits the limits. This release also lets the model patch files with Windows line endings and fixes a security problem in the Linux keychain connection.
+
+**Upgrading from v0.8.0:** Finish pending syncs and restores, stop older clients and [back up your sessions](docs/compatibility.md#before-opening-saved-work) first. A session that uses `--only` cannot be opened by v0.8.0 or older until you select the whole project again. If input is piped, a `/resume` that names an unknown or active session now ends the run with exit code 1. Other sessions, default modes, publication policies, exit codes and machine output are unchanged. Windows 11 ARM64 stays experimental and runs the x64 binary under emulation.
+
 ### Added
 
 - Work on a part of a [large project](docs/workspace.md#large-projects) with `--only PATH`, repeated for each file or directory. Only that part counts toward the limits, goes to the model and can be synced, and the ignore files of the whole project still apply. `onetool doctor --only PATH` checks whether it fits. A session keeps its selection; change it between tasks with `--resume NAME --only PATH`, or at the prompt with `/only PATH`, `/only + PATH` and `/only - PATH`. `/only` and `/status` show it. Such a session uses checkpoint version 5, which v0.8.0 and older [refuse to open](docs/compatibility.md).

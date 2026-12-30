@@ -128,7 +128,7 @@ Exclude sensitive files with `.onetoolignore` **before** starting. Filters canno
 
 ### Large projects
 
-A project with more files still works if each task gets only the part it needs. Name that part with `--only`, which comes **after v0.8.0**. With v0.8.0, [leave the rest out with `.onetoolignore`](docs/workspace.md#large-projects) at the project root.
+A project with more files still works if each task gets only the part it needs. Name that part with `--only`, available since v0.8.1. For a permanent choice, [leave the rest out with `.onetoolignore`](docs/workspace.md#large-projects) at the project root.
 
 ```sh
 onetool doctor --only services/api --only libs     # Does this part fit?

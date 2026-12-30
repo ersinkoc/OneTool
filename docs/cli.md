@@ -2,7 +2,7 @@
 
 [Quick start](../README.md#quick-start) · [Sync and recovery](workspace.md) · [Runtime limits](runtime.md)
 
-Commands apply to v0.8.0. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
+Commands apply to v0.8.1. See `onetool --help`, `onetool session --help` and `onetool run --help` for the installed binary.
 
 ## Prepare a development project
 
@@ -76,7 +76,7 @@ onetool --resume calc
 
 - Omit `--name` to generate one. Custom names accept 1–64 ASCII letters, digits, hyphens or underscores. The longer forms `onetool session calc` and `onetool session calc --resume` also work.
 - Choose `--model` from `onetool models` or use the first listed model. `--effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh`, depending on the model. A saved session keeps both settings.
-- In a [large project](workspace.md#large-projects), name the part to work on: `onetool --only services/api --only libs 'Fix the parser'`. The session keeps the selection. This option comes after v0.8.0.
+- In a [large project](workspace.md#large-projects), name the part to work on: `onetool --only services/api --only libs 'Fix the parser'`. The session keeps the selection. Available since v0.8.1.
 - Answers go to stdout. The prompt, resume instructions, usage and timings go to stderr. Press Ctrl+C to cancel.
 
 ## Working modes
@@ -200,7 +200,7 @@ The first answer should be `3973`. The second shares a **read-only snapshot** of
 | `/changes` | List the last task’s net sandbox changes (`A` added, `M` modified, `D` removed) without file contents. |
 | `/diff [PATH]` | Preview changed lines on stderr. Use `/diff src/main.rs` to focus on one exact project-relative path. May display private text. |
 | `/status` | Show model, sync mode, task counts, compactions and the local context meter. Also show the saved task outcome without a model call or checkpoint write. |
-| `/only [PATH]` | Show or change the [part of the project](workspace.md#large-projects) that tasks work on. `/only PATH` replaces the selection, `/only + PATH` adds to it, `/only - PATH` removes from it and `/only .` selects the whole project. Takes one path. A change is saved, applies from the next task and gives the session [checkpoint version 5](compatibility.md#supported-contracts). This command comes after v0.8.0. |
+| `/only [PATH]` | Show or change the [part of the project](workspace.md#large-projects) that tasks work on. `/only PATH` replaces the selection, `/only + PATH` adds to it, `/only - PATH` removes from it and `/only .` selects the whole project. Takes one path. A change is saved, applies from the next task and gives the session [checkpoint version 5](compatibility.md#supported-contracts). Available since v0.8.1. |
 | `/budget` | Show [task limits](#task-budgets), active time, reported tokens, missing usage and requested repairs on stderr. Local only. |
 | `/usage` | Show tokens for the current or last task and the whole session on stderr. No model request or checkpoint write. |
 | `/history [N]` | List the 10 most recent tool inputs, or preview input and output for one exchange (`/history 1` is newest). Includes all four tools. Exchanges that compaction moved to `history-N.json` are marked `archived`: they stay readable here but are no longer sent to the model. An archive that cannot be read is named. Local only; indices shift as tools run. |
