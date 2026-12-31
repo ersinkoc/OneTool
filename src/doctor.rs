@@ -123,8 +123,7 @@ async fn report(
             writeln!(out, "[FAIL] Account: {e}. Check permissions in ~/.onetool.")?;
         }
     }
-    let all = only.is_empty();
-    match Workspace::preview_only(cwd, account, only) {
+    match Workspace::preview_only(cwd, account, only.clone()) {
         Ok((project, bytes)) => {
             writeln!(
                 out,
@@ -132,12 +131,18 @@ async fn report(
                 project.tool_paths().len()
             )?;
             readiness(out, &project, coding_ready)?;
+            for path in only.missing_packages(cwd, &project) {
+                writeln!(
+                    out,
+                    "[INFO] The selection leaves out {path:?}, which Python needs to find the tests. Add: --only {path:?}"
+                )?;
+            }
         }
         Err(e) => {
             failed = true;
             write!(out, "[FAIL] Workspace: {e:#}")?;
             // The size report and a refused --only already say what to do.
-            if !e.is::<TooLarge>() && all {
+            if !e.is::<TooLarge>() && only.is_empty() {
                 write!(
                     out,
                     ". Choose a small project, adjust .onetoolignore or use --isolated."
@@ -201,6 +206,31 @@ mod tests {
         assert!(!text.contains("private_crate") && !text.contains("package.json"));
         assert!(!account.exists());
         assert_eq!(fs::read_dir(cwd)?.count(), 3);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_selection_without_its_parent_package_is_reported() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let cwd = tmp.path().join("project");
+        fs::create_dir_all(cwd.join("services/api"))?;
+        for name in ["__init__.py", "api/__init__.py", "api/test_a.py"] {
+            fs::write(cwd.join("services").join(name), "")?;
+        }
+        let account = tmp.path().join(".onetool");
+        let hint = "Add: --only \"services/__init__.py\"";
+        for (paths, shown) in [
+            (&["services/api"][..], true),
+            (&["services/api", "services/__init__.py"], false),
+        ] {
+            let only = Only::parse(&paths.iter().map(|p| (*p).into()).collect::<Vec<_>>())?;
+            let mut out = Vec::new();
+            // No account: the report itself fails.
+            let linux = async |_: Option<&str>| Ok("linux".into());
+            assert!(report(&mut out, &account, &cwd, only, linux).await.is_err());
+            let text = String::from_utf8(out)?;
+            assert_eq!(text.contains(hint), shown, "{text}");
+        }
         Ok(())
     }
 

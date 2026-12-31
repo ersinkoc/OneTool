@@ -726,6 +726,7 @@ impl Session {
         }
         self.check_dependent(shell, limits).await?;
         let hash = verify::digest(&self.project)?;
+        let partial = self.partial();
         let plan = self.plan.as_mut().context("missing plan")?;
         if plan.suites.is_empty() {
             eprintln!("VERIFY   skipped (no supported suite; use /verify COMMAND)");
@@ -832,7 +833,7 @@ impl Session {
             return Ok(None);
         }
         show_claim(&text, limits);
-        Ok(Some(not_verified(failed, source, prior, fresh)))
+        Ok(Some(not_verified(failed, source, prior, fresh, partial)))
     }
 
     pub(super) async fn manual_check(
@@ -942,9 +943,19 @@ fn show_claim(text: &str, limits: &Limits) {
 
 /// The answer for a failed or blocked check that will not be repaired now:
 /// what failed, whether it predates the task, and the next step.
-fn not_verified(failed: &Evidence, source: &str, prior: bool, fresh: bool) -> String {
+fn not_verified(
+    failed: &Evidence,
+    source: &str,
+    prior: bool,
+    fresh: bool,
+    partial: bool,
+) -> String {
     let reason = if prior { "pre-existing " } else { "" };
     let next = match failed.outcome {
+        // Without a guess at what is missing: this text is the answer.
+        Outcome::Dependency if partial => {
+            "Only part of the project is selected. If the missing file is in the project, select it too: /only + PATH at the prompt, or --resume NAME with every --only path. Otherwise run onetool doctor and supply missing offline inputs before retrying."
+        }
         Outcome::Dependency | Outcome::Environment => {
             "Run onetool doctor and supply missing offline inputs before retrying."
         }

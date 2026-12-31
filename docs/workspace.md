@@ -56,6 +56,8 @@ onetool --only services/api --only libs --only pyproject.toml 'Fix the failing t
 
 - The model sees only these files, and the limits apply only to them. Include the build files, shared code and tests that the task needs; tests that need the rest fail in the sandbox. OneTool tells the model that the project has more files.
 - Paths are exact, without patterns, and must exist. The `.gitignore` and `.onetoolignore` files of the whole project still apply: `--only` never includes a file they leave out.
+- For Python tests in a nested package, also select the `__init__.py` files above it, for example `--only services/__init__.py`. After v0.8.1, `onetool doctor` and the start of a task name them if no test suite is found without them.
+- If a check stops with `blocked: dependency`, the missing module may be a part you did not select. Add it with `/only + PATH`, after any held edits of the task are synced. With `--resume`, repeat every `--only` path, because the new list replaces the old one.
 - New files outside the selection are neither saved nor synced.
 - Checks run on the selected part only, also with `--publish verified`. A pass says nothing about code elsewhere that uses the changed files: run the full test suite before you commit.
 - `--agents-md` sends only the `AGENTS.md` files inside the selection. Add `--only AGENTS.md` for the one at the root.

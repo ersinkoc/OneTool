@@ -147,3 +147,39 @@ fn a_part_of_an_oversized_project_fits() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn left_out_packages_are_named_only_if_they_complete_a_suite() -> Result<()> {
+    let (tmp, mut workspace) = fixture()?;
+    let root = tmp.path().join("project");
+    let mut missing = |selection: &[&str]| -> Result<Vec<String>> {
+        workspace.select(only(selection)?)?;
+        let project = workspace.current()?;
+        assert!(
+            project
+                .tool_paths()
+                .iter()
+                .all(|p| only(selection).unwrap().covers(p))
+        );
+        Ok(workspace.only().missing_packages(&root, &project))
+    };
+    fs::write(root.join("services/api/__init__.py"), "")?;
+    fs::write(root.join("services/api/test_api.py"), "")?;
+    // Not a package on the host: nothing to suggest.
+    assert!(missing(&["services/api"])?.is_empty());
+    fs::write(root.join("services/__init__.py"), "")?;
+    let parent = "services/__init__.py";
+    assert_eq!(missing(&["services/api"])?, [parent]);
+    let file = ["services/api/test_api.py"];
+    assert_eq!(missing(&file)?, [parent, "services/api/__init__.py"]);
+    // Already selected, no tests, or another suite.
+    assert!(missing(&["services/api", parent])?.is_empty());
+    assert!(missing(&["services"])?.is_empty() && missing(&["."])?.is_empty());
+    assert!(missing(&["services/api-old"])?.is_empty());
+    fs::write(root.join("test_root.py"), "")?;
+    assert!(missing(&["services/api", "test_root.py"])?.is_empty());
+    // Private files are never named.
+    fs::write(root.join(".onetoolignore"), "/services/__init__.py\n")?;
+    assert!(missing(&["services/api"])?.is_empty());
+    Ok(())
+}

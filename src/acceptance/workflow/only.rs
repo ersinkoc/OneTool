@@ -273,3 +273,98 @@ async fn an_isolated_prompt_has_no_part_to_select() -> Result<()> {
     assert!(run.requests.is_empty());
     Ok(())
 }
+
+#[tokio::test]
+async fn a_test_that_needs_an_unselected_part_says_how_to_add_it() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let host = root.join("project Ω");
+    for (path, text) in [
+        ("services/__init__.py", ""),
+        ("services/api/__init__.py", ""),
+        (
+            "services/api/test_api.py",
+            "import unittest\nfrom libs.money import ONE\n\n\nclass T(unittest.TestCase):\n    def test_one(self):\n        self.assertEqual(ONE, 1)\n",
+        ),
+        ("libs/money.py", "ONE = 1\n"),
+    ] {
+        let path = host.join(path);
+        fs::create_dir_all(path.parent().context("parent")?)?;
+        fs::write(path, text)?;
+    }
+    let done = [answer("done")];
+    // Without the parent package no suite is found; the name is not sent.
+    let start = ["--name", "bare", "--only", "services/api", "Verify project"];
+    let bare = invoke(root, &start, "", &done, true).await?;
+    let hint = "No test suite found without [\"services/__init__.py\"]";
+    assert!(bare.stderr.contains(hint), "{}", bare.stderr);
+    assert!(!bare.requests[0].to_string().contains("services/__init__"));
+
+    let parent = "services/__init__.py";
+    let start = [
+        "--name",
+        "part",
+        "--only",
+        "services/api",
+        "--only",
+        parent,
+        "Verify project",
+    ];
+    let run = invoke(root, &start, "", &done, true).await?;
+    assert!(!run.stderr.contains("No test suite"), "{}", run.stderr);
+    assert!(
+        run.stdout.starts_with("Not verified: blocked: dependency")
+            && run.stdout.contains("/only + PATH"),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        run.stderr.contains("NEXT     Select the missing part too"),
+        "{}",
+        run.stderr
+    );
+    // The advice works.
+    let input = "/checks\n/only + libs\nVerify project\n/exit\n";
+    let fixed = invoke(root, &["--resume", "part"], input, &done, true).await?;
+    assert!(
+        fixed.stderr.contains("  Select the missing part too")
+            && fixed.stderr.contains("verification: passed"),
+        "{}",
+        fixed.stderr
+    );
+    // After an edit the part can grow once the edit is synced, not before.
+    for (name, policy, synced) in [("open", "always", true), ("held", "verified", false)] {
+        let start = [
+            "--name",
+            name,
+            "--publish",
+            policy,
+            "--only",
+            "services/api",
+            "--only",
+            parent,
+            "Update the API text",
+        ];
+        let edit = [
+            bash("edit", &format!("echo {name} > services/api/note.txt")),
+            answer("done"),
+        ];
+        let run = invoke(root, &start, "", &edit, true).await?;
+        assert!(run.stdout.contains("/only + PATH"), "{}", run.stdout);
+        let next = if synced {
+            "NEXT     Select the missing part too"
+        } else {
+            "NEXT     Review /diff or use /export"
+        };
+        assert!(run.stderr.contains(next), "{}", run.stderr);
+        let resume = ["--resume", name];
+        let more = invoke(root, &resume, "/only + libs\n/exit\n", &[], synced).await?;
+        let shown = if synced {
+            "ONLY     \"libs\", \"services/__init__.py\", \"services/api\"  |"
+        } else {
+            "finish the current task and its sync before changing --only"
+        };
+        assert!(more.stderr.contains(shown), "{}", more.stderr);
+    }
+    Ok(())
+}

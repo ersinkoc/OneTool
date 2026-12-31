@@ -4,6 +4,11 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+### Changed
+
+- When a check in a session with `--only` stops at a missing module, say that it may be a part of the project that is not selected, and how to add it: `/only + PATH`, or `--resume NAME` with every `--only` path. Before, the answer only pointed to `onetool doctor` and offline inputs.
+- Name the `__init__.py` files above a selected directory when Python tests are not found without them, for example `services/__init__.py` for `--only services/api`. `onetool doctor` and the start of a task show them. OneTool does not add them by itself.
+
 ### Fixed
 
 - Stop `onetool doctor` from warning about dependencies that are in the project: `[dependencies.NAME]` tables with a `path`, entries with `workspace = true` whose definition has a `path`, and `dependencies = []` in `pyproject.toml`. It now does warn about a `path` outside the project, which the sandbox does not have, and about a crate whose name ends in `path`.

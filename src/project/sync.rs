@@ -148,6 +148,13 @@ impl Workspace {
                 );
                 if !self.only.is_empty() {
                     eprintln!("ONLY     {}", self.only);
+                    let missing = self.only.missing_packages(&self.root, &scan.files);
+                    if !missing.is_empty() {
+                        eprintln!(
+                            "         No test suite found without {}; select it too to run the Python tests",
+                            serde_json::json!(missing)
+                        );
+                    }
                 }
             }
             self.before = Some(scan.files.clone());

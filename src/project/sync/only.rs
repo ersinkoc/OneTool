@@ -1,9 +1,11 @@
 //! The part of a large project that a session works on (`--only`). It narrows
 //! the import filter and never admits a file that the filter leaves out.
-use super::{Rules, admit};
+use super::{Project, Rules, admit};
+use crate::session::verify::select;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeSet,
     fmt::{Display, Formatter},
     fs,
     path::Path,
@@ -125,6 +127,41 @@ impl Only {
             }
         }
         Ok(())
+    }
+
+    /// `__init__.py` files that the selection leaves out in the directories above
+    /// its paths, if a Python suite is found with them and none without. Names
+    /// only: the user decides whether to add them.
+    pub(crate) fn missing_packages(&self, root: &Path, project: &Project) -> Vec<String> {
+        if self.is_empty() || !select(project).is_empty() {
+            return Vec::new();
+        }
+        // The ignore rules are read by canonical path.
+        let Ok(root) = root.canonicalize() else {
+            return Vec::new();
+        };
+        let above: BTreeSet<_> = self
+            .0
+            .iter()
+            .flat_map(|path| path.match_indices('/').map(|(end, _)| &path[..end]))
+            .map(|dir| format!("{dir}/__init__.py"))
+            .filter(|path| !self.covers(path))
+            .collect();
+        let mut more = project.clone();
+        // A hint only: skip what cannot be selected or read.
+        let missing: Vec<_> = above
+            .into_iter()
+            .filter(|path| {
+                Self(vec![path.clone()]).locate(&root).is_ok() && root.join(path).is_file()
+            })
+            .collect();
+        for path in &missing {
+            more.0.insert(path.clone(), (String::new(), false));
+        }
+        if select(&more).is_empty() {
+            return Vec::new();
+        }
+        missing
     }
 
     /// Fixed text around the user's own arguments, sent with each request.

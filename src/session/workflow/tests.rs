@@ -639,9 +639,20 @@ fn unrepaired_answers_name_the_failure_and_the_next_step() {
         ),
     ] {
         assert_eq!(
-            not_verified(&failed(outcome), source, prior, fresh),
+            not_verified(&failed(outcome), source, prior, fresh, false),
             expected
         );
+        // With --only the missing file may be in the project itself.
+        let partial = not_verified(&failed(outcome), source, prior, fresh, true);
+        if matches!(outcome, Outcome::Dependency) {
+            assert!(
+                partial.starts_with("Not verified: blocked: dependency (milestone). Only part")
+            );
+            assert!(partial.contains("/only + PATH") && partial.contains("every --only path"));
+            assert!(partial.contains("onetool doctor"));
+        } else {
+            assert_eq!(partial, expected);
+        }
     }
 }
 

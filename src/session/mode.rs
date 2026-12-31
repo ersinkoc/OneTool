@@ -130,7 +130,8 @@ impl Session {
         Ok(())
     }
 
-    fn partial(&self) -> bool {
+    /// The session works on a part of the project (`--only`).
+    pub(super) fn partial(&self) -> bool {
         self.workspace
             .as_ref()
             .is_some_and(|w| !w.only().is_empty())

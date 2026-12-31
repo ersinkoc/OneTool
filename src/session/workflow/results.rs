@@ -53,7 +53,7 @@ impl Session {
         } else if self.held {
             "Review /diff or use /export NEW_DIR."
         } else if let Some(plan) = &self.plan {
-            plan.next_action()
+            plan.next_action(self.partial())
         } else {
             "Review /last."
         };
@@ -91,7 +91,7 @@ impl Session {
             if let Some(command) = check.report.as_ref().and_then(|r| r.command.as_deref()) {
                 eprintln!("  Command: {}", progress::snippet(command, 240));
             }
-            if let Some(hint) = recovery(check.outcome) {
+            if let Some(hint) = recovery(check.outcome, self.partial()) {
                 eprintln!("  {hint}");
             }
         }
@@ -99,8 +99,11 @@ impl Session {
     }
 }
 
-fn recovery(outcome: Outcome) -> Option<&'static str> {
+fn recovery(outcome: Outcome, partial: bool) -> Option<&'static str> {
     match outcome {
+        Outcome::Dependency if partial => Some(
+            "Select the missing part too with /only + PATH, or run onetool doctor for missing offline dependencies.",
+        ),
         Outcome::Dependency => {
             Some("Run onetool doctor; supply missing offline dependencies before /verify.")
         }
@@ -112,14 +115,18 @@ fn recovery(outcome: Outcome) -> Option<&'static str> {
 }
 
 impl Plan {
-    fn next_action(&self) -> &'static str {
+    fn next_action(&self, partial: bool) -> &'static str {
         if self
             .preserved
             .as_ref()
             .is_some_and(|p| matches!(p.summary(), "failed" | "unavailable"))
         {
             "Inspect preserved regressions in /checks and /diff; rerun with /verify."
-        } else if let Some(action) = self.checks.iter().find_map(|e| recovery(e.outcome)) {
+        } else if let Some(action) = self
+            .checks
+            .iter()
+            .find_map(|e| recovery(e.outcome, partial))
+        {
             action
         } else if self.checks.iter().any(|e| e.outcome != Outcome::Passed) {
             "Inspect /checks; rerun required suites with /verify."
