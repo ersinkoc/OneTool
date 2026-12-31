@@ -4,6 +4,10 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ## Unreleased
 
+### Fixed
+
+- Stop `onetool doctor` from warning about dependencies that are in the project: `[dependencies.NAME]` tables with a `path`, entries with `workspace = true` whose definition has a `path`, and `dependencies = []` in `pyproject.toml`. It now does warn about a `path` outside the project, which the sandbox does not have, and about a crate whose name ends in `path`.
+
 ## [0.8.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.8.1) - 2026-12-30
 
 **Work on a part of a large project.** `onetool --only services/api 'Fix the parser'` sends and syncs only that part, so a project with thousands of files fits the limits. This release also lets the model patch files with Windows line endings and fixes a security problem in the Linux keychain connection.

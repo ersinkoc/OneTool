@@ -7,6 +7,8 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::{io::Write, path::Path, process::Stdio, time::Duration};
 
+mod manifest;
+
 async fn inspect(image: Option<&str>) -> Result<String> {
     let mut cmd = shell::docker();
     match image {
@@ -43,28 +45,17 @@ fn readiness(
         "go.mod",
         "Makefile",
     ] {
-        let Some(manifest) = project.manifest(name)? else {
+        let Some(text) = project.manifest(name)? else {
             continue;
         };
         writeln!(out, "[INFO] Manifest: {name}")?;
-        let mut deps = false;
         let risk = match name {
-            "Cargo.toml" => manifest.lines().map(str::trim).any(|line| {
-                if line.starts_with('[') {
-                    deps = line.contains("dependencies");
-                }
-                deps && line.contains('=')
-                    && !line.starts_with('#')
-                    && !line.contains("path =")
-                    && !line.contains("path=")
-            }),
-            "requirements.txt" => manifest
+            "Cargo.toml" => manifest::cargo_gap(&text),
+            "requirements.txt" => text
                 .lines()
                 .map(str::trim)
                 .any(|l| !l.is_empty() && !l.starts_with('#')),
-            "pyproject.toml" => {
-                manifest.contains("dependencies") || manifest.contains("requires =")
-            }
+            "pyproject.toml" => manifest::python_gap(&text),
             "package.json" | "go.mod" => true,
             _ => false,
         };
