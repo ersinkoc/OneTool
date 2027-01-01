@@ -14,6 +14,7 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 ### Fixed
 
 - Stop `onetool doctor` from warning about dependencies that are in the project: `[dependencies.NAME]` tables with a `path`, entries with `workspace = true` whose definition has a `path`, and `dependencies = []` in `pyproject.toml`. It now does warn about a `path` outside the project, which the sandbox does not have, and about a crate whose name ends in `path`.
+- Update the Linux keychain connection to zbus 6.12, which fixes [RUSTSEC-2026-0752](https://rustsec.org/advisories/RUSTSEC-2026-0752). The fault concerns programs that offer a D-Bus service; OneTool only connects to one.
 
 ## [0.8.1](https://github.com/ersinkoc/OneTool/releases/tag/v0.8.1) - 2026-12-30
 
