@@ -259,6 +259,8 @@ Everything else defaults to inspection: questions, reviews, plans, quoted text, 
 
 A ban such as `Do not change files` or `Hiçbir şeyi değiştirme` makes the whole task read-only, wherever it stands and also after `Edit:`. A ban that names only tests, documentation, an API, behavior, dependencies or files with an extension, such as `Do not change the tests` or `Testleri değiştirme`, limits the change instead, and OneTool [keeps those files out of the sync](#protected-files). If the ban contains any other word, or a later sentence could widen it, it covers everything.
 
+A reason next to such a limit, as in `Fix the rounding. Totals are off by one cent. Do not change the tests.`, can look like a sentence that widens it. The task then stays read-only, and a `NOTE` line says so. Start the request with `Edit:` to allow the change: the named files stay protected and other sentences need not be recognized. General bans and requests to wait, such as `Wait for my approval`, still keep it read-only. Recognition of these is heuristic too, so with `Edit:` name everything that must not change.
+
 Recognition is heuristic, in English and Turkish, and stays read-only when in doubt. Check the `PLAN` line, and use `Read-only:` to block writes or `Edit:` to request a change explicitly. Resuming a saved plan keeps its original mode.
 
 - **Inspection** (questions and reviews): the engine rejects Bash and patches. Search and file reads remain available. **Verification** (`Verify this project`) rejects patches and discards Bash writes.

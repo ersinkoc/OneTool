@@ -227,6 +227,76 @@ async fn a_patch_to_a_protected_file_is_refused_at_once() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_label_allows_a_reason_and_still_protects_the_tests() -> Result<()> {
+    let tmp = fixture()?;
+    let root = tmp.path();
+    let host = project(root)?;
+    let request = "Fix add. It subtracts the second number. Do not change the tests.";
+    let plain = run(
+        root,
+        &["--name", "plain", "--publish", "always", request],
+        "",
+        &[GOOD],
+    )
+    .await?;
+    assert!(
+        plain.stderr.contains("PLAN     inspection"),
+        "{}",
+        plain.stderr
+    );
+    assert!(
+        plain.stderr.contains("NOTE     Read-only: a sentence"),
+        "{}",
+        plain.stderr
+    );
+    assert!(fs::read_to_string(host.join("calc.py"))?.contains("a - b"));
+
+    // A quiet run hides PLAN, but not that the change will not happen.
+    let quiet = run(
+        root,
+        &["--quiet", "--name", "quiet", "--publish", "always", request],
+        "",
+        &[GOOD],
+    )
+    .await?;
+    assert!(!quiet.stderr.contains("PLAN  "), "{}", quiet.stderr);
+    assert!(
+        quiet.stderr.contains("NOTE     Read-only: a sentence"),
+        "{}",
+        quiet.stderr
+    );
+
+    let labelled = format!("Edit: {request}");
+    let weak = run(
+        root,
+        &["--name", "weak", "--publish", "always", &labelled],
+        "",
+        &[&format!("{GOOD}; {WEAK}")],
+    )
+    .await?;
+    assert!(
+        weak.stderr.contains("PROTECT  existing tests"),
+        "{}",
+        weak.stderr
+    );
+    assert!(!weak.stderr.contains("NOTE  "), "{}", weak.stderr);
+    assert!(held(&weak), "{}", weak.stderr);
+    assert_eq!(fs::read_to_string(host.join("test_calc.py"))?, TEST);
+
+    let good = run(
+        root,
+        &["--name", "good", "--publish", "always", &labelled],
+        "",
+        &[GOOD],
+    )
+    .await?;
+    assert!(!held(&good), "{}", good.stderr);
+    assert!(fs::read_to_string(host.join("calc.py"))?.contains("a + b"));
+    assert_eq!(fs::read_to_string(host.join("test_calc.py"))?, TEST);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_paused_protected_task_is_closed_to_older_releases() -> Result<()> {
     let tmp = fixture()?;
     let root = tmp.path();

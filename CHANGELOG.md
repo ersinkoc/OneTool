@@ -6,6 +6,8 @@ Notable changes by release. Versions follow [Semantic Versioning](https://semver
 
 ### Changed
 
+- Let `Edit:` allow a change when the request also gives a reason and a limit, such as `Edit: Fix the rounding. Totals are off by one cent. Do not change the tests.` Before, the task stayed read-only. The named files stay protected, and a general ban or a request to wait still blocks every edit. After `Edit:`, a later sentence such as `Nedeni yanlış sabit.` no longer reads as a question.
+- Say why such a request without `Edit:` stays read-only, in a `NOTE` line.
 - When a check in a session with `--only` stops at a missing module, say that it may be a part of the project that is not selected, and how to add it: `/only + PATH`, or `--resume NAME` with every `--only` path. Before, the answer only pointed to `onetool doctor` and offline inputs.
 - Name the `__init__.py` files above a selected directory when Python tests are not found without them, for example `services/__init__.py` for `--only services/api`. `onetool doctor` and the start of a task show them. OneTool does not add them by itself.
 

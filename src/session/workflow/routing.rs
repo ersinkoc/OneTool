@@ -15,6 +15,38 @@ impl Mode {
         if Self::constrained(&text) {
             return Self::Inspect;
         }
+        // After `Edit:` a later sentence is a reason, not a question: "Nedeni" in
+        // it must not read as "neden". "Edit: nasıl yapmalıyım?" stays one.
+        if labelled(&text) {
+            let first = sentences(text.trim_start().lines().next().unwrap_or_default());
+            return Self::requested(first.take(1).collect::<String>().as_str());
+        }
+        Self::requested(&text)
+    }
+
+    /// Why a request for a change stays read-only, if its wording hides that.
+    /// A ban on every edit needs no explanation; an unclear one does.
+    pub(super) fn withheld(goal: &str) -> Option<&'static str> {
+        let text = normalized(goal);
+        if !Self::constrained(&text) {
+            return None;
+        }
+        if labelled(&text) {
+            return Some(
+                "Read-only although the request starts with Edit:, because it also forbids or holds back changes. Leave that out to allow them.",
+            );
+        }
+        // Advise only what works: ask the same rules about the labelled request.
+        let first = text.lines().flat_map(sentences).next().unwrap_or_default();
+        ((asks(first) || Self::requested(&text).access() == Access::Workspace)
+            && !Self::constrained(&format!("edit: {}", text.trim_start())))
+        .then_some(
+            "Read-only: a sentence that OneTool does not recognize could extend the limit to every file. If only the named parts are off limits, start the request with Edit:",
+        )
+    }
+
+    /// What the request asks for, apart from any ban in it.
+    fn requested(text: &str) -> Self {
         // A pasted plan, example or acceptance criterion is not a request to edit.
         let first = text.trim().lines().next().unwrap_or_default();
         let request = Self::words(first);
@@ -25,7 +57,7 @@ impl Mode {
         }
         match Self::hint(action) {
             // "Run the tests and fix the failures" asks for more than its first words.
-            found @ (None | Some(Self::Verify)) => later_request(&text).or(found),
+            found @ (None | Some(Self::Verify)) => later_request(text).or(found),
             found => found,
         }
         .unwrap_or(Self::Inspect)
@@ -45,7 +77,8 @@ impl Mode {
         // suffix (dokunmayın, değiştirmeden, dokunmamalısın), so unknown forms
         // stay read-only; only known affirmative continuations are excluded.
         // "Don't change the tests" limits an edit instead of forbidding it, but
-        // only if every word of what it protects is known.
+        // only if every word of what it protects is known. `Edit:` cannot lift a
+        // ban, but other sentences then no longer have to be known.
         const ENGLISH: [&str; 33] = [
             "read only",
             "do not edit",
@@ -117,7 +150,11 @@ impl Mode {
             || (total > 0
                 && (total != sentences().map(bans).sum::<usize>()
                     || sentences().any(|sentence| bans(sentence) != limits(sentence))
-                    || !settled(text)))
+                    || !(if labelled(text) {
+                        open_to_edits(text)
+                    } else {
+                        settled(text)
+                    })))
     }
 
     /// Continuations that turn a Turkish negation stem into an unrelated or
@@ -348,28 +385,105 @@ fn settled(text: &str) -> bool {
         "açıkla",
         "vazgeçtim",
     ];
-    const NEGATIONS: [&str; 6] = ["don't", "not", "no", "never", "nothing", "without"];
     if Mode::words(text).split(' ').any(|w| DOUBT.contains(&w)) {
         return false;
     }
     let all: Vec<_> = text.lines().flat_map(sentences).collect();
-    let Some(at) = all.iter().position(|s| {
-        fix(s).is_some()
-            || Mode::hint(&Mode::words(polite(s))).is_some_and(|m| m.access() != Access::ReadOnly)
-            || turkish(s, true).is_some()
-    }) else {
+    let Some(at) = all.iter().position(|s| asks(s)) else {
         return false;
-    };
-    let single = |s: &str| {
-        let words = Mode::words(s);
-        let negations = words.split(' ').filter(|w| NEGATIONS.contains(w)).count();
-        limits(s) == 0 || negations <= limits(s)
     };
     !all[..at].iter().any(|s| limits(s) == 0 && holds_back(s))
         && all.iter().all(|s| single(s))
         && all[at + 1..]
             .iter()
             .all(|s| harmless(s) || fix(s).is_some())
+}
+
+/// A sentence that asks for work, in any of the known forms.
+fn asks(sentence: &str) -> bool {
+    fix(sentence).is_some()
+        || Mode::hint(&Mode::words(polite(sentence)))
+            .is_some_and(|m| m.access() != Access::ReadOnly)
+        || turkish(sentence, true).is_some()
+}
+
+/// A sentence with a limited ban holds no other negation: "don't apply it,
+/// don't touch the tests" asks for more than it names.
+fn single(sentence: &str) -> bool {
+    const NEGATIONS: [&str; 6] = ["don't", "not", "no", "never", "nothing", "without"];
+    let words = Mode::words(sentence);
+    let negations = words.split(' ').filter(|w| NEGATIONS.contains(w)).count();
+    limits(sentence) == 0 || negations <= limits(sentence)
+}
+
+/// The user asked for edits in so many words: `Edit: fix the parser`.
+fn labelled(text: &str) -> bool {
+    text.trim_start().starts_with("edit:")
+}
+
+/// The counterpart of `settled` for a request that starts with `Edit:`. Reasons
+/// and details may stand anywhere, so only known ways to wait, to withhold the
+/// change or to continue the list of protected parts keep it read-only.
+fn open_to_edits(text: &str) -> bool {
+    const HOLDS: [&str; 24] = [
+        "approval",
+        "approve",
+        "dry run",
+        "in chat",
+        "ask me first",
+        "ask first",
+        "hold off",
+        "goes for",
+        "vazgeçtim",
+        "onay",
+        "onayım",
+        "onayımı",
+        "onayla",
+        "onaylamadan",
+        "bekle",
+        "bekleyin",
+        "bekleyelim",
+        "before applying",
+        "before editing",
+        "before writing",
+        "bana sor",
+        "elleme",
+        "ellemeyin",
+        "kaydetme",
+    ];
+    const LIMITERS: [&str; 6] = ["just", "only", "explain", "sadece", "yalnızca", "açıkla"];
+    const WRITES: [&str; 7] = [
+        "save", "apply", "write", "written", "commit", "sync", "kaydetme",
+    ];
+    let text = text.trim_start();
+    let text = text.strip_prefix("edit:").unwrap_or(text);
+    let all: Vec<_> = text.lines().flat_map(sentences).collect();
+    let free = |sentence: &str| {
+        let words = Mode::words(polite(sentence));
+        let padded = format!(" {words} ");
+        let has = |w: &str| padded.contains(&format!(" {w} "));
+        let opens = |list: &[&str]| list.iter().any(|w| padded.starts_with(&format!(" {w} ")));
+        let ends = |list: &[&str]| list.iter().any(|w| padded.ends_with(&format!(" {w} ")));
+        single(sentence)
+            && !HOLDS.iter().any(|w| has(w))
+            && !opens(&LIMITERS)
+            && !ends(&LIMITERS)
+            && !opens(&["wait", "hold", "refrain", "şimdilik"])
+            && !ends(&["later", "tomorrow", "yet", "sonra", "yarın"])
+            && !(opens(&["leave"]) && spared(sentence).is_empty())
+            && !(opens(&["do not", "don't", "never", "nothing", "no", "hiçbir"])
+                && WRITES.iter().any(|w| has(w)))
+    };
+    // "Do not change the tests. Source files too." extends the ban before it.
+    let extends = |before: &str, sentence: &str| {
+        let words = Mode::words(sentence);
+        let list: Vec<_> = words.split(' ').collect();
+        let joined = ["or", "nor", "and", "ve", "veya"].contains(&list[0]);
+        let added = ["too", "either", "also", "da", "de"].contains(&list[list.len() - 1]);
+        limits(before) > 0
+            && (before.trim_end().ends_with(',') || joined || (added && list.len() <= 5))
+    };
+    all.iter().all(|s| free(s)) && !all.windows(2).any(|pair| extends(pair[0], pair[1]))
 }
 
 /// The sentence without a polite opening. "Can you fix it?" is a request.
@@ -1029,6 +1143,73 @@ fn a_protected_part_limits_the_edit_and_a_wider_ban_forbids_it() {
         "Testleri değiştirme",
     ] {
         assert!(Mode::select(prompt) == Mode::Inspect, "{prompt}");
+    }
+}
+
+/// `Edit:` allows sentences that are not known, but lifts no ban, and a ban
+/// that only names parts explains itself when it withholds the change.
+#[test]
+fn a_label_allows_reasons_next_to_a_limited_ban() {
+    for request in [
+        "Fix the rounding in invoice.py. Totals are off by one cent. Do not change the tests.",
+        "Fix the invoice rounding: amounts must round half up to the cent, so 1.005 becomes 1.01. Right now they are cut off. Do not change the tests.",
+        "Fix the rounding. Do not change the tests. Totals are off by one cent.",
+        "Fix the rounding.\nIt fails only for discounts.\nDo not change the tests.",
+        "Fix the parser. The error message is wrong. Don't touch src/lexer.rs.",
+        "Fix the parser. Do not add dependencies. Do not change the tests.",
+        "Yuvarlamayı düzelt. Toplam bir kuruş fazla çıkıyor. Testleri değiştirme.",
+        "Yuvarlamayı düzelt. Beklenen sonuç 10. Testleri değiştirme.",
+    ] {
+        assert!(Mode::select(request) == Mode::Inspect, "{request}");
+        let note = Mode::withheld(request).unwrap_or_default();
+        assert!(note.ends_with("start the request with Edit:"), "{request}");
+        let labelled = format!("Edit: {request}");
+        assert!(Mode::select(&labelled) == Mode::Edit, "{labelled}");
+        assert!(Mode::withheld(&labelled).is_none(), "{labelled}");
+        assert!(!protected_parts(&labelled).is_empty(), "{labelled}");
+    }
+    // The label decides before words that read as a question elsewhere.
+    for prompt in [
+        "Edit: yuvarlamayı düzelt. Nedeni yanlış sabit. Testleri değiştirme.",
+        "Edit: yuvarlamayı düzelt. Nedeni yanlış sabit.",
+    ] {
+        assert!(Mode::select(prompt) == Mode::Edit, "{prompt}");
+    }
+    for prompt in [
+        "Edit: fix it. Totals are off. Do not change files.",
+        "Edit: fix it. Totals are off. Do not change the tests or the code.",
+        "Edit: fix it. Do not change the tests\nor the code.",
+        "Edit: fix it. Do not change the tests,\nthe code.",
+        "Edit: fix it. Do not change the tests. Source files too.",
+        "Edit: fix it. Do not change the tests. Wait for my approval.",
+        "Edit: fix it. Do not save anything. Do not change the tests.",
+        "Edit: fix it. Do not change the tests. Just explain it.",
+        "Edit: fix it. Do not change the tests. Leave the code alone.",
+        "Edit: fix it later. Do not change the tests.",
+        "Edit: fix it. Do not change the tests. Show me the diff before applying.",
+        "Edit: düzelt. Testleri değiştirme. Şimdilik bekleyelim.",
+        "Edit: düzelt. Testleri değiştirme. Kodu elleme.",
+        "Edit: düzelt. Onayımı bekle. Testleri değiştirme.",
+    ] {
+        assert!(Mode::select(prompt) == Mode::Inspect, "{prompt}");
+        let note = Mode::withheld(prompt).unwrap_or_default();
+        assert!(note.contains("although"), "{prompt}");
+    }
+    for prompt in [
+        "Edit: CSV desteği eklemek istiyorum, nasıl yapmalıyım?",
+        "Edit: düzeltme için plan yaz",
+    ] {
+        assert!(Mode::select(prompt) == Mode::Inspect, "{prompt}");
+    }
+    // Nothing to explain, or nothing that the label would change.
+    for prompt in [
+        "Explain the parser. Do not change the tests.",
+        "Fix the parser. Do not change files.",
+        "Fix the parser. Do not change the tests. Wait for my approval.",
+        "Fix the parser. Do not change the tests.",
+        "How does it work?",
+    ] {
+        assert!(Mode::withheld(prompt).is_none(), "{prompt}");
     }
 }
 

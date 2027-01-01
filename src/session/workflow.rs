@@ -134,6 +134,9 @@ pub(super) struct Plan {
     milestones: Vec<Milestone>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     milestone_note: Option<String>,
+    // Shown once when the task starts; a resumed plan is not read again.
+    #[serde(skip)]
+    withheld: Option<&'static str>,
 }
 
 fn now() -> u64 {
@@ -180,6 +183,7 @@ impl Plan {
             stop: None,
             milestones,
             milestone_note,
+            withheld: Mode::withheld(goal),
         }
     }
 
@@ -504,6 +508,7 @@ impl Session {
                 plan.phase = Phase::Inspect;
                 plan.milestones.clear();
                 plan.milestone_note = None;
+                plan.withheld = None;
             }
             if before.is_none_or(|p| self.project.changes_since(p) != Default::default()) {
                 plan.invalidate(&self.project);
@@ -530,6 +535,7 @@ impl Session {
         let Some(plan) = &mut self.plan else {
             return Ok(());
         };
+        let withheld = plan.withheld.take();
         if plan.phase == Phase::Repair && plan.repairs > 0 && plan.repair_started.is_none() {
             plan.repair_started = Some(now());
             self.save(dir)?;
@@ -545,6 +551,10 @@ impl Session {
             if plan.allows_edits() && !self.protected.is_empty() {
                 eprintln!("PROTECT  {}", self.protected.describe(&self.project));
             }
+        }
+        // Shown in quiet runs too: the task will not do what was asked.
+        if let Some(why) = withheld {
+            eprintln!("NOTE     {why}");
         }
         if let Some(pause) = &plan.pause {
             eprintln!("Resuming after {}", progress::snippet(pause, 96));
