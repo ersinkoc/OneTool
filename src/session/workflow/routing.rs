@@ -421,6 +421,38 @@ fn labelled(text: &str) -> bool {
     text.trim_start().starts_with("edit:")
 }
 
+/// Other wording that asks to leave something alone, in padded words. If what it
+/// names cannot be protected, as in "Keep the lexer unchanged", it must not be
+/// passed over. "Users can never edit their profile" only describes a fault.
+fn restricts(padded: &str) -> bool {
+    const VERBS: [&str; 4] = ["change", "edit", "modify", "touch"];
+    const ENDS: [&str; 16] = [
+        "unchanged",
+        "untouched",
+        "alone",
+        "as is",
+        "as it is",
+        "as they are",
+        "not change",
+        "not be changed",
+        "not be edited",
+        "not be modified",
+        "not be touched",
+        "kalsın",
+        "kalmalı",
+        "olduğu gibi bırak",
+        "olduğu gibi bırakın",
+        "değişmesin",
+    ];
+    VERBS.iter().any(|verb| {
+        padded.starts_with(&format!(" never {verb} "))
+            || ["must", "should", "may"]
+                .iter()
+                .any(|m| padded.contains(&format!(" you {m} not {verb} ")))
+    }) || padded.contains(" without touching ")
+        || ENDS.iter().any(|end| padded.ends_with(&format!(" {end} ")))
+}
+
 /// The counterpart of `settled` for a request that starts with `Edit:`. Reasons
 /// and details may stand anywhere, so only known ways to wait, to withhold the
 /// change or to continue the list of protected parts keep it read-only.
@@ -471,6 +503,7 @@ fn open_to_edits(text: &str) -> bool {
             && !opens(&["wait", "hold", "refrain", "şimdilik"])
             && !ends(&["later", "tomorrow", "yet", "sonra", "yarın"])
             && !(opens(&["leave"]) && spared(sentence).is_empty())
+            && !(restricts(&padded) && limits(sentence) == 0 && spared(sentence).is_empty())
             && !(opens(&["do not", "don't", "never", "nothing", "no", "hiçbir"])
                 && WRITES.iter().any(|w| has(w)))
     };
@@ -1186,6 +1219,12 @@ fn a_label_allows_reasons_next_to_a_limited_ban() {
         "Edit: fix it. Do not change the tests. Just explain it.",
         "Edit: fix it. Do not change the tests. Leave the code alone.",
         "Edit: fix it later. Do not change the tests.",
+        "Edit: fix it. Do not change the tests. Keep the lexer unchanged.",
+        "Edit: fix it. Do not change the tests. Never change the lexer.",
+        "Edit: fix it. Do not change the tests. You must not touch the lexer.",
+        "Edit: fix it without touching the lexer. Do not change the tests.",
+        "Edit: fix it. Do not change the tests. The lexer must not change.",
+        "Edit: düzelt. Testleri değiştirme. Ayrıştırıcı olduğu gibi kalsın.",
         "Edit: fix it. Do not change the tests. Show me the diff before applying.",
         "Edit: düzelt. Testleri değiştirme. Şimdilik bekleyelim.",
         "Edit: düzelt. Testleri değiştirme. Kodu elleme.",
@@ -1194,6 +1233,14 @@ fn a_label_allows_reasons_next_to_a_limited_ban() {
         assert!(Mode::select(prompt) == Mode::Inspect, "{prompt}");
         let note = Mode::withheld(prompt).unwrap_or_default();
         assert!(note.contains("although"), "{prompt}");
+    }
+    // These bans name a part that can be protected, or describe a fault.
+    for prompt in [
+        "Edit: fix it. Totals are off. Do not change the tests. Keep the docs unchanged.",
+        "Edit: fix it. Totals are off. Do not change the tests. Never change src/a.rs.",
+        "Edit: fix it. Users can never edit their profile. Do not change the tests.",
+    ] {
+        assert!(Mode::select(prompt) == Mode::Edit, "{prompt}");
     }
     for prompt in [
         "Edit: CSV desteği eklemek istiyorum, nasıl yapmalıyım?",
